@@ -1,0 +1,49 @@
+/* Planet, fleet and site actions share the surface order card's footprint. */
+.orbitOrders .orbitSymbol {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  color: var(--mint);
+  border-radius: 50%;
+  background: #283f61;
+  border: 1px solid #536e92;
+}
+.orbitOrders .unitStats {
+  margin: 0;
+}
+.orbitOrders .tileStats {
+  line-height: 1.25;
+}
+.orbitOrders .row button {
+  padding-inline: 6px;
+}
+@media (max-width: 359px) {
+  .orbitOrders .orbitSymbol {
+    display: none;
+  }
+  .orbitOrders .row button {
+    font-size: 11px;
+    gap: 3px;
+    padding-inline: 4px;
+  }
+}
+@media (max-height: 500px) and (min-width: 550px) {
+  .orders.orbitOrders {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: fit-content;
+    max-width: calc(100% - var(--l) - var(--r));
+    padding: 7px 10px;
+  }
+  .orbitOrders .orbitSymbol {
+    display: none;
+  }
+  .orbitOrders .headerInfo .grow {
+    flex: 1 0 auto;
+  }
+  .orbitOrders .row {
+    margin: 0;
+  }
+}

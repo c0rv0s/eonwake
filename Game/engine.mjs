@@ -1,0 +1,1721 @@
+import { createOrbits } from './orbit.mjs'
+import {
+  tribes,
+  treeFor,
+  cultureOf,
+  boats,
+  airborne,
+  unitName,
+  eliteOf,
+  rewardInfo,
+  expeditionSteps,
+  techById,
+  troops,
+  works,
+  starNames,
+  worldNames,
+  towns,
+  settings,
+  bonusChoices,
+} from './content.mjs'
+import { createCultures } from './cultures.mjs'
+import { createEspionage } from './espionage.mjs'
+
+export function random(seed) {
+  let x = seed | 0
+  return () => {
+    x |= 0
+    x = (x + 0x6d2b79f5) | 0
+    let a = Math.imul(x ^ (x >>> 15), 1 | x)
+    a = (a + Math.imul(a ^ (a >>> 7), 61 | a)) ^ a
+    return ((a ^ (a >>> 14)) >>> 0) / 4294967296
+  }
+}
+export function shuffle(xs, rng) {
+  let a = xs.slice()
+  for (let j = a.length - 1; j > 0; j--) {
+    let i = Math.floor(rng() * (j + 1))
+    ;[a[j], a[i]] = [a[i], a[j]]
+  }
+  return a
+}
+export const distance = (a, b) => Math.max(Math.abs(a.q - b.q), Math.abs(a.r - b.r))
+export const has = (p, key) => !key || p.tech.includes(key)
+export const faction = (p) => (p.livery ? { ...tribes[p.tribe], ...p.livery } : tribes[p.tribe])
+// Current tribes all have unique colors. Continue to honor alternate colors
+// recorded in previous campaigns via faction().
+export const trait = (p, i) => p.tribe % 10 === i
+export const human = (s) => s.players[0]
+export const cities = (w, id) => w.tiles.filter((t) => t.city && t.city.owner === id)
+export function controlled(w) {
+  let owners = new Set(w.tiles.filter((t) => t.city).map((t) => t.city.owner))
+  return owners.size === 1 ? [...owners][0] : owners.size === 0 ? -1 : -2
+}
+export function starOwner(s, star) {
+  let holders = new Set(star.worlds.map((i) => controlled(s.worlds[i])).filter((i) => i !== -1))
+  return holders.size === 1 ? [...holders][0] : holders.size === 0 ? -1 : -2
+}
+const distStar = (a, b) => Math.hypot(a.x - b.x, a.y - b.y)
+const dirs = [
+  [1, 0],
+  [0, 1],
+  [-1, 0],
+  [0, -1],
+  [1, 1],
+  [-1, 1],
+  [-1, -1],
+  [1, -1],
+]
+export const at = (w, q, r) =>
+  q < -w.radius || q >= w.radius || r < -w.radius || r >= w.radius
+    ? undefined
+    : w.tiles[(r + w.radius) * w.diameter + q + w.radius]
+export const around = (w, t) => t.n.map((i) => w.tiles[i])
+export const unitAt = (w, t) => w.units.find((u) => u.tile === t.i)
+const espionage = createEspionage({
+  airborne,
+  around,
+  distance,
+  has,
+  unitAt,
+  recruit,
+  survey,
+  logEvent,
+  choose,
+  costsTo,
+  moves,
+  move,
+})
+export const canSeeUnit = espionage.canSeeUnit
+export const visibleUnitAt = espionage.visibleUnitAt
+const native = createCultures({
+  around,
+  distance,
+  influence,
+  cities,
+  unitAt,
+  visibleUnitAt,
+  has,
+  grow,
+  recruit,
+  survey,
+})
+export const nativeOptions = native.nativeOptions
+export const nativeAction = native.nativeAction
+export const mission = espionage.mission
+export const missionBlock = espionage.missionBlock
+export function capital(w, p, t, name, level = 1, home = false) {
+  Object.assign(t, {
+    type: 'plain',
+    res: null,
+    work: null,
+    site: null,
+    city: { owner: p.id, name, level, pop: 0, home, offline: 0, bonuses: [] },
+  })
+}
+export function recruit(s, w, p, t, type, ready = false) {
+  if (!t || unitAt(w, t)) return
+  let max = recruitHealth(p, type)
+  let u = {
+    id: s.next++,
+    owner: p.id,
+    tile: t.i,
+    type,
+    facing: p.id ? 3 : 1,
+    hp: max,
+    max,
+    moved: !ready,
+    acted: !ready,
+    rank: 0,
+    kills: 0,
+  }
+  w.units.push(u)
+  return u
+}
+export const forms = {
+  mixed: 'Random',
+  basin: 'Great lakes',
+  continents: 'Continents',
+  islands: 'Archipelago',
+  steppes: 'Drylands',
+  ridge: 'Highlands',
+  atoll: 'Ring sea',
+}
+export const diameters = [10, 16, 20, 24, 32, 40]
+export const openingSight = 2
+export const maxRivals = 15
+export const campaignPopulation = (size, locals) =>
+  size === 'hearth' ? locals : size === 'cluster' ? Math.max(16, locals + 8) : 100
+export const climateNames = [
+  'Orchard hills',
+  'Spore heath',
+  'Thunder mesa',
+  'Emerald woods',
+  'Moonstone',
+  'Palm coast',
+  'Cinder fields',
+  'Violet glade',
+  'Frostwood',
+  'Savanna',
+]
+export function reconnect(w) {
+  for (let t of w.tiles) t.n = dirs.map(([q, r]) => at(w, t.q + q, t.r + r)?.i).filter((i) => i !== undefined)
+}
+function noise(seed, x, y) {
+  const q = Math.floor(x),
+    r = Math.floor(y),
+    smooth = (u) => u * u * (3 - 2 * u)
+  const f = (a, b) => random(Math.imul(a, 238147) ^ Math.imul(b, 451303) ^ seed)()
+  let a = smooth(x - q),
+    b = smooth(y - r)
+  return (f(q, r) * (1 - a) + f(q + 1, r) * a) * (1 - b) + (f(q, r + 1) * (1 - a) + f(q + 1, r + 1) * a) * b
+}
+function mapTiles(w, seed, rng) {
+  const { radius: r, diameter: n, form } = w
+  const angle = rng() * Math.PI,
+    lean = Math.cos(angle),
+    tilt = Math.sin(angle)
+  let land = []
+  for (let y = 0; y < n; y++)
+    for (let x = 0; x < n; x++) {
+      const u = (x + 0.5 - r) / r,
+        v = (y + 0.5 - r) / r,
+        d = Math.hypot(u, v)
+      const a = u * lean + v * tilt,
+        b = u * tilt - v * lean
+      const rough = noise(seed + 31, x / 2.35, y / 2.35) - 0.5
+      const coast = noise(seed, 2.8 * a, 2.8 * b) - 0.5
+      const inland = noise(seed + 48, x / 4.3, y / 4.3) - 0.5
+      const valley = Math.abs(a + 0.23 * Math.sin(b * 4) + rough * 0.34)
+      const z =
+        {
+          basin: inland * 0.5 + coast * 0.62 + 0.17,
+          continents: Math.min(valley - 0.15, 1.04 - d) + coast * 0.55,
+          islands: noise(seed + 47, 4.1 * u, 4.1 * v) - 0.51 + coast * 0.42 - 0.19 * Math.max(0, d - 0.68),
+          steppes: inland * 0.31 + coast * 0.64 + 0.35,
+          ridge: Math.min(1.2 - d, 0.28 + inland * 0.56) + coast * 0.62,
+          atoll: 0.29 - Math.abs(d - 0.65) + coast * 0.4,
+        }[form] +
+        rough * 0.36
+      let tile = { i: w.tiles.length, q: x - r, r: y - r, type: z < 0 ? 'water' : 'plain', seen: false }
+      w.tiles.push(tile)
+      if (z >= 0) land.push(tile)
+    }
+  reconnect(w)
+  return land
+}
+// The 10×10 board can hold nine full starting territories. Beyond that,
+// use the rim too, keeping three steps between capitals and the human
+// starting view entirely on the board.
+function packedTinyStarts(w, count, rng) {
+  const axis = count <= 9 ? [1, rng() < 0.5 ? 4 : 5, 8] : [0, 3, 6, 9]
+  const slots = shuffle(
+    axis.flatMap((x) => axis.map((y) => at(w, x - w.radius, y - w.radius))),
+    rng,
+  )
+  const home = slots.find((t) => Math.max(Math.abs(t.q + 0.5), Math.abs(t.r + 0.5)) < w.radius - openingSight)
+  return [home, ...slots.filter((t) => t !== home).sort((a, b) => b.n.length - a.n.length)].slice(0, count)
+}
+function board(id, star, owners, s) {
+  const seed = (s.seed + Math.imul(id, 1597334677)) | 0,
+    rng = random(seed)
+  const shapeKeys = Object.keys(forms).slice(1)
+  const form = !id && s.land !== 'mixed' ? s.land : shapeKeys[Math.floor(rng() * shapeKeys.length)]
+  const diameters = [10, 12, 14, 16, 16, 16, 18, 20, 22, 24]
+  const diameter = id ? diameters[Math.floor(rng() * diameters.length)] : s.diameter
+  let w = {
+    id,
+    star,
+    name: worldNames[id],
+    diameter,
+    form,
+    tiles: [],
+    units: [],
+    radius: diameter / 2,
+    known: !id,
+  }
+  let land = mapTiles(w, seed, rng)
+  // Find well-separated mainland sites without imposing a repeated spawn pattern.
+  const interior = w.tiles.filter((t) => t.n.length === 8)
+  const starts = diameter === 10 && owners.length > 4 ? packedTinyStarts(w, owners.length, rng) : []
+  const sites = []
+  for (let j = starts.length; j < owners.length; j++) {
+    const goal = w.radius * 0.39
+    const margin = owners[j].id === 0 ? openingSight : 1
+    const rate = (t) => {
+      let d = starts.length ? Math.min(...starts.map((a) => distance(a, t))) : Infinity
+      if (d < 3) return -1e5 + d
+      let water = around(w, t).filter((a) => a.type === 'water').length
+      let space = starts.length
+        ? Math.min(d, diameter * 0.52) * 2.7
+        : -Math.hypot(t.q + goal, t.r - goal * 0.55) * 1.54
+      return (
+        space -
+        water * 0.51 -
+        (t.type === 'water' ? 6 : 0) -
+        Math.max(0, Math.hypot(t.q + 0.5, t.r + 0.5) - w.radius * 0.82) * 2 +
+        rng() * 2.1
+      )
+    }
+    let best = choose(interior, (t) => {
+      // Score every candidate to preserve the seeded map sequence.
+      const score = rate(t)
+      const edge = Math.min(t.q + w.radius, t.r + w.radius, w.radius - 1 - t.q, w.radius - 1 - t.r)
+      return edge >= margin ? score : -Infinity
+    })
+    if (owners.length >= 7) {
+      // A jittered lattice guarantees space even on a packed 16-player world.
+      const side = Math.ceil(Math.sqrt(owners.length)),
+        size = diameter / side
+      const offset = seed % (side * side)
+      let index = (j * (side === 4 ? 7 : 5) + offset) % (side * side)
+      let coord = (k) =>
+        Math.max(
+          margin,
+          Math.min(diameter - 1 - margin, Math.floor(size * (k + 0.5) + (rng() - 0.5) * (size - 3))),
+        ) - w.radius
+      best = at(w, coord(index % side), coord(Math.floor(index / side)))
+    }
+    starts.push(best)
+  }
+  // A tribe's homeland is geological memory. Capturing the city changes its flag, not the biome.
+  let origins = starts.map((a, i) => ({ t: a, tribe: owners[i].tribe }))
+  if (origins.length < 2) {
+    let extra = choose(land.length ? land : interior, (t) =>
+      origins.length ? distance(t, origins[0].t) + rng() : rng(),
+    )
+    origins.push({ t: extra, tribe: Math.floor(rng() * 100) })
+  }
+  for (let t of w.tiles) {
+    let origin = choose(
+      origins,
+      (o) =>
+        -Math.hypot(t.q - o.t.q, t.r - o.t.r) + (noise(seed + o.tribe + 37, t.q / 3, t.r / 3) - 0.5) * 2.8,
+    )
+    t.zone = origin.tribe
+    if (t.type !== 'water') {
+      let kind = Math.floor(t.zone / 10)
+      let altitude = noise(seed + 711, t.q / 2.7, t.r / 2.7) * 0.7 + rng() * 0.3
+      let moisture = noise(seed + 821, t.q / 2.33, t.r / 2.33) * 0.58 + rng() * 0.42
+      if (altitude > (form === 'ridge' ? 0.63 : [2, 6].includes(kind) ? 0.65 : 0.736)) t.type = 'peak'
+      else if (moisture > ([1, 3, 8].includes(kind) ? 0.46 : kind === 9 ? 0.61 : 0.56)) t.type = 'forest'
+    }
+    if (rng() < (t.type === 'water' ? 0.117 : 0.228))
+      t.res = { plain: 'fruit', peak: 'ore', forest: 'game', water: 'fish' }[t.type]
+  }
+  const set = (t, type, res = null) => Object.assign(t, { type, res })
+  for (let j = 0; j < starts.length; j++) {
+    let t = starts[j],
+      p = owners[j]
+    let ring = around(w, t)
+    for (let a of [t, ...ring]) a.zone = p.tribe
+    let bonus
+    if (ring.length < 8) {
+      // Rim capitals have three or five neighbors. Reserve both resources
+      // and a tribe-specific tile without reaching across the map edge.
+      const [orchard, forest, nativeTile] = shuffle(ring, rng)
+      set(orchard, 'plain', 'fruit')
+      set(forest, 'forest', 'game')
+      bonus = nativeTile
+    } else {
+      set(at(w, t.q + 1, t.r - 1), 'plain')
+      set(at(w, t.q - 1, t.r + 1), 'plain')
+      set(at(w, t.q + 1, t.r), 'plain', 'fruit')
+      set(at(w, t.q, t.r - 1), 'forest', 'game')
+      bonus = at(w, t.q - 1, t.r)
+    }
+    if (faction(p).f === 5) set(bonus, 'water', 'fish')
+    else if (faction(p).f === 8) set(bonus, 'water')
+    else if ([6, 2].includes(faction(p).f)) set(bonus, 'peak', 'ore')
+    else set(bonus, 'forest')
+    if (ring.length === 8 && ring.filter((a) => ['plain', 'forest'].includes(a.type)).length < 6)
+      set(at(w, t.q, t.r + 1), 'plain')
+    capital(w, p, t, p.id === 0 ? 'Sunspire' : faction(p).name, 1, true)
+    sites.push(t)
+    recruit(s, w, p, t, 'guard', true)
+    if (!p.id) survey(s, w, t, openingSight)
+  }
+  const suitable = (t, d) => !t.city && !unitAt(w, t) && sites.every((a) => distance(a, t) >= d)
+  const place = (t, k) => {
+    set(t, 'plain')
+    t.site = k
+    sites.push(t)
+  }
+  // A crowded world can share a village between several capitals.
+  // Prefer a full buffer, then use a two-square buffer only when needed.
+  for (let t of starts) {
+    const exitTile = at(w, t.q + 1, t.r - 1) ?? t
+    let near = w.tiles.filter((a) => distance(t, a) === 3 && distance(exitTile, a) <= 3 && suitable(a, 3))
+    let v = choose(
+      near,
+      (a) => (a.type === 'water' ? 0 : 4) + (a.n.length === 8 ? 2 : 0) - distance(a, exitTile) + rng(),
+    )
+    if (!v)
+      v = choose(
+        w.tiles.filter(
+          (a) =>
+            distance(t, a) <= 4 && distance(exitTile, a) <= 3 && (a.site === 'village' || suitable(a, 2)),
+        ),
+        (a) => (a.site === 'village' ? 5 : 0) + (a.type === 'water' ? 0 : 3) - distance(a, exitTile) + rng(),
+      )
+    if (v) {
+      if (!v.site) place(v, 'village')
+      let cur = exitTile
+      while (distance(cur, v) > 1) {
+        cur = choose(
+          around(w, cur).filter((a) => distance(a, v) < distance(cur, v)),
+          (a) => (a.type === 'plain' || a.type === 'forest' ? 2 : 0),
+        )
+        if (cur.type === 'water' || cur.type === 'peak') set(cur, 'plain')
+      }
+    }
+  }
+  let candidates = shuffle(
+    w.tiles.filter((t) => t.type === 'plain' || t.type === 'forest'),
+    rng,
+  )
+  let count = sites.length
+  for (let v of candidates) {
+    if (sites.length >= Math.max(count, Math.round(candidates.length / 14))) break
+    if (suitable(v, 3)) place(v, 'village')
+  }
+  count = sites.length
+  for (let v of candidates) {
+    if (sites.length >= count + Math.ceil((diameter * diameter) / 53)) break
+    if (suitable(v, 2)) place(v, 'ruin')
+  }
+  return w
+}
+export function newGame({
+  seed = 9347,
+  size = 'cluster',
+  tribe = 0,
+  era = 'dawn',
+  difficulty = 1,
+  diameter = 16,
+  land = 'mixed',
+  locals = 4,
+} = {}) {
+  let rng = random(seed),
+    cfg = settings[size]
+  locals = Math.max(2, Math.min(locals, maxRivals + 1))
+  const total = campaignPopulation(size, locals)
+  let pool = shuffle(
+    tribes.map((v) => v.id).filter((i) => i !== tribe),
+    rng,
+  )
+  let used = new Set([Math.floor(tribe / 10)])
+  for (let j = 0; j < Math.min(locals - 1, 9); j++) {
+    let index = pool.findIndex((k) => !used.has(Math.floor(k / 10)))
+    ;[pool[j], pool[index]] = [pool[index], pool[j]]
+    used.add(Math.floor(pool[j] / 10))
+  }
+  if (seed === 9347 && tribe === 0 && locals === 4) pool = [...new Set([10, 86, 54, 63, 39, ...pool])]
+  const s = {
+    version: 2,
+    turn: 1,
+    next: 1,
+    seed,
+    size,
+    locals,
+    land,
+    diameter,
+    difficulty,
+    era,
+    players: [],
+    worlds: [],
+    stars: [],
+    fleets: [],
+    events: [],
+    rewards: [],
+    outcome: null,
+  }
+  for (let id = 0; id < total; id++) {
+    const k = id === 0 ? tribe : pool[id - 1],
+      family = tribes[k]
+    const advanced =
+      era === 'orbit'
+        ? id < locals
+          ? 8
+          : Math.floor(5 + rng() * 5)
+        : id < locals
+          ? 0
+          : id % 9 === 0
+            ? 5
+            : id % 4 === 0
+              ? 3
+              : Math.floor(rng() * 3)
+    const p = {
+      id,
+      tribe: k,
+      gold: (era === 'orbit' ? 50 : 12) + (family.trait === 2 ? 5 : 0),
+      rate: id === 0 ? 1 : (0.56 + rng() * 0.53) * [0.62, 1, 1.22][difficulty],
+      tech: [],
+      age: 0,
+      power: 0,
+      hack: 0,
+      home: 0,
+      met: id === 0,
+      alive: true,
+    }
+    const grant = (k) => {
+      let t = techById[k]
+      if (has(p, k)) return
+      t.need.forEach(grant)
+      p.tech.push(k)
+      p.age = Math.max(t.age, p.age)
+    }
+    grant(family.tech)
+    if (cultureOf(p)) grant(cultureOf(p).path[0].id)
+    if (advanced)
+      // Keep counterintelligence a strategic choice, including in advanced starts.
+      for (const t of treeFor(p))
+        if (
+          t.id !== 'security' &&
+          (t.age < advanced || (t.age === advanced && t.age < 8) || (t.id === 'orbit' && advanced >= 8))
+        )
+          grant(t.id)
+    s.players.push(p)
+  }
+  let order = shuffle(s.players.slice(locals), rng)
+  // Preserve each campaign's total planet budget. Only the home system is
+  // fixed. Keep the nearest neighbor landable for a first expedition.
+  const distribution = random(seed ^ 0x662add)
+  const sizes =
+    size === 'hearth'
+      ? [1]
+      : [
+          2,
+          ...shuffle(
+            size === 'cluster' ? [1, 3, 3, 3, 0] : [2, ...Array(5).fill([0, 1, 2, 3, 3, 3]).flat()],
+            distribution,
+          ),
+        ]
+  if (sizes[1] === 0) {
+    const j = sizes.findIndex((n, i) => i > 1 && n > 0)
+    ;[sizes[1], sizes[j]] = [sizes[j], sizes[1]]
+  }
+  const remote = sizes.flatMap((count, i) => (i && count ? [i] : []))
+  const empty = new Set(shuffle(remote.slice(), distribution).slice(0, Math.ceil(remote.length / 6)))
+  // Some systems are pristine, some are crowded, and others have open moons.
+  const populations = sizes.map((n, i) =>
+    !i ? 1 : empty.has(i) || !n ? 0 : n === 3 && distribution() < 0.45 ? 2 : n,
+  )
+  let remaining = populations.reduce((sum, n) => sum + n, 0) - 1
+  for (let j = 0; j < cfg.systems; j++) {
+    let theta = 2.4 * j,
+      rad = Math.sqrt(j) * 1.52
+    let star = {
+      id: j,
+      name: starNames[j],
+      kind: sizes[j] ? 'star' : 'blackhole',
+      x: rad * Math.cos(theta),
+      y: rad * Math.sin(theta) * 0.82,
+      links: [],
+      worlds: [],
+      known: !j,
+    }
+    s.stars.push(star)
+    for (let slot = 0; slot < sizes[j]; slot++) {
+      const n = s.worlds.length
+      let settlers = []
+      if (n === 0) settlers = s.players.slice(0, locals)
+      else if (slot < populations[j]) {
+        settlers = order.splice(0, Math.ceil(order.length / remaining))
+        remaining--
+      }
+      star.worlds.push(n)
+      settlers.forEach((p) => (p.home = n))
+      s.worlds.push(board(n, j, settlers, s))
+      // Independent local development speeds keep remote worlds in different eras.
+      for (let p of settlers)
+        if (p.id >= locals && era === 'dawn') {
+          p.rate *= n % 7 === 0 ? 0.17 : n % 4 === 2 ? 0.33 : n % 3 === 1 ? 0.6 : 0.93
+          p.style = ['builder', 'raider', 'scholar', 'warden'][(p.tribe + n) % 4]
+        }
+    }
+  }
+  for (let star of s.stars) {
+    let close = s.stars.filter((a) => a !== star).sort((a, b) => distStar(a, star) - distStar(b, star))
+    const add = (a) => {
+      if (a && !star.links.includes(a.id)) {
+        star.links.push(a.id)
+        a.links.push(star.id)
+      }
+    }
+    close.slice(0, 3).forEach(add)
+    add(close.find((a) => a.id < star.id))
+  }
+  return s
+}
+
+export function serialize(s) {
+  // Adjacency is derived. Omitting it keeps 64-world autosaves within mobile quotas.
+  return JSON.stringify(s, (key, value) => (key === 'n' ? undefined : value))
+}
+export function restore(data) {
+  const s = typeof data === 'string' ? JSON.parse(data) : data
+  s.rewards ??= []
+  // Normalize pre-expansion saves by discovery id. The new Medieval age
+  // shifts later ages, but earned technology and all existing orders survive.
+  for (const p of s.players) {
+    // Older campaigns used two wallets. Merge the saved balance exactly
+    // once, including on repeated save/restore and undo.
+    if ('science' in p) {
+      p.gold += Math.max(0, Number(p.science) || 0)
+      delete p.science
+    }
+    const innate = cultureOf(p)?.path[0].id
+    if (innate && !has(p, innate)) p.tech.push(innate)
+    p.age = Math.max(0, ...p.tech.map((k) => techById[k]?.age ?? 0))
+  }
+  for (let w of s.worlds) {
+    reconnect(w)
+    for (const u of w.units) {
+      if (w.tiles[u.tile].type === 'water' && !airborne(u)) u.boat ??= 'raft'
+      if (u.facing !== 1 && u.facing !== 3) {
+        // Older saves stored all eight compass directions.
+        u.facing = [3, 4, 5].includes(u.facing) ? 3 : [0, 1, 7].includes(u.facing) ? 1 : u.owner ? 3 : 1
+      }
+    }
+    // Older saves granted the outer ring at level three. Keep that territory.
+    for (const { city } of w.tiles) if (city) city.bonuses ??= city.level >= 3 ? ['borders'] : []
+  }
+  orbits.restoreOrbit(s)
+  return s
+}
+export function logEvent(s, msg, world = null, star = null) {
+  s.events.unshift({ turn: s.turn, msg, world, star })
+  if (s.events.length > 70) s.events.pop()
+}
+export function survey(s, w, t, r) {
+  w.known = true
+  for (let a of w.tiles) if (distance(a, t) <= r) a.seen = true
+}
+export function seeStar(s, id) {
+  s.stars[id].known = true
+  for (let world of s.stars[id].worlds) {
+    let w = s.worlds[world]
+    w.known = true
+    for (let t of w.tiles) t.seen = true
+  }
+}
+export function influence(w, t, seats = w.tiles) {
+  let owner = null,
+    best = 99
+  for (let a of seats) {
+    if (!a.city) continue
+    let d = distance(t, a)
+    if (d < best && d <= (a.city.bonuses.includes('borders') ? 2 : 1)) {
+      best = d
+      owner = a
+    }
+  }
+  return owner
+}
+export function cityGold(c, p) {
+  if (c.offline) return 0
+  return (
+    c.level +
+    2 +
+    Number(c.home && has(p, 'writing')) +
+    Number(c.level >= 3 && has(p, 'press')) +
+    Number(has(p, 'computing')) +
+    (has(p, 'mirrors') ? 2 : 0) +
+    (has(p, 'trade') ? 1 : 0) +
+    (has(p, 'banking') ? 2 : 0) +
+    (has(p, 'diplomacy') ? 4 : 0) +
+    c.bonuses.filter((b) => b === 'workshop' || b === 'park').length
+  )
+}
+export function cityPoints(s, p) {
+  let points = 0
+  for (const w of s.worlds)
+    for (const { city } of cities(w, p.id))
+      points += 100 + (city.level - 1) * 50 + 250 * city.bonuses.filter((b) => b === 'park').length
+  return points
+}
+export function workGold(p, key) {
+  let amount = works[key][5] + (has(p, 'industry') ? 2 : 0)
+  if (['port', 'mine'].includes(key) && has(p, 'guilds')) amount += 2
+  if (key === 'mine' && has(p, 'vacuum')) amount += 4
+  if (key === 'port' && has(p, 'telegraph')) amount++
+  if (key === 'school') {
+    if (has(p, 'electric')) amount++
+    if (has(p, 'reactors')) amount += 3
+  }
+  return amount
+}
+export function income(s, p) {
+  let gold = 2 + (trait(p, 1) ? 2 : 0) + (has(p, 'radio') ? 2 : 0)
+  let count = 0
+  for (const w of s.worlds)
+    for (const t of w.tiles) {
+      if (t.city?.owner === p.id) {
+        count++
+        gold += cityGold(t.city, p)
+      }
+      if (t.work) {
+        const city = w.tiles[t.parent]?.city
+        if (city?.owner === p.id && !city.offline) gold += workGold(p, t.work)
+      }
+    }
+  return { gold: Math.floor(gold * (has(p, 'fusion') ? 1.25 : 1)) + orbitIncome(s, p), count }
+}
+export function research(s, p, key) {
+  const t = techById[key]
+  if (
+    !t ||
+    (t.lineage != null && t.lineage !== faction(p).f) ||
+    has(p, key) ||
+    t.cost > p.gold ||
+    !t.need.every((k) => has(p, k))
+  )
+    return false
+  p.gold -= t.cost
+  return unlock(s, p, t)
+}
+function unlock(s, p, t) {
+  const key = t.id
+  p.tech.push(key)
+  if (t.age > p.age) p.age = t.age
+  if (!p.id && key === 'satellite')
+    for (const w of s.worlds) for (const c of cities(w, p.id)) survey(s, w, c, 4)
+  if (!p.id && key === 'beacon') for (let star of s.stars) seeStar(s, star.id)
+  if (!p.id && key === 'orbit') for (let w of s.worlds) if (cities(w, 0).length) seeStar(s, w.star)
+  return true
+}
+export const capacity = (c) => c.level + 1
+export function grow(s, w, t, value) {
+  let c = t.city
+  c.pop += value
+  while (c.pop >= capacity(c)) {
+    c.pop -= capacity(c)
+    c.level++
+    if (!c.owner) {
+      s.rewards.push({ world: w.id, tile: t.i, level: c.level })
+      logEvent(s, c.name + ' grew to level ' + c.level + '.', w.id)
+    } else {
+      const p = s.players[c.owner]
+      const threatened = w.units.some(
+        (u) => u.owner !== c.owner && canSeeUnit(w, p, u) && distance(w.tiles[u.tile], t) <= 3,
+      )
+      const bonus =
+        c.level === 2
+          ? 'workshop'
+          : c.level === 3
+            ? threatened
+              ? 'wall'
+              : 'resources'
+            : c.level === 4
+              ? canExpand(w, t)
+                ? 'borders'
+                : 'population'
+              : (threatened || !c.bonuses.includes('colossus')) && spawnTile(w, p, t)
+                ? 'colossus'
+                : 'park'
+      award(s, w, t, bonus)
+    }
+  }
+}
+// Find a route to the nearest reachable patch of fog, prioritizing fresh views.
+// An expedition reveals terrain but never claims villages or occupies a square.
+function expedition(s, w, p, origin) {
+  const route = [],
+    scout = { type: 'scout' }
+  let here = origin
+  while (route.length < expeditionSteps(p)) {
+    const parent = new Map([[here, null]])
+    let frontier = [here],
+      goal
+    while (frontier.length && !goal) {
+      const next = []
+      for (const a of frontier)
+        for (const tile of around(w, a)) {
+          if (parent.has(tile) || !enters(p, scout, tile, w, a)) continue
+          parent.set(tile, a)
+          next.push(tile)
+        }
+      const gain = (v) => around(w, v).filter((t) => !t.seen).length + Number(!v.seen)
+      goal = choose(next.filter(gain), gain)
+      frontier = next
+    }
+    if (!goal) break
+    while (parent.get(goal) !== here) goal = parent.get(goal)
+    here = goal
+    route.push(here.i)
+    survey(s, w, here, 1)
+  }
+  return route
+}
+function canExpand(w, t) {
+  return !t.city.bonuses.includes('borders') && w.tiles.some((a) => distance(a, t) === 2 && !influence(w, a))
+}
+function spawnTile(w, p, t) {
+  if (!unitAt(w, t)) return t
+  return around(w, t).find(
+    (a) => (p.id || a.seen) && !a.site && !a.city && !unitAt(w, a) && enters(p, { type: eliteOf(p) }, a),
+  )
+}
+export function rewardBlock(w, t, p, key) {
+  if (key === 'borders' && !canExpand(w, t)) return 'No unclaimed tiles in range.'
+  if (key === 'colossus' && !spawnTile(w, p, t)) return 'No room in or beside this city.'
+  if (key === 'explorer' && w.tiles.every((v) => v.seen)) return 'This world is fully explored.'
+  return ''
+}
+function award(s, w, t, key) {
+  const c = t.city,
+    p = s.players[c.owner]
+  c.bonuses.push(key)
+  switch (key) {
+    case 'explorer':
+      return expedition(s, w, p, t)
+    case 'resources':
+      p.gold += 5
+      break
+    case 'borders':
+      if (!p.id) survey(s, w, t, 2)
+      break
+    case 'population':
+      grow(s, w, t, 3)
+      break
+    case 'colossus':
+      recruit(s, w, p, spawnTile(w, p, t), eliteOf(p))
+      break
+  }
+  return []
+}
+export function claimReward(s, key) {
+  const pending = s.rewards[0]
+  if (!pending || !bonusChoices(pending.level).includes(key)) return false
+  const w = s.worlds[pending.world],
+    t = w.tiles[pending.tile]
+  if (t.city?.owner !== 0 || rewardBlock(w, t, human(s), key)) return false
+  s.rewards.shift()
+  const route = award(s, w, t, key)
+  logEvent(s, t.city.name + ' · Level ' + pending.level + ' · ' + rewardInfo(human(s), key)[0], w.id)
+  return { w, t, route }
+}
+export const harvestPrice = (p) => (has(p, 'forage') ? 1 : 2)
+export const workPrice = (p, k) =>
+  Math.max(1, works[k][1] - (trait(p, 8) ? 2 : 0) - (has(p, 'matter') ? 2 : 0))
+// Shared by the build menu, city planner, map highlights and AI.
+export function workFits(t, key) {
+  if (t.city || t.work || t.site) return false
+  if (key === 'gather') return !!t.res && t.res !== 'ore'
+  if (key === 'mine') return t.type === 'peak' && t.res === 'ore'
+  return !t.res && works[key]?.[3] === t.type
+}
+function unlockedWork(p, t, key, home) {
+  if (home?.city.owner !== p.id || (!p.id && !t.seen) || !workFits(t, key)) return false
+  return key === 'gather' || has(p, works[key][2])
+}
+export function canDevelop(w, p, t, key, home = influence(w, t)) {
+  return (
+    unlockedWork(p, t, key, home) &&
+    !home.city.offline &&
+    p.gold >= (key === 'gather' ? harvestPrice(p) : workPrice(p, key))
+  )
+}
+const workKeys = Object.keys(works)
+// A map hint is a planning aid. The action itself checks the treasury.
+export function developmentHint(s, w, p, t, home = influence(w, t)) {
+  if (!t.seen || t.city || t.site || home?.city.owner !== p.id) return null
+  if (unlockedWork(p, t, 'gather', home)) return 'harvest'
+  if (workKeys.some((key) => unlockedWork(p, t, key, home))) return 'build'
+  if (cultureOf(p) && nativeOptions(s, w, p, t).some((o) => o.eligible)) return 'magic'
+  return null
+}
+export function selectableTile(s, w, p, t) {
+  if (!t?.seen) return false
+  if (t.city || t.site || t.res || t.work || visibleUnitAt(w, p, t)) return true
+  const home = influence(w, t)
+  if (home) return !!developmentHint(s, w, p, t, home)
+  // Some lineages can change wilderness outside their territory.
+  return !!cultureOf(p) && nativeOptions(s, w, p, t).some((o) => o.eligible)
+}
+export function develop(s, w, p, t, key) {
+  let a = influence(w, t)
+  if (!canDevelop(w, p, t, key, a)) return false
+  if (key === 'gather') {
+    p.gold -= harvestPrice(p)
+    t.res = null
+    grow(s, w, a, 1 + (trait(p, 5) ? 1 : 0))
+  } else {
+    let b = works[key]
+    p.gold -= workPrice(p, key)
+    if (key === 'mine') {
+      t.res = null
+    }
+    t.work = key
+    t.parent = a.i
+    grow(s, w, a, b[4] + (key === 'farm' && has(p, 'irrigation') ? 1 : 0))
+  }
+  return true
+}
+export const recruitHealth = (p, k) =>
+  troops[k][2] + (trait(p, 3) ? 3 : 0) + (has(p, 'rescue') && troops[k][8] !== 'air' ? 3 : 0)
+export const recruitPrice = (p, k) =>
+  Math.max(1, troops[k][1] - (has(p, 'logistics') ? 1 : 0) - (k === 'robot' && has(p, 'fabrication') ? 5 : 0))
+export function train(s, w, p, t, type) {
+  let b = troops[type]
+  if (
+    !b ||
+    b[1] === null ||
+    !t.city ||
+    t.city.owner !== p.id ||
+    t.city.offline ||
+    unitAt(w, t) ||
+    p.gold < recruitPrice(p, type) ||
+    !has(p, b[6])
+  )
+    return false
+  p.gold -= recruitPrice(p, type)
+  recruit(s, w, p, t, type)
+  return true
+}
+export const role = (u) => (u.boat ? 'ship' : troops[u.type][8])
+export const stationary = (u) => role(u) === 'siege' || u.boat === 'battleship'
+export function mobile(p, u) {
+  if (u.boat)
+    return (
+      boats[u.boat].move +
+      Number(has(p, 'navigation')) +
+      (u.type === 'leviathan' && u.boat === 'raft' ? 2 : 0)
+    )
+  const normal = !['elite', 'siege', 'air'].includes(role(u))
+  return (
+    troops[u.type][4] +
+    Number(normal && has(p, 'rail')) +
+    Number((trait(p, 0) && u.type === 'scout') || (trait(p, 4) && u.type === 'rider')) +
+    Number(has(p, 'levitation') && ['rider', 'knight', 'dragoon'].includes(u.type)) +
+    (has(p, 'airlift') && u.type === 'plane' ? 2 : 0)
+  )
+}
+export const range = (u) => (u.boat ? boats[u.boat].range : troops[u.type][5])
+// At sea the current hull determines sight.
+export function sight(u) {
+  if (u.boat) return u.boat === 'skiff' ? 2 : 1
+  return airborne(u) || ['scout', 'wasp', 'sprite'].includes(u.type) ? 2 : 1
+}
+export function upgradeBoat(s, w, p, u, key) {
+  const hull = boats[key]
+  if (
+    !hull?.tech ||
+    !u ||
+    u.owner !== p.id ||
+    u.acted ||
+    u.frozen ||
+    u.boat !== 'raft' ||
+    !w.units.includes(u) ||
+    w.tiles[u.tile].type !== 'water' ||
+    !has(p, hull.tech) ||
+    p.gold < hull.cost
+  )
+    return false
+  p.gold -= hull.cost
+  const max = u.max + hull.hp
+  u.hp = Math.max(1, Math.round((u.hp * max) / u.max))
+  u.max = max
+  u.boat = key
+  u.acted = u.moved = true
+  if (!p.id) survey(s, w, w.tiles[u.tile], sight(u))
+  return true
+}
+function changeShore(u, t) {
+  if (airborne(u)) return
+  if (t.type === 'water') u.boat ??= 'raft'
+  else if (u.boat) {
+    // Disembark with the original troop, retaining rank and damage.
+    const max = u.max - boats[u.boat].hp
+    u.hp = Math.max(1, Math.round((u.hp * max) / u.max))
+    u.max = max
+    delete u.boat
+  }
+}
+// A ground unit on water is already aboard, including units in older campaigns.
+// Spawning has no previous tile, so it can never bypass boarding at a friendly port.
+export function enters(p, u, t, w, from) {
+  if (airborne(u)) return true
+  if (t.type !== 'water')
+    return t.type !== 'peak' || ['robot', 'golem', 'titan'].includes(u.type) || has(p, 'mining')
+  if (from?.type === 'water') return true
+  if (!from || t.work !== 'port' || !has(p, 'sailing')) return false
+  const city = w.tiles[t.parent]?.city
+  return city?.owner === p.id && !city.offline
+}
+export const awaitingMove = (p, u) => !!u && u.owner === p.id && !u.moved && !u.acted && !u.frozen
+export function moves(w, p, u, previous) {
+  if (!awaitingMove(p, u)) return []
+  let span = mobile(p, u),
+    start = w.tiles[u.tile],
+    all = [start],
+    seen = new Set([u.tile]),
+    dest = []
+  for (let n = 0; n < span; n++) {
+    let front = []
+    for (let a of all)
+      for (let i of a.n) {
+        if (seen.has(i)) continue
+        seen.add(i)
+        let t = w.tiles[i]
+        if ((!p.id && !t.seen) || !enters(p, u, t, w, a)) continue
+        if (previous) previous.set(t, a)
+        if (u.type === 'spy' && (t.site === 'village' || (t.city && t.city.owner !== p.id))) continue
+        let other = visibleUnitAt(w, p, t)
+        if (!other) dest.push(t)
+        if (
+          airborne(u) ||
+          ((!other || other.owner === p.id) &&
+            !t.site &&
+            (!t.city || t.city.owner === p.id) &&
+            t.type !== 'peak' &&
+            // Boarding and landing each finish movement, even for fast units.
+            (a.type === 'water') === (t.type === 'water'))
+        )
+          front.push(t)
+      }
+    all = front
+  }
+  return dest
+}
+export function targets(w, p, u) {
+  if (!u || u.acted || u.frozen || u.owner !== p.id || !range(u) || (stationary(u) && u.moved)) return []
+  return w.units.filter(
+    (a) =>
+      a.owner !== p.id &&
+      canSeeUnit(w, p, a) &&
+      (p.id !== 0 || w.tiles[a.tile].seen) &&
+      distance(w.tiles[u.tile], w.tiles[a.tile]) <= range(u),
+  )
+}
+// The two front diagonals face the player even while sliding up the board.
+// A vertical move in screen space keeps the piece on its previous side.
+export function heading(from, to, previous = 1) {
+  const dx = to.q - to.r - (from.q - from.r)
+  return dx === 0 ? previous : dx < 0 ? 3 : 1
+}
+export function move(s, w, p, u, t, journeys) {
+  const previous = new Map()
+  if (!moves(w, p, u, previous).includes(t)) return false
+  const route = []
+  for (let step = t; step; step = previous.get(step)) route.unshift(step)
+  for (let i = 1; i < route.length; i++) u.facing = heading(route[i - 1], route[i], u.facing)
+  delete u.captureTile
+  // Do not give away a concealed unit with a missing move marker. Contact
+  // reveals it without stacking units or taking the attacker's action.
+  const hidden = unitAt(w, t)
+  if (hidden) {
+    hidden.exposed = 2
+    u.moved = true
+    if (!p.id || !hidden.owner)
+      logEvent(s, p.id ? 'Your spy was discovered.' : 'A hidden spy blocked the move.', w.id)
+    journeys?.action?.(w, 'contact', t, u)
+    return true
+  }
+  if (journeys?.world === w && journeys.paths) {
+    const first = journeys.paths.get(u)
+    journeys.paths.set(u, first ? first.concat(route.slice(1)) : route)
+  }
+  changeShore(u, t)
+  u.tile = t.i
+  u.moved = true
+  journeys?.action?.(w, 'move', t, u, route)
+  if (!p.id) survey(s, w, t, sight(u))
+  if (!p.id && occupation(t, u))
+    logEvent(s, 'At ' + (t.city?.name || 'a village') + '. Choose Capture next turn to take control.', w.id)
+  return true
+}
+// Only a unit that began its owner's turn on this exact square can capture it.
+// An ability that restores movement cannot waive the occupation requirement.
+export function occupation(t, u) {
+  return (
+    !!u &&
+    !airborne(u) &&
+    !u.boat &&
+    u.type !== 'spy' &&
+    (t.site === 'village' || !!(t.city && t.city.owner !== u.owner))
+  )
+}
+const vaultCrowns = 10
+export const atRuin = (t, u) => t?.site === 'ruin' && !!u && !airborne(u) && !u.boat && u.type !== 'spy'
+function heldSinceTurnStart(w, p, u) {
+  if (
+    !u ||
+    !p.alive ||
+    u.owner !== p.id ||
+    u.frozen ||
+    u.acted ||
+    u.moved ||
+    u.claimed ||
+    u.captureTile !== u.tile
+  )
+    return false
+  const t = w.tiles[u.tile]
+  return !!t && unitAt(w, t) === u
+}
+export const canCapture = (w, p, u) => heldSinceTurnStart(w, p, u) && occupation(w.tiles[u.tile], u)
+export const canExplore = (w, p, u) => heldSinceTurnStart(w, p, u) && atRuin(w.tiles[u.tile], u)
+function spendTurn(u) {
+  delete u.captureTile
+  u.acted = u.moved = u.claimed = true
+}
+export function explore(s, w, p, u) {
+  if (s.outcome || s.worlds[w.id] !== w || s.players[p.id] !== p || !canExplore(w, p, u)) return false
+  const t = w.tiles[u.tile]
+  spendTurn(u)
+  t.site = null
+  // Tie the discovery to the vault, so undo and reload can't reroll it.
+  const roll = random(s.seed ^ Math.imul(w.id + 1, 17411) ^ Math.imul(t.i + 1, 7919))
+  const result = { kind: 'crowns', name: '+' + vaultCrowns + ' crowns', tile: t.i, route: [] }
+  switch (Math.floor(roll() * 4)) {
+    case 0: {
+      // Only the human player has a fog map. A scout must find new terrain.
+      if (!p.id) {
+        const seen = w.tiles.filter((v) => v.seen).length
+        const route = expedition(s, w, p, t)
+        if (w.tiles.filter((v) => v.seen).length > seen)
+          Object.assign(result, { kind: 'scout', name: 'Scout expedition', route })
+      }
+      break
+    }
+    case 1: {
+      const spot = around(w, t).find(
+        (v) => (p.id || v.seen) && !v.city && !v.site && !unitAt(w, v) && enters(p, { type: 'sword' }, v),
+      )
+      if (spot) {
+        recruit(s, w, p, spot, 'sword')
+        Object.assign(result, { kind: 'sword', name: troops.sword[0], tile: spot.i })
+      }
+      break
+    }
+    case 2: {
+      const options = treeFor(p).filter(
+        (v) => (s.size !== 'hearth' || v.age < 8) && !has(p, v.id) && v.need.every((key) => has(p, key)),
+      )
+      if (options.length) {
+        const tech = options[Math.floor(roll() * options.length)]
+        unlock(s, p, tech)
+        Object.assign(result, { kind: 'tech', name: tech.name, tech: tech.id })
+      }
+      break
+    }
+  }
+  // A blocked spawn, unreachable fog or completed tree still yields treasure.
+  if (result.kind === 'crowns') p.gold += vaultCrowns
+  if (!p.id) logEvent(s, 'Ancient vault · ' + result.name, w.id)
+  return result
+}
+export function capture(s, w, p, u) {
+  if (s.outcome || s.worlds[w.id] !== w || s.players[p.id] !== p || !canCapture(w, p, u)) return false
+  const t = w.tiles[u.tile]
+  spendTurn(u)
+  if (t.site === 'village') {
+    let name = towns[1 + ((t.i + w.id * 11 + s.seed) % (towns.length - 1))]
+    const names = new Set(w.tiles.filter((v) => v.city).map((v) => v.city.name))
+    if (names.has(name)) name = towns.find((n) => !names.has(n)) || name + ' ' + (1 + names.size)
+    capital(w, p, t, name)
+    if (!p.id) logEvent(s, name + ' joined your empire.', w.id)
+  } else {
+    const old = t.city.owner
+    if (!p.id || !old) logEvent(s, (p.id ? faction(p).name : 'You') + ' captured ' + t.city.name + '.', w.id)
+    t.city.owner = p.id
+    t.city.offline = 0
+    if (!p.id) survey(s, w, t, 3)
+    if (!cities(w, old).length) w.units = w.units.filter((a) => a.owner !== old)
+    if (!s.worlds.some((x) => x.tiles.some((a) => a.city?.owner === old))) {
+      s.players[old].alive = false
+      // A remote uprising may have left troops on a world without a base.
+      for (const planet of s.worlds) planet.units = planet.units.filter((a) => a.owner !== old)
+      s.fleets = s.fleets.filter((f) => f.owner !== old)
+      if (!p.id || s.players[old].met) logEvent(s, faction(s.players[old]).name + ' has fallen.', w.id)
+    }
+  }
+  checkEnd(s)
+  return true
+}
+export function attackValue(p, u) {
+  if (!range(u)) return 0
+  if (u.boat)
+    return boats[u.boat].attack + (u.boat === 'skiff' && has(p, 'intercept') ? 2 : 0) + (u.rank || 0)
+  return (
+    troops[u.type][3] +
+    (u.rank || 0) +
+    (u.forged ? 2 : 0) +
+    Number(trait(p, 7)) +
+    Number(has(p, 'steam')) +
+    (has(p, 'robots') && (airborne(u) || u.type === 'robot') ? 3 : 0) +
+    (has(p, 'ascend') ? 3 : 0)
+  )
+}
+export function defenseValue(p, u, t) {
+  if (u.boat) return boats[u.boat].armor + Number(has(p, 'sonar'))
+  let armor = troops[u.type][9]
+  if (u.type === 'tank' && has(p, 'armor')) armor += 2
+  if (role(u) === 'line' && has(p, 'weaving')) armor += 2
+  if (!t || airborne(u)) return armor
+  if (t.type === 'forest' || t.type === 'peak') armor++
+  if (t.city?.owner === p.id) {
+    armor += 1 + (has(p, 'masonry') ? 2 : 0) + Number(has(p, 'security'))
+    if (t.city.bonuses.includes('wall') && ['guard', 'line'].includes(role(u))) armor += 3
+  }
+  return armor
+}
+// Attack bonuses are shown in the preview. The same rules resolve the order.
+export function matchup(a, b) {
+  const left = role(a),
+    right = role(b)
+  if (a.boat === 'rammer' && b.boat === 'battleship') return 6
+  if (a.boat === 'battleship' && b.boat === 'skiff') return 4
+  if (a.boat === 'skiff' && b.boat === 'rammer') return 3
+  if (left === 'guard' && right === 'fast') return 5
+  if (left === 'fast' && ['ranged', 'siege'].includes(right)) return 4
+  if (left === 'line' && right === 'guard') return 3
+  if (left === 'ranged' && right === 'line') return 2
+  if (left === 'siege' && right === 'guard') return 3
+  return 0
+}
+export function damage(s, w, a, b) {
+  if (!range(a)) return 0
+  const attacker = s.players[a.owner],
+    defender = s.players[b.owner]
+  const t = w.tiles[b.tile]
+  const pierces = !a.boat && ['mage', 'sprite'].includes(a.type)
+  const armor = pierces ? 0 : defenseValue(defender, b, role(a) === 'siege' ? null : t)
+  const power = attackValue(attacker, a) + matchup(a, b)
+  return Math.max(1, Math.round(power * (0.58 + (0.42 * a.hp) / a.max)) - armor)
+}
+function wound(s, w, a, b, n) {
+  b.hp -= n
+  if (b.hp > 0) return false
+  w.units.splice(w.units.indexOf(b), 1)
+  a.kills++
+  if (a.kills % 2 === 0 && a.rank < 3) {
+    a.rank++
+    a.max += 2
+    a.hp = a.max
+  }
+  if (!b.owner)
+    logEvent(s, 'Lost a ' + unitName(b) + ' to the ' + faction(s.players[a.owner]).name + '.', w.id)
+  return true
+}
+// A counterattack uses the survivor's reduced HP. Preview and resolution
+// share one calculation so armor, range and freezing always agree.
+export function combatPreview(s, w, p, u, enemy) {
+  if (!targets(w, p, u).includes(enemy)) return null
+  const dealt = Math.min(enemy.hp, damage(s, w, u, enemy))
+  const remaining = enemy.hp - dealt
+  const freezes = remaining > 0 && !u.boat && ['frostling', 'wyrm'].includes(u.type)
+  const counters =
+    remaining > 0 &&
+    !freezes &&
+    !enemy.frozen &&
+    !stationary(enemy) &&
+    distance(w.tiles[u.tile], w.tiles[enemy.tile]) <= range(enemy)
+  const taken = counters ? Math.min(u.hp, damage(s, w, { ...enemy, hp: remaining }, u)) : 0
+  return { dealt, taken, freezes }
+}
+export function fight(s, w, p, u, enemy) {
+  const result = combatPreview(s, w, p, u, enemy)
+  if (!result) return false
+  u.facing = heading(w.tiles[u.tile], w.tiles[enemy.tile], u.facing)
+  if (result.taken) enemy.facing = heading(w.tiles[enemy.tile], w.tiles[u.tile], enemy.facing)
+  delete u.captureTile
+  u.acted = true
+  u.moved = true
+  const killed = wound(s, w, u, enemy, result.dealt)
+  if (killed && !u.boat && u.type === 'queen') {
+    const egg = around(w, w.tiles[u.tile]).find(
+      (a) => !a.city && !a.site && !unitAt(w, a) && ['plain', 'forest'].includes(a.type),
+    )
+    if (egg) recruit(s, w, p, egg, 'beetle')
+  }
+  if (result.freezes) enemy.frozen = 2
+  if (result.taken) wound(s, w, enemy, u, result.taken)
+  return true
+}
+export function rest(s, w, p, u) {
+  if (u.owner !== p.id || u.acted || u.frozen) return false
+  delete u.captureTile
+  if (!u.moved)
+    u.hp = Math.min(
+      u.max,
+      u.hp + (w.tiles[u.tile].city?.owner === p.id ? 5 : 3) + (has(p, 'medicine') ? 4 : 0),
+    )
+  u.acted = u.moved = true
+  return true
+}
+export function power(s, w, p, t) {
+  if (p.power || !t || !(t.city?.owner === p.id || unitAt(w, t)?.owner === p.id)) return false
+  let allies = w.units.filter((u) => u.owner === p.id),
+    foes = w.units.filter((u) => u.owner !== p.id && canSeeUnit(w, p, u) && distance(t, w.tiles[u.tile]) <= 3)
+  const near = cities(w, p.id).sort((a, b) => distance(a, t) - distance(b, t))[0]
+  switch (faction(p).f) {
+    case 0:
+      for (let u of allies) u.hp = Math.min(u.max, u.hp + 5)
+      break
+    case 1:
+      if (!near) return false
+      for (let a of around(w, near)
+        .filter((a) => a.type === 'plain' && !a.city && !a.site && !a.work && !a.res)
+        .slice(0, 2))
+        a.type = 'forest'
+      grow(s, w, near, 2)
+      break
+    case 2:
+      for (let u of foes) u.hp = Math.max(1, u.hp - 5)
+      break
+    case 3:
+      for (let u of allies) if (w.tiles[u.tile].type === 'forest') u.hp = u.max
+      p.gold += Math.min(
+        18,
+        3 * w.tiles.filter((a) => a.type === 'forest' && influence(w, a)?.city.owner === p.id).length,
+      )
+      break
+    case 4:
+      if (!p.id) survey(s, w, t, 50)
+      p.gold += 8
+      break
+    case 5:
+      for (let u of allies) if (!u.acted && !stationary(u)) u.moved = false
+      break
+    case 6: {
+      let u = allies
+        .filter((a) => !a.forged)
+        .sort((a, b) => distance(t, w.tiles[a.tile]) - distance(t, w.tiles[b.tile]))[0]
+      if (u) u.forged = true
+      p.gold += 12
+      break
+    }
+    case 7: {
+      let a = around(w, t).find((a) => !unitAt(w, a) && !a.site && !a.city && enters(p, { type: 'mage' }, a))
+      if (!a) return false
+      recruit(s, w, p, a, 'mage', true)
+      break
+    }
+    case 8:
+      for (let u of foes) u.frozen = 2
+      break
+    case 9:
+      for (let u of allies)
+        if (!u.claimed && !stationary(u) && distance(t, w.tiles[u.tile]) <= 2) u.moved = u.acted = false
+      break
+  }
+  p.power = trait(p, 9) ? 4 : 6
+  return true
+}
+export function sabotage(s, w, p, t) {
+  return mission(s, w, p, t, 'sabotage')
+}
+const orbits = createOrbits({
+  has,
+  trait,
+  cities,
+  faction,
+  logEvent,
+  seeStar,
+  around,
+  unitAt,
+  visibleUnitAt,
+  recruit,
+  capital,
+  choose,
+  distance,
+  distStar,
+})
+export const orbitalMap = orbits.orbitalMap
+export const orbitDistance = orbits.orbitDistance
+export const orbitSites = orbits.orbitSites
+export const buildStation = orbits.buildStation
+export const stationBlock = orbits.stationBlock
+export const stripBelt = orbits.stripBelt
+export const stripBlock = orbits.stripBlock
+export const stripDiscount = orbits.stripDiscount
+export const orbitIncome = orbits.orbitIncome
+export const orbitSpeed = orbits.orbitSpeed
+export const salvageBlock = orbits.salvageBlock
+export const salvageSite = orbits.salvageSite
+export const planetMineBlock = orbits.planetMineBlock
+export const minePlanet = orbits.minePlanet
+export const planetMineOwner = orbits.planetMineOwner
+export const orbitMoves = orbits.orbitMoves
+export const fly = orbits.fly
+export const canDuel = orbits.canDuel
+export const duel = orbits.duel
+export const canStrike = orbits.canStrike
+export const strike = orbits.strike
+export const canInstallDefense = orbits.canInstallDefense
+export const installDefense = orbits.installDefense
+export const defensePrice = orbits.defensePrice
+export const defenseRange = orbits.defenseRange
+export const canFire = orbits.canFire
+export const fire = orbits.fire
+export const canLand = orbits.canLand
+export const land = orbits.land
+export const dropSites = orbits.dropSites
+export const canResupply = orbits.canResupply
+export const resupply = orbits.resupply
+export const launch = orbits.launch
+export const jump = orbits.jump
+export const fleetPrice = orbits.fleetPrice
+export const fleetAt = orbits.fleetAt
+export const shipPower = orbits.shipPower
+
+function begin(s, p, journeys) {
+  if (!p.alive) return
+  p.power = Math.max(0, p.power - 1)
+  p.hack = Math.max(0, p.hack - 1)
+  for (let w of s.worlds) {
+    for (let u of w.units)
+      if (u.owner === p.id) {
+        let t = w.tiles[u.tile]
+        if (!u.acted && !u.moved && !u.frozen && u.hp < u.max) rest(s, w, p, u)
+        if (has(p, 'cloning')) u.hp = Math.min(u.max, u.hp + 2)
+        if (u.type === 'ancient' && !u.boat)
+          for (const ally of w.units)
+            if (ally !== u && ally.owner === p.id && distance(t, w.tiles[ally.tile]) <= 1)
+              ally.hp = Math.min(ally.max, ally.hp + 3)
+        u.moved = u.acted = false
+        if (u.frozen) u.frozen--
+        if (u.exposed) u.exposed--
+        if (u.cooldown) u.cooldown--
+        delete u.claimed
+        if (occupation(t, u) || atRuin(t, u)) u.captureTile = t.i
+        else delete u.captureTile
+      }
+    for (let t of w.tiles) if (t.city?.owner === p.id && t.city.offline) t.city.offline--
+  }
+  orbits.refresh(s, p, journeys)
+  let budget = income(s, p)
+  p.gold += budget.gold
+}
+function choose(xs, score) {
+  let best = -Infinity,
+    out
+  for (let x of xs) {
+    let v = score(x)
+    if (v > best) {
+      out = x
+      best = v
+    }
+  }
+  return out
+}
+// A reverse flood field gives every reachable square a cost to the objective.
+// Path selection and the actual order share passability rules.
+function costsTo(w, p, u, goal) {
+  let d = new Int16Array(w.tiles.length)
+  d.fill(999)
+  d[goal.i] = 0
+  let queue = [goal.i]
+  for (let i = 0; i < queue.length; i++) {
+    let a = w.tiles[queue[i]]
+    for (let id of a.n)
+      if (d[id] === 999) {
+        let tile = w.tiles[id]
+        // We are tracing backwards. Test the forward step from the neighbor into a.
+        if (!enters(p, u, a, w, tile)) continue
+        d[id] = d[a.i] + 1
+        queue.push(id)
+      }
+  }
+  return d
+}
+function deploy(s, w, p, u, opening = false, journeys) {
+  if (u.frozen || u.acted) return
+  if (canCapture(w, p, u) && capture(s, w, p, u)) {
+    journeys?.action?.(w, 'capture', w.tiles[u.tile], u)
+    return
+  }
+  if (canExplore(w, p, u) && explore(s, w, p, u)) {
+    journeys?.action?.(w, 'explore', w.tiles[u.tile], u)
+    return
+  }
+  if (p.id && u.boat === 'raft' && u.type !== 'spy') {
+    const heavy = w.units.some((b) => b.owner !== p.id && b.boat === 'battleship')
+    const preference =
+      heavy || p.style === 'raider' ? ['rammer', 'battleship', 'skiff'] : ['battleship', 'skiff', 'rammer']
+    if (preference.some((k) => upgradeBoat(s, w, p, u, k))) {
+      journeys?.action?.(w, 'upgrade', w.tiles[u.tile], u)
+      return
+    }
+  }
+  if (u.type === 'spy') return espionage.deploySpy(s, w, p, u, journeys)
+  let t = w.tiles[u.tile],
+    foes = w.units.filter((b) => b.owner !== p.id && canSeeUnit(w, p, b) && (p.id || w.tiles[b.tile].seen))
+  let homes = cities(w, p.id),
+    raiding = !airborne(u)
+  let threatened = homes.filter((c) => foes.some((b) => distance(w.tiles[b.tile], c) <= (opening ? 1 : 2)))
+  let urgent = threatened.filter((c) => foes.some((b) => b.tile === c.i))
+  const ownerOf = (v) => v.city?.owner
+  const objective = (v) => {
+    if (urgent.includes(v)) return 150
+    if (v.site === 'village' && raiding) return 37
+    if (atRuin(v, u)) return p.style === 'scholar' ? 25 : 14
+    if (v.city && ownerOf(v) !== p.id && raiding)
+      return (opening ? -100 : 29) + (p.style === 'raider' ? 7 : 0) + (visibleUnitAt(w, p, v) ? 0 : 7)
+    return 0
+  }
+  const goals = w.tiles.filter((a) => (p.id || a.seen) && (a.site || (a.city && ownerOf(a) !== p.id)))
+  const needsDefense =
+    urgent.length ||
+    (threatened.length &&
+      w.units.filter((b) => b.owner === p.id && distance(w.tiles[b.tile], threatened[0]) < 2).length < 2)
+  let goal =
+    urgent[0] ?? (needsDefense ? threatened[0] : choose(goals, (v) => objective(v) - distance(v, t) * 4))
+  const enemy = choose(
+    foes,
+    (b) => (w.tiles[b.tile].city?.owner === p.id ? 50 : 0) - distance(w.tiles[b.tile], t),
+  )
+  if (!goal && enemy) goal = w.tiles[enemy.tile]
+  if (!goal) return
+  const holding = occupation(t, u) || atRuin(t, u)
+  const defender = ownerOf(t) === p.id && threatened.includes(t)
+  const field = costsTo(w, p, u, goal)
+  // Prefer safe shots, finishing wounded units, retaking cities and joint advances.
+  function targetScore(b, v) {
+    const tile = w.tiles[b.tile],
+      d = distance(v, tile)
+    if (d > range(u) || (stationary(u) && v !== t)) return -Infinity
+    const harm = damage(s, w, u, b),
+      lethal = harm >= b.hp
+    const counter = lethal || b.frozen || stationary(b) || range(b) < d ? 0 : damage(s, w, b, u)
+    return (
+      (ownerOf(tile) === p.id ? 145 : 0) +
+      (lethal ? 43 : 0) +
+      Math.min(harm, b.hp) * 2 -
+      counter * 0.8 +
+      (b.hp < b.max ? 6 : 0) +
+      (b.type === 'plane' ? 4 : 0)
+    )
+  }
+  let opts = holding ? [t] : [t, ...moves(w, p, u)]
+  if (opening)
+    opts = opts.filter((v) => v === t || !goals.some((g) => g.city?.owner === 0 && distance(g, v) < 2))
+  const choice = choose(opts, (v) => {
+    let progress = field[v.i] === 999 ? distance(v, goal) + 4 : field[v.i]
+    let score = -progress * 4
+    if (v === t) score += 0.5
+    if (raiding && v.site === 'village') score += 41
+    if (atRuin(v, u)) score += 16
+    if (raiding && v.city && ownerOf(v) !== p.id) score += 62
+    if (v.city && ownerOf(v) === p.id) score += threatened.includes(v) ? 31 : 1
+    if (defender && t === v) score += 26
+    if (v.type === 'forest' || v.type === 'peak') score += 1.6
+    let a = choose(foes, (b) => targetScore(b, v))
+    if (a) score += targetScore(a, v)
+    if (s.difficulty > 0 || !p.id) {
+      let danger = 0
+      for (let b of foes) {
+        if (b.frozen || (b === a && damage(s, w, u, b) >= b.hp)) continue
+        const d = distance(v, w.tiles[b.tile])
+        if (d <= range(b)) danger += attackValue(s.players[b.owner], b)
+        else if (d <= range(b) + 1) danger += 2
+      }
+      if (!v.city && !v.site) score -= Math.min(16, danger) * (s.difficulty === 2 ? 1.1 : 0.58)
+      if (u.hp < u.max * 0.45 && t === v && !a) score += 10
+      if (u.hp < u.max * 0.7 && t === v && v.city && !a) score += 12
+    }
+    return score
+  })
+  if (choice && choice !== t) move(s, w, p, u, choice, journeys)
+  let victim = choose(targets(w, p, u), (b) => targetScore(b, w.tiles[u.tile]))
+  if (victim && fight(s, w, p, u, victim)) journeys?.action?.(w, 'attack', w.tiles[victim.tile], u)
+  else if (!victim && !u.moved && u.hp < u.max && rest(s, w, p, u))
+    journeys?.action?.(w, 'heal', w.tiles[u.tile], u)
+}
+export function autoWorld(s, w, p, opening = false, journeys) {
+  // Long-range units soften defenders before the faster capture units move.
+  let own = w.units
+    .filter((a) => a.owner === p.id)
+    .sort((a, b) => range(b) - range(a) || mobile(p, b) - mobile(p, a))
+  for (let u of own) if (w.units.includes(u)) deploy(s, w, p, u, opening, journeys)
+}
+const critical = (
+  'writing mining forestry math press masonry watch steel powder electric steam sailing cultivation ' +
+  'archery boatcraft radio flight computing ai fusion orbit sentries espionage warp plasma lances gates ascend ' +
+  'trade ramming guilds shipyards cyber robots medicine industry logistics shields'
+).split(' ')
+const strategies = {
+  raider:
+    'forestry archery cultivation riding sailing boatcraft mining masonry watch steel chivalry powder writing math press steam rail motor',
+  builder:
+    'cultivation writing sailing trade mining math press masonry watch steel guilds ramming shipyards powder steam industry',
+  scholar:
+    'writing math press electric radio computing ai robots mining masonry watch steel powder steam flight',
+  warden:
+    'mining masonry watch forestry archery lore writing math siege espionage patrol steel powder press steam electric medicine',
+}
+function trainingChoice(p, army, enemies, foreign, exposed, rng) {
+  const counter = {
+    fast: 'guard',
+    ranged: 'fast',
+    siege: 'fast',
+    line: 'ranged',
+    guard: 'line',
+  }
+  const wanted = enemies.map((u) => counter[role(u)])
+  const available = Object.keys(troops).filter(
+    (k) => troops[k][1] !== null && has(p, troops[k][6]) && p.gold >= recruitPrice(p, k),
+  )
+  const deployed = (k) => army.some((u) => u.type === k)
+  if (
+    !exposed &&
+    foreign.length &&
+    army.length >= 2 &&
+    !deployed('spy') &&
+    available.includes('spy') &&
+    rng() < 0.3
+  )
+    return 'spy'
+  return choose(
+    available.filter((k) => k !== 'spy' && (troops[k][8] !== 'air' || army.some((a) => !airborne(a)))),
+    (k) => {
+      const b = troops[k],
+        kind = b[8]
+      const score = b[3] + b[9] + b[2] / 5 + b[4] + b[5] + rng() * 6
+      return (
+        score +
+        (wanted.includes(kind) ? 3 : 0) +
+        (exposed && kind === 'guard' ? 5 : 0) -
+        (deployed(k) ? 4 : 0) -
+        (exposed && kind === 'siege' ? 6 : 0)
+      )
+    },
+  )
+}
+function think(s, p, journeys) {
+  let rng = random(s.seed + p.id * 17411 + s.turn * 271)
+  let style = p.style || ['raider', 'builder', 'scholar', 'warden'][p.tribe % 4]
+  let path = [...strategies[style].split(' '), ...critical]
+  const lineage = cultureOf(p)
+  if (lineage) {
+    const ids = lineage.path.slice(1).map((t) => t.id)
+    path.splice(2, 0, ...ids.slice(0, 2))
+    path.splice(10, 0, ...ids.slice(2, 4))
+    path.splice(24, 0, ...ids.slice(4))
+  }
+  if (s.size === 'hearth')
+    path = path.filter((k) => !['orbit', 'warp', 'plasma', 'gates', 'ascend'].includes(k))
+  // Research competes with recruitment and development. Keep enough for
+  // a defender and let slower civilizations attempt fewer purchases.
+  const studies = Math.min(2, Math.floor((p.rate ?? 1) + rng()))
+  for (let j = 0; j < studies; j++) {
+    let options = treeFor(p).filter(
+      (t) => (s.size !== 'hearth' || t.age < 8) && !has(p, t.id) && t.need.every((k) => has(p, k)),
+    )
+    let key = path.find((k) => options.some((t) => t.id === k))
+    if (!key || rng() < 0.14) key = options[Math.floor(rng() * options.length)]?.id
+    if (!key || p.gold < techById[key].cost + 4 || !research(s, p, key)) break
+  }
+  for (let w of s.worlds) {
+    let homes = cities(w, p.id)
+    if (!homes.length) {
+      if (w.units.some((u) => u.owner === p.id)) autoWorld(s, w, p, false, journeys)
+      continue
+    }
+    if (lineage) native.nativeAI(s, w, p, journeys)
+    let foreign = w.tiles.filter((t) => t.city && t.city.owner !== p.id)
+    let army = w.units.filter((u) => u.owner === p.id),
+      enemies = w.units.filter((u) => u.owner !== p.id && canSeeUnit(w, p, u))
+    const exposed = (c) => enemies.some((b) => distance(c, w.tiles[b.tile]) <= 2)
+    const alert = homes.some(exposed)
+    const opening =
+      w.id === 0 &&
+      s.turn <= [9, 6, 2][s.difficulty] &&
+      !enemies.some((u) => !u.owner && homes.some((c) => distance(w.tiles[u.tile], c) <= 1))
+    let kind = faction(p).f
+    const pulse = () => {
+      if (p.power || !army.length) return
+      let spot = choose(
+        army,
+        (u) => enemies.filter((a) => distance(w.tiles[u.tile], w.tiles[a.tile]) <= 3).length,
+      )
+      let inRange = enemies.some((a) => distance(w.tiles[a.tile], w.tiles[spot.tile]) <= 3)
+      if (kind === 0 && !army.some((a) => a.hp + 3 <= a.max)) return
+      if ([2, 8, 9].includes(kind) && !inRange) return
+      if (kind === 7 && army.length >= 7) return
+      if (power(s, w, p, w.tiles[spot.tile])) journeys?.action?.(w, 'power', w.tiles[spot.tile], spot)
+    }
+    if (![5, 9].includes(kind)) pulse()
+    const targetsForCyber = foreign.filter((t) => t.city.owner || p.met)
+    if (targetsForCyber.length && has(p, 'cyber') && !p.hack && rng() < 0.32)
+      espionage.autoMission(
+        s,
+        w,
+        p,
+        choose(targetsForCyber, (t) => (t.city.offline ? -100 : t.city.level)),
+        null,
+        journeys,
+      )
+    if (foreign.length || w.tiles.some((t) => t.site)) {
+      autoWorld(s, w, p, opening, journeys)
+      if ([5, 9].includes(kind) && !p.power) {
+        pulse()
+        if (p.power) autoWorld(s, w, p, opening, journeys)
+      }
+    }
+    army = w.units.filter((u) => u.owner === p.id)
+    for (let c of homes.sort((a, b) => Number(exposed(b)) - Number(exposed(a)))) {
+      let cap = foreign.length ? Math.min(8, homes.length + [0, 1, 2][s.difficulty] + (alert ? 1 : 0)) : 1
+      if (
+        !unitAt(w, c) &&
+        army.length < cap &&
+        (!opening || army.length < homes.length) &&
+        (exposed(c) || rng() < [0.38, 0.59, 0.81][s.difficulty])
+      ) {
+        let type = trainingChoice(p, army, enemies, foreign, exposed(c), rng)
+        if (has(p, 'ai') && p.gold < 20 && army.length && !exposed(c) && s.size !== 'hearth') type = null
+        if (type && train(s, w, p, c, type)) {
+          const unit = unitAt(w, c)
+          army.push(unit)
+          journeys?.action?.(w, 'recruit', c, unit)
+        }
+      }
+      if (p.gold > 3 && rng() < (style === 'builder' ? 0.82 : 0.54)) {
+        const nearby = shuffle(around(w, c), rng)
+        if (has(p, 'sailing') && !nearby.some((v) => v.work === 'port' && v.parent === c.i))
+          nearby.sort((a, b) => Number(b.type === 'water') - Number(a.type === 'water'))
+        for (let v of nearby) {
+          const key = workFits(v, 'gather')
+            ? 'gather'
+            : workKeys.findLast((k) => workFits(v, k) && has(p, works[k][2]))
+          if (key && develop(s, w, p, v, key)) {
+            journeys?.action?.(w, key === 'gather' ? 'harvest' : 'build', v)
+            break
+          }
+        }
+      }
+    }
+  }
+  orbits.plan(s, p, rng, journeys)
+}
+export function checkEnd(s) {
+  let who = starOwner(s, s.stars[0])
+  if (!human(s).alive) s.outcome = 'defeat'
+  else if (who === 0 && s.stars.every((a) => [-1, 0].includes(starOwner(s, a)))) s.outcome = 'victory'
+  return s.outcome
+}
+export function endTurn(s, journeys) {
+  if (s.outcome || s.rewards.length) return
+  s.turn++
+  for (let p of s.players.slice(1)) {
+    if (!p.alive) continue
+    // Observers record actions in initiative order, including repeat moves.
+    journeys?.start?.(p)
+    begin(s, p, journeys)
+    think(s, p, journeys)
+  }
+  journeys?.start?.(human(s))
+  begin(s, human(s), journeys)
+  for (let w of s.worlds)
+    if (w.known) {
+      for (let u of w.units)
+        if (u.owner && w.tiles[u.tile].seen && canSeeUnit(w, human(s), u) && !s.players[u.owner].met) {
+          let p = s.players[u.owner]
+          p.met = true
+          logEvent(s, 'First contact with ' + faction(p).name + ' on ' + w.name + '.', w.id)
+        }
+    }
+  checkEnd(s)
+}

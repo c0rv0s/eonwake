@@ -1,0 +1,713 @@
+import * as E from '../Game/engine.mjs'
+import { systemView, systemPoint, pickSystem } from '../Game/system.mjs'
+import { readFileSync } from 'node:fs'
+import vm from 'node:vm'
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+
+const noop = () => {}
+const fakePaint = (canvas) =>
+  new Proxy(
+    { canvas, measureText: () => ({ width: 55 }), createRadialGradient: () => ({ addColorStop: noop }) },
+    {
+      get(target, key) {
+        return target[key] ?? noop
+      },
+    },
+  )
+function runGame(saved, width = 1280, height = 800) {
+  const handlers = {},
+    store = {},
+    elements = {}
+  for (const id of ['sky', 'map', 'fx', 'hud', 'notice', 'modal', 'forecast']) {
+    elements[id] = {
+      innerHTML: '',
+      getContext() {
+        return fakePaint(this)
+      },
+      remove: noop,
+      querySelector: () => ({ scrollTop: 0 }),
+      querySelectorAll: () => [],
+      appendChild: noop,
+      replaceChildren() {
+        this.innerHTML = ''
+      },
+      getBoundingClientRect: () => ({ left: 0, top: 0 }),
+      setPointerCapture: noop,
+      addEventListener(k, f) {
+        handlers[id + '-' + k] = f
+      },
+    }
+  }
+  const game = {
+    performance: { now: () => 300 },
+    window: null,
+    devicePixelRatio: 1,
+    innerWidth: width,
+    innerHeight: height,
+    document: {
+      getElementById: (k) => elements[k],
+      body: { classList: { toggle: noop } },
+      createElement: () => ({ remove: noop }),
+      addEventListener(k, f) {
+        handlers[k] = f
+      },
+    },
+    localStorage: {
+      getItem: () => saved,
+      setItem: (k, v) => {
+        store.save = v
+      },
+    },
+    requestAnimationFrame: noop,
+    matchMedia: () => ({ matches: false }),
+    setTimeout: (fn) => fn(),
+    clearTimeout: noop,
+    addEventListener: noop,
+  }
+  game.window = game
+  let code = readFileSync(new URL('../Native/Eonwake.html', import.meta.url), 'utf8')
+    .split('<script>')[1]
+    .split('</script>')[0]
+  vm.runInNewContext(code, game)
+  return {
+    game,
+    store,
+    elements,
+    pointer: (type, clientX, clientY, pointerId = 1) =>
+      handlers['map-pointer' + type]({ button: 0, clientX, clientY, pointerId, preventDefault: noop }),
+    wheel: (deltaY) => handlers['map-wheel']({ clientX: 640, clientY: 400, deltaY, preventDefault: noop }),
+    action: (key) => handlers.click({ target: { closest: () => ({ dataset: { a: key } }) } }),
+  }
+}
+test('opening the menu neither creates nor changes a campaign', () => {
+  const { elements, action, store, game } = runGame()
+  assert.match(elements.hud.innerHTML, /Main menu/)
+  assert.doesNotMatch(elements.hud.innerHTML, /Continue|End turn/)
+  game.gameCommand('end')
+  assert.equal(store.save, undefined)
+  action('help')
+  assert.match(elements.modal.innerHTML, /warrior/)
+  assert.match(elements.modal.innerHTML, /choose Capture/)
+  assert.doesNotMatch(elements.modal.innerHTML, /marked [⁺+?]|join you immediately/)
+  action('close')
+  action('new')
+  assert.match(elements.modal.innerHTML, /Choose a game mode/)
+  action('mode:hearth')
+  action('family:1')
+  action('pick:14')
+  action('picked')
+  action('set:diameter:10')
+  action('set:difficulty:0')
+  action('start')
+  const first = JSON.parse(store.save).state
+  assert.equal(first.size, 'hearth')
+  assert.equal(first.players[0].tribe, 14)
+  assert.equal(first.diameter, 10)
+  assert.equal(first.difficulty, 0)
+  assert.equal(first.turn, 1)
+  assert.match(elements.hud.innerHTML, /data-a="end"/)
+  action('next')
+  assert.match(elements.hud.innerHTML, /Warrior/)
+  action('end')
+  const copy = runGame(store.save, 393, 778)
+  assert.match(copy.elements.hud.innerHTML, /Continue/)
+  assert.equal(copy.store.save, undefined)
+  for (const key of ['new', 'mode:galaxy', 'picked', 'start']) copy.action(key)
+  assert.match(copy.elements.modal.innerHTML, /Replace saved game/)
+  assert.equal(copy.store.save, undefined)
+  copy.action('close')
+  copy.action('close')
+  copy.action('continue')
+  assert.equal(JSON.parse(store.save).state.turn, 2)
+  assert.match(copy.elements.hud.innerHTML, /data-a="end"/)
+  copy.action('space')
+  assert.match(copy.elements.hud.innerHTML, /Star chart/)
+  copy.action('surface')
+  assert.match(copy.elements.hud.innerHTML, /Asterra/)
+  copy.action('menu')
+  copy.action('home')
+  assert.match(copy.elements.hud.innerHTML, /Main menu/)
+  for (const key of ['new', 'mode:cluster', 'picked', 'start', 'replace']) copy.action(key)
+  assert.equal(JSON.parse(copy.store.save).state.size, 'cluster')
+})
+test('a power can trigger a non-skippable reward, including across restarts', () => {
+  const a = runGame()
+  for (const key of ['new', 'mode:hearth', 'family:1', 'picked', 'start', 'next', 'ability', 'cast'])
+    a.action(key)
+  assert.match(a.elements.modal.innerHTML, /Choose one reward/)
+  a.action('close')
+  a.game.gameCommand('end')
+  assert.match(a.elements.modal.innerHTML, /reward:workshop/)
+  const copy = runGame(a.store.save)
+  copy.action('continue')
+  assert.match(copy.elements.modal.innerHTML, /reward:explorer/)
+  copy.action('reward:workshop')
+  assert.equal(JSON.parse(copy.store.save).state.rewards.length, 0)
+  a.action('reward:explorer')
+  a.action('undo')
+  const s = JSON.parse(a.store.save).state
+  assert.equal(s.rewards.length, 0)
+  assert.equal(s.worlds[0].tiles.filter((t) => t.seen).length, 25)
+  assert.equal(s.worlds[0].tiles.find((t) => t.city?.owner === 0).city.level, 1)
+})
+test('all research nodes can be inspected on the compact and wide maps', () => {
+  for (const [width, height] of [
+    [393, 778],
+    [1280, 800],
+  ]) {
+    const a = runGame(undefined, width, height)
+    for (const key of ['new', 'mode:hearth', 'picked', 'start', 'tech']) a.action(key)
+    const modal = a.elements.modal,
+      ids = new Set()
+    for (let i = 0; i < 10; i++) {
+      a.action('chapter:' + i)
+      assert.match(modal.innerHTML, /class="paths"/)
+      assert.doesNotMatch(modal.innerHTML, /NaN|undefined/)
+      for (const [, id] of modal.innerHTML.matchAll(/data-a="node:(\w+)"/g)) {
+        ids.add(id)
+        a.action('node:' + id)
+        assert(modal.innerHTML.includes('data-a="learn:' + id + '"'))
+      }
+    }
+    assert.equal(ids.size, 80)
+    a.action('node:steam')
+    assert.match(modal.innerHTML, /goto:press/)
+    a.action('goto:press')
+    assert.match(modal.innerHTML, /learn:press/)
+    a.action('node:writing')
+    a.action('learn:writing')
+    assert(JSON.parse(a.store.save).state.players[0].tech.includes('writing'))
+    assert.match(modal.innerHTML, /Writing, Learned/)
+  }
+})
+
+test('a fresh raft can research Seamanship, refit, undo and refit again on a phone', () => {
+  const state = E.newGame({ size: 'hearth', tribe: 50 })
+  const w = state.worlds[0],
+    p = state.players[0],
+    seat = E.cities(w, 0)[0],
+    warrior = E.unitAt(w, seat)
+  const tile = E.around(w, seat).find((t) => !t.site && !t.city)
+  Object.assign(tile, { type: 'water', work: 'port', parent: seat.i, res: null })
+  assert(E.move(state, w, p, warrior, tile))
+  const a = runGame(E.serialize({ state, worldId: 0 }), 393, 778)
+  const savedUnit = () => JSON.parse(a.store.save).state.worlds[0].units.find((u) => !u.owner)
+  for (const key of ['continue', 'next', 'refit']) a.action(key)
+  assert.match(a.elements.modal.innerHTML, /tech:boatcraft/)
+  for (const k of ['tech:boatcraft', 'learn:boatcraft']) a.action(k)
+  assert.match(a.elements.modal.innerHTML, /Seamanship, Learned/)
+  for (const k of ['close', 'refit', 'upgrade:skiff']) a.action(k)
+  assert.equal(savedUnit().boat, 'skiff')
+  assert.match(a.elements.hud.innerHTML, /Scout ship/)
+  a.action('undo')
+  assert.equal(savedUnit().boat, 'raft')
+  assert(!savedUnit().acted)
+  a.action('refit')
+  assert.match(a.elements.modal.innerHTML, /upgrade:skiff/)
+  a.action('upgrade:skiff')
+  assert.equal(savedUnit().boat, 'skiff')
+})
+test('the five unique paths expose all eight discoveries and a starting action on the map', () => {
+  for (const tribe of [10, 30, 50, 60, 80]) {
+    const state = E.newGame({ size: 'hearth', tribe, seed: 4567 })
+    const w = state.worlds[0],
+      p = state.players[0]
+    const a = runGame(E.serialize({ state, worldId: 0 }))
+    a.action('continue')
+    a.action('tech')
+    a.action('chapter:10')
+    const nodes = [...a.elements.modal.innerHTML.matchAll(/data-a="node:(\w+)"/g)]
+    assert.equal(nodes.length, 8)
+    a.action('close')
+    const tile = w.tiles.find((t) => t.seen && E.nativeOptions(state, w, p, t).some((o) => !o.blocked))
+    const order = E.nativeOptions(state, w, p, tile).find((o) => !o.blocked)
+    a.action('tile:' + tile.i)
+    assert(a.elements.hud.innerHTML.includes('data-a="native:' + order.key + '"'))
+    a.action('native:' + order.key)
+    assert.equal(JSON.parse(a.store.save).state.players[0].gold, p.gold - order.cost)
+  }
+})
+test('a lineage guardian reward and its picture survive opening the saved selection', () => {
+  const state = E.newGame({ size: 'hearth', tribe: 30 })
+  const w = state.worlds[0],
+    home = E.cities(w, 0)[0]
+  E.grow(state, w, home, 14)
+  for (const k of ['workshop', 'resources', 'population']) assert(E.claimReward(state, k))
+  const a = runGame(E.serialize({ state, worldId: 0 }))
+  a.action('continue')
+  assert.match(a.elements.modal.innerHTML, /Garden/)
+  assert.match(a.elements.modal.innerHTML, /Grove Ancient/)
+  assert.match(a.elements.modal.innerHTML, /data-unit="ancient"/)
+  a.action('reward:colossus')
+  assert(JSON.parse(a.store.save).state.worlds[0].units.some((u) => u.type === 'ancient'))
+})
+test('the surface is still between actions and map tools live in the campaign menu', () => {
+  const a = runGame()
+  let frames = 0
+  a.game.requestAnimationFrame = () => {
+    frames++
+  }
+  for (const k of ['new', 'mode:hearth', 'family:5', 'picked', 'start', 'next']) a.action(k)
+  assert.equal(frames, 0)
+  assert.doesNotMatch(a.elements.hud.innerHTML, /data-a="(plus|minus|fit|undo|plan|help)"/)
+  a.action('menu')
+  for (const k of ['fit', 'undo', 'plan', 'help'])
+    assert.ok(a.elements.modal.innerHTML.includes('data-a="' + k + '"'))
+  a.action('plan')
+  assert.equal(a.elements.modal.innerHTML, '')
+  assert.equal(frames, 0)
+})
+test('research can be purchased twice in a row without dismissing the panel or losing scroll', () => {
+  const a = runGame(undefined, 320, 520)
+  for (const k of ['new', 'mode:hearth', 'picked', 'start']) a.action(k)
+  const save = JSON.parse(a.store.save)
+  save.state.players[0].gold = 30
+  const b = runGame(JSON.stringify(save), 320, 520),
+    modal = b.elements.modal
+  b.action('continue')
+  b.action('tech')
+  let closed = 0
+  const scroll = { scrollTop: 48, scrollLeft: 13 }
+  modal.querySelector = () => scroll
+  modal.replaceChildren = () => {
+    closed++
+  }
+  for (const id of ['writing', 'math']) {
+    b.action('node:' + id)
+    b.action('learn:' + id)
+    assert.equal(closed, 0)
+    assert.equal(b.elements.hud.inert, true)
+    assert.ok(modal.innerHTML.includes('data-a="learn:' + id + '"'))
+    assert.ok(JSON.parse(b.store.save).state.players[0].tech.includes(id))
+    assert.equal(scroll.scrollTop, 48)
+    assert.equal(scroll.scrollLeft, 13)
+  }
+  b.action('close')
+  assert.equal(closed, 1)
+})
+
+test('the capture command appears next turn, spends the action and can be undone', () => {
+  const state = E.newGame({ tribe: 1, locals: 2, size: 'hearth', seed: 342 })
+  const w = state.worlds[0],
+    u = w.units[0],
+    c = E.cities(w, 0)[0]
+  const v = E.around(w, c).find((t) => !t.city && !E.unitAt(w, t))
+  Object.assign(v, { type: 'plain', site: 'village', res: null, work: null })
+  u.tile = v.i
+  u.moved = true
+  state.players[1].power = 3
+  const a = runGame(E.serialize({ state, worldId: 0 }))
+  a.action('continue')
+  a.action('tile:' + v.i)
+  const hud = () => a.elements.hud.innerHTML
+  assert.match(hud(), /Capture next turn/)
+  a.action('end')
+  assert.match(hud(), /data-a="capture"/)
+  assert.match(hud(), /Capture village/)
+  a.action('capture')
+  assert.match(hud(), /Orders complete/)
+  const read = () => E.restore(JSON.parse(a.store.save).state).worlds[0]
+  assert.equal(read().tiles[v.i].city.owner, 0)
+  a.action('undo')
+  assert.equal(read().tiles[v.i].site, 'village')
+  assert.match(hud(), /Capture village/)
+})
+test('horsemen display their base armor and city training omits land scouts', () => {
+  const state = E.newGame({ tribe: 1, locals: 2, size: 'hearth', seed: 342 })
+  const w = state.worlds[0],
+    u = w.units[0],
+    c = E.cities(w, 0)[0]
+  const t = E.around(w, c).find((t) => !t.city)
+  t.type = 'plain'
+  u.tile = t.i
+  u.type = 'rider'
+  const a = runGame(E.serialize({ state, worldId: 0 }))
+  a.action('continue')
+  a.action('tile:' + t.i)
+  assert.match(a.elements.hud.innerHTML, /aria-label="Attack 6".*aria-label="Defense 1"/s)
+  a.action('tile:' + c.i)
+  a.action('town')
+  a.action('train')
+  assert.match(a.elements.modal.innerHTML, /hire:guard/)
+  assert.doesNotMatch(a.elements.modal.innerHTML, /hire:scout|>Scout</)
+})
+
+function playBoard(enemy = false, orbital = false) {
+  const state = E.newGame({
+    size: orbital ? 'cluster' : 'hearth',
+    era: orbital ? 'orbit' : 'dawn',
+    tribe: 0,
+    locals: 2,
+    diameter: 16,
+    seed: 342,
+  })
+  const w = state.worlds[0],
+    c = E.cities(w, 0)[0],
+    t = E.at(w, c.q - 1, c.r + 1)
+  if (orbital) for (const a of state.stars) E.seeStar(state, a.id)
+  else state.players[0].tech = []
+  Object.assign(t, { type: 'plain', work: null, site: null, res: null })
+  if (enemy) E.recruit(state, w, state.players[1], t, 'guard', true).hp = 2
+  const a = runGame(
+    E.serialize({ state, worldId: 0, prefs: { effects: false, music: false, reduced: true, hints: false } }),
+  )
+  a.action('continue')
+  const tap = (x, y) => {
+    a.pointer('down', x, y)
+    a.pointer('up', x, y)
+  }
+  return { ...a, tap, state, c, t, hud: () => a.elements.hud.innerHTML }
+}
+
+test('tap switches unit to city, inert ground clears it, movement lights the turn arrow', () => {
+  const { tap, hud, c, t, store } = playBoard()
+  const idle = () => assert(hud().includes('data-a="end"') && !hud().includes('data-a="next"'))
+  idle()
+  assert(!hud().includes('round finish yellow'))
+  tap(640, 418)
+  assert(hud().includes('unitCard') && !hud().includes('tileCard'))
+  assert(!/data-a="end"|class="dock"/.test(hud()))
+  tap(640, 418)
+  assert(!hud().includes('unitCard') && hud().includes('tileCard') && hud().includes(c.city.name))
+  assert(!/data-a="end"|class="dock"/.test(hud()))
+  tap(475, 418)
+  idle()
+  tap(640, 418)
+  tap(640, 418)
+  tap(640, 100)
+  idle()
+  tap(640, 418)
+  tap(475, 418)
+  const w = JSON.parse(store.save).state.worlds[0]
+  assert(w.units.some((u) => u.owner === 0 && u.tile === t.i && u.moved))
+  tap(640, 100)
+  idle()
+  assert(hud().includes('round finish yellow'))
+})
+test('holding an enemy forecasts both losses and a skull without issuing a strike', () => {
+  const { game, elements, tap, pointer, store, hud, t } = playBoard(true)
+  tap(640, 418)
+  assert(hud().includes('unitCard'))
+  const before = store.save,
+    prior = game.setTimeout
+  let hold
+  game.setTimeout = (fn) => {
+    hold = fn
+    return 123
+  }
+  game.clearTimeout = () => {
+    hold = null
+  }
+  pointer('down', 475, 418)
+  assert.equal(typeof hold, 'function')
+  hold()
+  const result = elements.forecast.innerHTML
+  assert.equal(result.match(/class="loss"/g).length, 2)
+  assert(result.includes('defeated') && result.includes('−2'))
+  pointer('up', 475, 418)
+  assert.equal(elements.forecast.innerHTML, '')
+  assert.equal(store.save, before)
+  tap(475, 418)
+  game.setTimeout = prior
+  assert(!JSON.parse(store.save).state.worlds[0].units.some((u) => u.tile === t.i))
+})
+test('the system interface can build a solar array, undo and visit a planetless black hole', () => {
+  const { hud, state, action, store } = playBoard(false, true)
+  action('system')
+  action('site:0')
+  assert(hud().includes('data-a="station:0"'))
+  action('station:0')
+  const saved = JSON.parse(store.save).state
+  assert.equal(saved.stars[0].stations.solar, 0)
+  assert.equal(saved.players[0].gold, state.players[0].gold - 14)
+  action('undo')
+  assert.equal(JSON.parse(store.save).state.stars[0].stations?.solar, undefined)
+  action('space')
+  action('system:' + state.stars.find((a) => a.kind === 'blackhole').id)
+  assert(hud().includes('Black hole') && !hud().includes('data-a="site:'))
+  action('surface')
+  assert(hud().includes('data-a="system"'))
+})
+test('wide zoom ranges and continuous wheel inertia keep each layer stable until the next gesture', () => {
+  const { hud, game, wheel } = playBoard(false, true)
+  let now = 1000
+  game.performance.now = () => now
+  const scroll = (ticks, delta = 200) => {
+    for (let i = 0; i < ticks; i++) {
+      now += 50
+      wheel(delta)
+    }
+  }
+  const system = () => hud().includes('aria-label="Star system"')
+  const galaxy = () => hud().includes('class="side col"')
+  scroll(2)
+  assert(!system() && !galaxy())
+  scroll(35)
+  assert(system())
+  now += 800
+  scroll(2)
+  assert(system())
+  scroll(30)
+  assert(galaxy())
+  now += 800
+  scroll(4, -200)
+  assert(galaxy())
+  scroll(30, -200)
+  assert(system())
+  now += 800
+  scroll(4, -200)
+  assert(system())
+  scroll(20, -200)
+  assert(!system() && !galaxy())
+})
+
+test('a continuous pinch cannot skip the system even over several seconds', () => {
+  const { pointer, game, hud } = playBoard(false, true)
+  let now = 1000
+  game.performance.now = () => now
+  pointer('down', 105, 400, 1)
+  pointer('down', 1175, 400, 2)
+  for (let r = 510; r > 5; r *= 0.8) {
+    now += 185
+    pointer('move', 640 - r, 400, 1)
+    pointer('move', 640 + r, 400, 2)
+  }
+  pointer('up', 635, 400, 1)
+  pointer('up', 645, 400, 2)
+  assert(hud().includes('aria-label="Star system"'))
+})
+
+test('the UI offers Explore only after the arrival turn and the order can be undone', () => {
+  const state = E.newGame({ size: 'hearth', tribe: 0, locals: 2, seed: 342 })
+  const w = state.worlds[0],
+    c = E.cities(w, 0)[0],
+    t = E.at(w, c.q - 1, c.r + 1)
+  Object.assign(t, { type: 'plain', work: null, site: 'ruin', res: null })
+  state.players[1].power = 3
+  const a = runGame(
+    E.serialize({ state, worldId: 0, prefs: { effects: false, music: false, reduced: true, hints: false } }),
+  )
+  a.action('continue')
+  const tap = (x, y) => {
+    a.pointer('down', x, y)
+    a.pointer('up', x, y)
+  }
+  tap(640, 418)
+  tap(475, 418)
+  const read = () => JSON.parse(a.store.save).state
+  assert(a.elements.hud.innerHTML.includes('Explore next turn'))
+  a.action('explore')
+  assert.equal(read().worlds[0].tiles[t.i].site, 'ruin')
+  a.action('end')
+  assert(a.elements.hud.innerHTML.includes('data-a="explore"'))
+  assert.doesNotMatch(a.elements.hud.innerHTML, /\+10|10 crowns|Swordsman/)
+  const before = read().players[0].gold
+  a.action('explore')
+  assert.equal(read().players[0].gold, before + 10)
+  assert.equal(read().worlds[0].tiles[t.i].site, null)
+  a.action('undo')
+  assert.equal(read().worlds[0].tiles[t.i].site, 'ruin')
+  assert.equal(read().players[0].gold, before)
+})
+
+function animatedBoard(reduced = false) {
+  const state = E.newGame({ size: 'hearth', era: 'orbit', diameter: 10, locals: 7, seed: 342, tribe: 90 })
+  E.seeStar(state, 0)
+  const a = runGame(E.serialize({ state, worldId: 0, prefs: { reduced, effects: false, hints: false } }))
+  const queue = []
+  let now = 300
+  a.game.performance.now = () => now
+  a.game.requestAnimationFrame = (fn) => queue.push(fn)
+  a.action('continue')
+  function tick(ms) {
+    now += ms
+    for (const fn of queue.splice(0)) fn(now)
+  }
+  return { ...a, tick, queue, world: state.worlds[0], hud: () => a.elements.hud.innerHTML }
+}
+
+test('skipping and watching a rival sequence produce the same saved turn and lock out extra orders', () => {
+  const a = animatedBoard()
+  a.action('end')
+  assert.match(a.hud(), /data-a="skip"/)
+  const resolved = a.store.save
+  assert.equal(JSON.parse(resolved).state.turn, 2)
+  a.action('end')
+  a.action('skip')
+  a.tick(200)
+  assert.equal(a.store.save, resolved)
+  assert.match(a.hud(), /data-a="end"/)
+  const b = animatedBoard()
+  b.action('end')
+  b.tick(100)
+  assert.match(b.hud(), /data-a="skip"/)
+  for (let i = 0; i < 120 && b.queue.length; i++) b.tick(100)
+  assert.match(b.hud(), /data-a="end"/)
+  assert.equal(b.store.save, resolved)
+  const c = animatedBoard(true)
+  c.action('end')
+  assert.match(c.hud(), /data-a="end"/)
+  assert.deepEqual(JSON.parse(c.store.save).state, JSON.parse(resolved).state)
+})
+
+test('own tile selection pulses its city once and rival cities keep their growth private', () => {
+  const a = animatedBoard()
+  const own = E.cities(a.world, 0)[0],
+    rival = E.cities(a.world, 1)[0]
+  const select = (t) => a.action('tile:' + t.i + ':ground')
+  select(own)
+  assert.match(a.hud(), /cityMeter/)
+  assert.equal(a.queue.length, 1)
+  a.tick(110)
+  assert.equal(a.queue.length, 1)
+  a.tick(215)
+  assert.equal(a.queue.length, 0)
+  select(rival)
+  assert(a.hud().includes(rival.city.name))
+  assert.doesNotMatch(a.hud(), /cityMeter|data-a="town"/)
+  assert.equal(a.queue.length, 0)
+  const quiet = animatedBoard(true)
+  quiet.action('tile:' + own.i + ':ground')
+  assert.equal(quiet.queue.length, 0)
+})
+
+test('a fleet with movement keeps the arrow neutral even if the whole army has waited', () => {
+  const state = E.newGame({ size: 'cluster', era: 'orbit', seed: 95 })
+  const p = state.players[0]
+  for (const u of state.worlds[0].units) if (!u.owner) u.moved = u.acted = true
+  assert(E.launch(state, p, 0, true))
+  const a = runGame(E.serialize({ state, worldId: 0 }))
+  a.action('continue')
+  a.action('system')
+  const hud = () => a.elements.hud.innerHTML
+  const f = state.fleets[0]
+  assert(hud().includes('Fleet ' + f.id))
+  assert.doesNotMatch(hud(), /data-a="fleetNext"|round finish|data-a="planet:/)
+  a.action('deselect')
+  assert.match(hud(), /round finish(?! yellow)/)
+  a.action('fleet:' + f.id)
+  a.action('fly:' + E.orbitMoves(state, p, f)[0].id)
+  a.action('deselect')
+  assert(hud().includes('round finish yellow'))
+})
+
+test('each system object is its own selector and only the active card replaces the dock', () => {
+  const { hud, state, tap, action } = playBoard(false, true)
+  action('system')
+  const view = systemView(1280, 800)
+  const planet = E.orbitalMap(state, 0).planets[0]
+  const site = E.orbitSites(state, 0).find((q) => q.kind === 'mine')
+  assert.match(hud(), /class="dock"/)
+  assert.doesNotMatch(hud(), /orbitOrders|data-a="(site|planet|fleet):|<aside/)
+  tap(...systemPoint(view, planet))
+  assert.match(hud(), /orbitOrders/)
+  assert.match(hud(), /data-a="launch:0:0"/)
+  assert.doesNotMatch(hud(), /class="dock"|data-a="(site|planet|fleet):|<aside/)
+  tap(...systemPoint(view, site))
+  assert(hud().includes(site.name))
+  assert.doesNotMatch(hud(), /data-a="(launch|site|visit|planet|fleet):|<aside/)
+  tap(60, 290)
+  assert.match(hud(), /class="dock"/)
+  assert.doesNotMatch(hud(), /orbitOrders/)
+})
+
+test('star, planet and site centers stay apart and remain tappable in portrait and landscape', () => {
+  const s = E.newGame({ size: 'galaxy', era: 'orbit', seed: 9347 })
+  for (const star of s.stars) {
+    E.seeStar(s, star.id)
+    const points = [
+      ...E.orbitalMap(s, star.id).planets.map((t) => [t, 'planet:' + t.id + ':map']),
+      ...E.orbitSites(s, star.id).map((t) => [t, 'site:' + t.id]),
+    ]
+    for (const [width, height] of [
+      [1280, 720],
+      [735, 610],
+      [360, 700],
+      [568, 320],
+    ]) {
+      const v = systemView(width, height)
+      for (const [t, order] of points) {
+        const [x, y] = systemPoint(v, t)
+        assert.equal(pickSystem(s, v, star.id, null, x, y), order)
+        assert(x > 15 && x < width - 15 && y > 60 && y < height - 80)
+        for (const [other] of points)
+          if (other !== t) {
+            const [xx, yy] = systemPoint(v, other)
+            assert(Math.hypot(x - xx, y - yy) > Math.max(42, 100 * v.k))
+          }
+      }
+    }
+  }
+})
+
+test('a fleet can fly by tapping a move point, then select a relic without a duplicate selector', () => {
+  const state = E.newGame({ size: 'cluster', era: 'orbit', seed: 9347 })
+  const p = state.players[0]
+  assert(E.launch(state, p, 0, true))
+  const ship = state.fleets[0]
+  const site = E.orbitSites(state, 0).find((q) => q.kind === 'relic')
+  const v = systemView(1280, 800)
+  const map = E.orbitalMap(state, 0)
+  ship.node = map.nodes[site.node].links[0]
+  const { action, pointer, store, elements } = runGame(E.serialize({ state, worldId: 0 }))
+  action('continue')
+  action('system')
+  function tap(body) {
+    const [x, y] = systemPoint(v, body)
+    pointer('down', x, y)
+    pointer('up', x, y)
+  }
+  const hud = () => elements.hud.innerHTML
+  assert.match(hud(), /Fleet [0-9]+/)
+  tap(map.nodes[site.node])
+  assert.equal(JSON.parse(store.save).state.fleets[0].node, site.node)
+  tap(site)
+  assert.match(hud(), /Axiom Gate/)
+  assert.doesNotMatch(hud(), /Fleet [0-9]+|data-a="(planet|fleet|site):/)
+  tap(map.nodes[site.node])
+  assert.match(hud(), /Fleet [0-9]+/)
+  assert.doesNotMatch(hud(), /Axiom Gate/)
+})
+
+test('world setup offers every rival count and carries the selected size, geography and count into play', () => {
+  for (const [mode, rivals, total] of [
+    ['hearth', 4, 5],
+    ['cluster', 15, 24],
+    ['galaxy', 13, 100],
+  ]) {
+    const { action, elements, store } = runGame(undefined, 320, 480)
+    for (const op of ['new', 'mode:' + mode, 'picked']) action(op)
+    const markup = elements.modal.innerHTML
+    assert.match(markup, /worldSetup/)
+    assert.equal((markup.match(/data-choice=/g) || []).length, 5)
+    assert.deepEqual(
+      [...markup.matchAll(/data-a="set:locals:(\d+)"[^>]*>(\d+)</g)].map((m) => [Number(m[1]), Number(m[2])]),
+      Array.from({ length: 15 }, (_, i) => [i + 2, i + 1]),
+    )
+    assert.deepEqual(
+      [...markup.matchAll(/data-a="set:diameter:(\d+)"[^>]*>([^<]+)</g)].map((m) => [Number(m[1]), m[2]]),
+      [
+        [10, 'Tiny'],
+        [16, 'Small'],
+        [20, 'Medium'],
+        [24, 'Large'],
+        [32, 'XLarge'],
+        [40, 'Massive'],
+      ],
+    )
+    for (const op of [
+      'set:locals:' + (rivals + 1),
+      'set:land:atoll',
+      'set:diameter:40',
+      'set:diameter:10',
+      'start',
+    ])
+      action(op)
+    const s = JSON.parse(store.save).state
+    assert.equal(s.worlds[0].diameter, 10)
+    assert.equal(s.worlds[0].form, 'atoll')
+    assert.equal(s.worlds[0].units.length, rivals + 1)
+    assert.equal(s.players.length, total)
+  }
+})
