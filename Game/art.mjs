@@ -21,6 +21,7 @@ import {
   capacity,
   developmentHint,
   awaitingMove,
+  canPromote,
   occupation,
 } from './engine.mjs'
 import { miniature } from './miniatures.mjs'
@@ -3266,7 +3267,8 @@ export function portrait(context, f, type = 'guard', scale = 1) {
   c.restore()
 }
 export const elevation = (t) => (!t.seen ? 11 : t.type === 'water' ? 0 : t.type === 'peak' ? 16 : 11)
-function terrain(w, t, pal, rng, own, hilite) {
+const backEdges = [corners[3], corners[0], corners[1]]
+function terrain(t, pal, zoom) {
   let water = t.seen && (t.type === 'water' || !!t.bridge),
     ice = t.seen && t.type === 'ice',
     // Keep the hidden base at sea level so it cannot paint over a surveyed coast.
@@ -3299,8 +3301,14 @@ function terrain(w, t, pal, rng, own, hilite) {
       poly(corners, '#d0e1f2', '#c2d8ed', 1)
       return
     }
-    // Consistent biome colors keep the grid, routes and resources easy to read.
-    poly(corners, col, water ? '#2478ac91' : ice ? '#efffff' : '#343a275e', 0.95)
+    if (!zoom) return poly(corners, col, water ? '#2478ac91' : ice ? '#efffff' : '#343a275e', 0.95)
+    // Cover dark antialiasing seams with the surface color. Each shared
+    // edge gets one fine line up close, fading away at overview scale.
+    poly(corners, col, col, Math.min(1.6, 1.25 / zoom))
+    if (zoom > 0.35) {
+      c.globalAlpha = Math.min(0.065, (zoom - 0.35) * 0.11)
+      line(backEdges, water ? '#074672' : ice ? '#398fb5' : '#233514', Math.min(1, 1.15 / zoom))
+    }
   })
 }
 // Low-poly cumulus with an icy underside, a sunlit cap and a soft shadow.
@@ -3493,7 +3501,7 @@ export function tilePortrait(context, s, w, t) {
   group(c.canvas.width / 2, c.canvas.height * (tall ? 0.73 : 0.63), tall ? 0.94 : 1.16, () => {
     c.lineJoin = c.lineCap = 'round'
     c.translate(-x, elevation(t) - y)
-    terrain(w, t, pal, random(s.seed + 231 * t.i))
+    terrain(t, pal)
     if (t.city) {
       const p = s.players[t.city.owner]
       group(x, y - elevation(t), 1, () => skyline(t, faction(p), p.age, pal))
@@ -3750,7 +3758,7 @@ export function paintBoard(ctx, s, w, view) {
     )
   })
   const sorted = visible.slice().sort((a, b) => a.q + a.r - (b.q + b.r))
-  for (let t of sorted) terrain(w, t, localPalette(t.zone), random(s.seed + 231 * t.i), dom[t.i], dom)
+  for (let t of sorted) terrain(t, localPalette(t.zone), k)
   drawRoads(w, visible)
   // Mist sits behind every explored landmark, border and interaction marker.
   for (const t of sorted) if (!t.seen) fog(w, t, random(s.seed + 73 * t.i))
@@ -3850,7 +3858,7 @@ export function paintBoard(ctx, s, w, view) {
   for (const t of sorted) {
     if (!t.seen) continue
     const unit = visibleUnitAt(w, human(s), t)
-    if (unit && !moving?.has(unit.id)) drawUnit(s, t, unit, t.i === selected && !view.tileOnly, k)
+    if (unit && !moving?.has(unit.id)) drawUnit(s, w, t, unit, t.i === selected && !view.tileOnly, k)
   }
   for (let t of w.tiles) {
     if (!t.seen) continue
@@ -4131,6 +4139,11 @@ const unitMarks = {
   battleship: 'M1 10H15L12 14H4ZM4 10V6H12V10M7 5V2H10V5',
 }
 const glyphs = new Map()
+const promotionStar = Array.from({ length: 10 }, (_, i) => {
+  const a = (i * Math.PI) / 5
+  const r = i % 2 ? 4.3 : 9
+  return [Math.sin(a) * r, -Math.cos(a) * r]
+})
 function unitMark(u, f, x, y, size) {
   const type = u.boat || u.type
   const spent = !u.owner && !u.followUp && (u.acted || u.moved)
@@ -4150,6 +4163,7 @@ function unitMark(u, f, x, y, size) {
 const pieceTools = { poly, line, disk, facet, seal, tint }
 function drawUnit(
   s,
+  w,
   t,
   unit,
   active,
@@ -4189,6 +4203,12 @@ function drawUnit(
   })
   if (unit.expedition || (zoom < 0.43 && !active)) return
   const read = Math.max(0.82, Math.min(1.23, 1 / zoom))
+  if (!unit.owner && unit.promotion === 'ready' && canPromote(w, human(s), unit)) {
+    group(u - 22 * scale, v - 55 * scale, read, () => {
+      disk(0, 0, 10, 10, '#352247', '#fff0ab', 1.1)
+      poly(promotionStar, '#ffca44', '#fff8bb', 1)
+    })
+  }
   const side = occupied ? 1 : -1
   group(u + side * scale * (hull ? 35 : 30), v - 10 * scale, read, () =>
     unitMark(hull ? { ...unit, boat: hull } : unit, f, 0, 0, 7.5),
@@ -4233,7 +4253,7 @@ export function paintMover(ctx, s, w, view, u, src, dst, percent, facing = u.fac
     () => {
       c.lineJoin = 'round'
       c.lineCap = 'round'
-      drawUnit(s, dst, u, true, view.k, sailing, heading(src, dst, facing))
+      drawUnit(s, w, dst, u, true, view.k, sailing, heading(src, dst, facing))
     },
   )
 }
@@ -4612,7 +4632,7 @@ export function titleScene(ctx, w, h) {
         tiles.push({ q, r, i: tiles.length, seen: true, type: q === 1 && r === 0 ? 'water' : 'plain' })
     for (const t of tiles) t.n = tiles.filter((a) => a !== t && distance(t, a) === 1).map((a) => a.i)
     const ordered = tiles.slice().sort((a, b) => a.q + a.r - b.q - b.r)
-    for (const t of ordered) terrain({ tiles }, t, palettes[0], rng)
+    for (const t of ordered) terrain(t, palettes[0])
     mountain(-11, -69, 1.26, '#7f7290')
     mountain(22, -68, 0.82)
     for (const [x, y, k] of [

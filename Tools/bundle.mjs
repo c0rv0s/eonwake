@@ -26,6 +26,7 @@ let js = [
   'orbit',
   'engine',
   'playback',
+  'feedback',
   'miniatures',
   'art',
   'icons',

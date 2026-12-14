@@ -1,4 +1,4 @@
-# Eonwake 0.5.3
+# Eonwake 0.5.4
 
 An offline, single-player strategy game. Begin with one Warrior on your capital. You control a 3×3 area and see one tile beyond it in every direction. Explore, grow cities, choose a research path and fight for control of planets and their orbits.
 
@@ -26,7 +26,7 @@ Choose your star count during Galaxy setup. A one-system Galaxy still has a seco
 ## Try the new systems
 
 - **For an orbital battle**, choose Galaxy with six systems and Spaceflight. Open System, select your planet and choose Launch. Tap empty space to close the card. End the turn to ready your fleet. Select the ship, then tap anywhere in its shaded range to fly. Tap an enemy ship to attack. To send a group, open Galaxy, tap additional ready fleets or **Select all**, and choose a linked star. Check fuel and travel time before sending.
-- **For sorcery**, choose the Sylvans in the Dawn age. Select Wildlife near your capital and enchant it into a stag. The starred branch in Research lets you grow woodland, learn new spells and unlock Sprites.
+- **For sorcery**, choose the Sylvans in the Dawn age. Inside your borders, harvest Wildlife for population or enchant it into a stag for 3 crowns. Either choice consumes the Wildlife. With Animal calls, enchanting costs 2 crowns if one of your troops is within two tiles. Spies and frozen units do not count.
 - **For a naval campaign**, choose the Tidecallers on an Archipelago. Harvest any fish on a coastal tile in your territory, build a Harbor and move a ground unit onto it. Select Upgrade raft to see the three hulls. A locked hull links to the technology it needs.
 
 ## Read the board
@@ -37,7 +37,9 @@ Ready units have a pale outline. Gray units have moved or waited. A moved unit c
 
 Tap once to select a unit and again for the ground or city underneath it. Selecting a tile in your territory makes its city bounce. Only your cities show growth bars. The down arrow closes the panel. The turn arrow turns gold when no unit or fleet is waiting to move. You can end early. Open the menu to see the current turn.
 
-Rivals take full turns in order. Each one plays on the board left by the previous player. Watch visible actions one at a time, or use the skip button, Space or Escape to jump to the result. Scouts reveal the map one step at a time. **Reduced motion** skips these animations.
+Rivals take full turns in order. Each one plays on the board left by the previous player. The turn replay lasts at most 1.9 seconds. Scout expeditions take up to 1.45 seconds. Use Skip, Space or Escape to jump to the result. **Reduced motion** skips the animations.
+
+Watch for health gains, trade changes and temple points on the map. A gold star marks a unit ready for promotion. Tap a battle alert to jump to the action or tap the extra report count to see other events. Alerts clear on their own. **Empire → Chronicle** keeps the last 70 reports, even if you skip the replay. Auto-ordered units move together and you can issue your next order immediately.
 
 ## Grow a civilization
 
@@ -103,7 +105,7 @@ Ground units must enter a friendly, active Harbor to embark. Boarding and landin
 
 Research Espionage and train a Spy. An enemy sees a hidden spy only by trying to end a move on its square. Move next to a rival city and tap it to raid, even if a defender is inside. This consumes the Spy, steals up to 18 crowns (24 with Signals) and raises up to two dissidents on free land. Cyber Warfare allows one operation per target city each turn. Theft starts free, intercepting maps costs 4, sabotage and raising dissidents cost 8, and jamming defenders costs 12. Each mission adds 4 crowns to later fees empire-wide until next turn. Intercept maps reveals five rings. Jamming freezes troops in and beside the city for one turn. Encryption blocks remote missions.
 
-First contact pays 3 crowns plus 1 for every full 25% the rival leads you by in city points, up to 12 crowns. Meeting a tribe with twice your score earns 7 crowns. Seeing the same tribe again on another world pays nothing.
+When you meet a tribe, a pop-up shows its portrait, name and your reward. First contact pays 3 crowns plus 1 for every full 25% the rival leads you by in city points, up to 12 crowns. Meeting a tribe with twice your score earns 7 crowns. Seeing the same tribe again on another world pays nothing.
 
 After researching Diplomacy, open **Empire → Rivals**. A peace treaty prevents attacks and captures for both players. You can change it once per turn. An embassy costs 8 crowns and earns 2 per turn, or 4 during peace. Radio and Star commerce increase embassy income.
 

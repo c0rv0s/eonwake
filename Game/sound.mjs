@@ -187,6 +187,28 @@ export function play(kind) {
     case 'coin':
       notes([784, 1174, 1568], 0.062, 0.12)
       break
+    case 'heal':
+      tone(440, 0, 0.24, 0.085, 'sine', 660)
+      tone(880, 0.065, 0.36, 0.075, 'sine', 990)
+      break
+    case 'repair':
+      rush(2400, 0.14, 0.08, 0, 630, 0.008, 'bandpass')
+      tone(490, 0.06, 0.25, 0.085, 'triangle', 980)
+      break
+    case 'ready':
+      notes([659, 988, 1318], 0.07, 0.11)
+      tone(1976, 0.14, 0.55, 0.045)
+      break
+    case 'interference':
+      for (const t of [0, 0.075, 0.15]) {
+        rush(3600, 0.058, 0.15, t, 430, 0.005, 'bandpass')
+        tone(900 - t * 3000, t, 0.065, 0.065, 'square', 175)
+      }
+      break
+    case 'milestone':
+      notes([392, 523, 659, 784, 1046], 0.06, 0.13)
+      tone(262, 0, 0.74, 0.14, 'triangle', 392)
+      break
     case 'tech':
       notes([493.88, 659.26, 987.77, 1318.51], 0.09)
       break

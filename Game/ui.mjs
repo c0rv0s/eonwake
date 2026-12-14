@@ -172,6 +172,7 @@ import {
 } from './system.mjs'
 import { icon, techArt } from './icons.mjs'
 import { configure, enableSound, play, titleAudio, theme } from './sound.mjs'
+import { reportStyle, importantReports, replayTiming, watchOrders } from './feedback.mjs'
 
 const by = (id) => document.getElementById(id)
 const viewport = by('viewport'),
@@ -208,7 +209,8 @@ let onTitle = true,
   layerChange = -1000,
   lastScroll = -1000,
   undoStack = [],
-  readTurn = 0
+  readEvent = 0,
+  reported = 0
 let width,
   height,
   skyHeight,
@@ -263,6 +265,7 @@ function load() {
     if (old?.prefs) prefs = { ...prefs, ...old.prefs }
     if (old?.state?.version === 2) {
       state = restore(old.state)
+      rememberContacts()
       researchView = old.researchView
       activeTech = researchView?.id || 'writing'
       worldId = old.worldId || 0
@@ -270,7 +273,8 @@ function load() {
       star = old.star ?? world().star
       focusWorld = state.stars[star]?.kind === 'blackhole' ? null : (old.focusWorld ?? worldId)
       ship = old.ship ?? null
-      readTurn = old.readTurn || 0
+      readEvent = old.readEvent ?? (state.events.some((e) => e.turn > (old.readTurn || 0)) ? -1 : 0)
+      reported = latestEvent()
     }
   } catch {}
   configure(prefs)
@@ -284,7 +288,7 @@ function save() {
       prefs,
       researchView,
       worldId,
-      readTurn,
+      readEvent,
       layer: space,
       star,
       focusWorld,
@@ -305,6 +309,207 @@ function toast(msg, ms = 2750) {
   div.textContent = msg
   by('notice').appendChild(div)
   toastId = setTimeout(() => div.remove(), ms)
+}
+const introduced = new WeakSet()
+let introductions = [],
+  introductionTimer
+function dismissContacts() {
+  clearTimeout(introductionTimer)
+  introductions = []
+  by('introductions').replaceChildren()
+}
+function rememberContacts() {
+  dismissContacts()
+  for (const p of state.players) if (p.met) introduced.add(p)
+}
+function showContacts() {
+  if (onTitle || page || busy || state.outcome || state.rewards.length) return
+  const discovered = state.players.filter((p) => p.contactBonus && !introduced.has(p))
+  if (!discovered.length) return
+  for (const p of discovered) introduced.add(p)
+  introductions.push(...discovered)
+  const panel = by('introductions')
+  const group = introductions.length > 1
+  const title = group ? `<div class="over gold">You met ${introductions.length} tribes</div>` : ''
+  const rows = introductions.map((p) => {
+    const f = faction(p)
+    return `<div class="line encounter">
+      <span class="crest" style="--cl:${f.color};--dk:${f.dark}">${avatar(p.tribe, 'guard', p.id)}</span>
+      <span class="grow">${group ? '' : '<span class="over gold">First contact</span>'}<b>${group ? '' : 'You met '}${f.name}</b></span>
+      <span class="rewardGold" aria-label="${p.contactBonus} crowns">${gold('+' + p.contactBonus)}</span>
+    </div>`
+  })
+  panel.innerHTML = `<div class="pill introductions${group ? ' multiple' : ''}">
+    <div class="grow">${title}<div class="encounters">${rows.join('')}</div></div>
+    ${cmd('dismissContacts', 'close', 'Dismiss first contact', 'flat')}
+  </div>`
+  faces(panel)
+  clearTimeout(introductionTimer)
+  introductionTimer = setTimeout(dismissContacts, Math.min(12000, 3300 + 1200 * rows.length))
+}
+let briefTimer,
+  autoAnim = null,
+  links = []
+const latestEvent = () => state?.events[0]?.id ?? 0
+function dismissBrief() {
+  clearTimeout(briefTimer)
+  by('briefing').replaceChildren()
+}
+function visibleTile(id, index) {
+  const t = !space && id === worldId && world().tiles[index]
+  return t?.seen && onScreen(t) ? t : null
+}
+function visibleNode(id, index) {
+  if (!space || !state.stars[id]?.known) return null
+  const n = space === true ? state.stars[id] : id === star && orbitalMap(state, id).nodes[index]
+  return n && onScreen(n) ? n : null
+}
+function animateLinks(time) {
+  links = links.filter(({ from, to, color, start }) => {
+    const f = Math.max(0, (time - start) / 720)
+    if (f >= 1) return false
+    const [x, y] = point(from),
+      [a, b] = point(to)
+    const h = Math.min(90, Math.hypot(x - a, y - b) * 0.32)
+    fx.save()
+    fx.globalAlpha = Math.min(1, (1 - f) * 3)
+    fx.strokeStyle = fx.shadowColor = color
+    fx.shadowBlur = 6
+    fx.lineWidth = 2
+    fx.setLineDash([5, 5])
+    fx.lineDashOffset = -f * 48
+    fx.beginPath()
+    fx.moveTo(x, y)
+    fx.quadraticCurveTo((x + a) / 2, (y + b) / 2 - h, a, b)
+    fx.stroke()
+    fx.fillStyle = '#fffae5'
+    fx.beginPath()
+    fx.arc(x + (a - x) * f, y + (b - y) * f - 2 * f * (1 - f) * h, 4, 0, 7)
+    fx.fill()
+    fx.restore()
+    return true
+  })
+}
+function showChange(e) {
+  if (prefs.reduced) return
+  const t = visibleTile(e.world, e.tile)
+  if (e.changes) {
+    const capital = state.worlds[e.world].tiles[e.capital]
+    for (const { tile, delta } of e.changes) {
+      const city = visibleTile(e.world, tile)
+      const color = delta > 0 ? '#78ffcf' : '#ff9486'
+      if (city) burst(point(city), (delta > 0 ? '+' : '') + delta + ' pop', color, 10)
+      const other = state.worlds[e.world].tiles[tile]
+      if (capital?.seen && other?.seen && other !== capital && (city || visibleTile(e.world, e.capital)))
+        links.push({ from: capital, to: other, color, start: performance.now() })
+    }
+  } else if (e.kind === 'arrival') {
+    const n = visibleNode(e.star, e.node)
+    if (n && state.fleets.some((f) => f.id === e.fleet)) burst(replayPoint(n), 'Arrived', '#9aecff', 12)
+  } else if (t) {
+    if (e.kind === 'temple') burst(point(t), '+100 pts', '#ffe89a')
+    if (e.kind === 'restored') {
+      signalCity(t)
+      burst(point(t), 'Online', '#ffea8b')
+    }
+    if (e.kind === 'cyber' || e.kind === 'raid') burst(point(t), 'Breach', '#ff94dc')
+    if (e.kind === 'veteran') burst(point(t), '', '#ffdc73', 8)
+  }
+}
+// A replayed hit needs no second alert. Skipped or offscreen hits still get one.
+const shownHits = new Map()
+function recordHit(index) {
+  shownHits.set(index, (shownHits.get(index) || 0) + 1)
+}
+function hitWasShown(e) {
+  let index
+  if (e.kind === 'damage' && !space && e.world === worldId) index = e.tile
+  if (e.kind === 'fleetHit' && space === 'orbit' && e.star === star) index = e.node
+  const n = shownHits.get(index)
+  if (!n) return false
+  shownHits.set(index, n - 1)
+  return true
+}
+function showReports() {
+  if (onTitle || page || busy || state.outcome || state.rewards.length || latestEvent() <= reported) return
+  const rows = state.events.filter((e) => e.id > reported)
+  reported = latestEvent()
+  const reports = importantReports(rows, hitWasShown)
+  shownHits.clear()
+  if (!reports.length) return
+  const e = reports[0]
+  const [title, glyph, mood] = reportStyle(e)
+  for (const event of reports.slice(0, 8)) showChange(event)
+  const ready = reports.some((e) => e.kind === 'power')
+  if (ready) hud.querySelector('.brand')?.classList?.add('recharged')
+  if (mood === 'milestone') {
+    if (e.kind === 'age') {
+      if (!prefs.music) play('age')
+    } else play('milestone')
+    burst([width / 2, height * 0.28], '', '#ffe398', 44)
+  } else if (reports.some((e) => e.kind === 'cyber')) play('interference')
+  else if (ready) play('ready')
+  dismissBrief()
+  const extra = reports.length - 1
+  by('briefing').innerHTML = `<div class="pill brief ${mood}">
+    ${btn('report:' + e.id, icon(glyph, 25) + '<span class="grow"><span class="over">' + title + '</span><b>' + e.msg + '</b></span>' + icon('right', 14), 'flat report')}
+    ${extra ? btn('empire:events', '+' + extra, 'moreReports', false, 'View ' + extra + ' more in the Chronicle') : ''}
+    </div>`
+  briefTimer = setTimeout(dismissBrief, mood === 'milestone' ? 3500 : 2750)
+}
+function goToReport(id) {
+  const e = state.events.find((e) => e.id === id)
+  if (!e) return empire('events')
+  dismissBrief()
+  dismissContacts()
+  toast('')
+  if (e.kind === 'power') return act('tribe')
+  if (e.kind === 'age') return researchPanel()
+  if (e.node != null && state.stars[e.star]?.known) {
+    const own = state.fleets.find((f) => !f.owner && f.id === e.fleet && f.star === e.star && !f.transit)
+    enterSystem(e.star, undefined, own?.id)
+    const n = orbitalMap(state, star).nodes[own?.node ?? e.node]
+    if (!n) return
+    if (!own) ship = null
+    const [x, y] = systemPoint(view, n)
+    view.x += width * 0.5 - x
+    view.y += height * 0.39 - y
+    redraw()
+    burst(systemPoint(view, n))
+  } else if (e.world != null && state.worlds[e.world]?.known) {
+    const w = state.worlds[e.world]
+    const u = w.units.find((a) => !a.owner && a.id === e.unit)
+    const t = w.tiles[u?.tile ?? e.tile]
+    visit(e.world, t?.seen ? t.i : null, !!u)
+    if (t?.seen) burst(point(t))
+  } else if (e.star != null && state.size !== 'hearth') {
+    chart(e.star)
+    focusStar(e.star)
+  } else empire('events')
+}
+function showTurnGains(healing, repairs, collected) {
+  if (collected) hud.querySelector('.stat:not(.fuel)')?.classList?.add('collecting')
+  if (prefs.reduced) return
+  let healed = 0,
+    repaired = 0
+  for (const { w, u, amount } of healing) {
+    const t = visibleTile(w.id, u.tile)
+    if (!t || visibleUnitAt(w, player(), t) !== u) continue
+    burst(point(t), '+' + amount + ' HP', '#76ffc2', 9)
+    if (++healed === 8) break
+  }
+  for (const { f, amount } of repairs) {
+    if (!state.fleets.includes(f) || f.transit) continue
+    const n = visibleNode(f.star, f.node)
+    if (!n) continue
+    burst(replayPoint(n), '+' + amount + ' HP', '#85ebff', 10)
+    if (++repaired === 8) break
+  }
+  if (healed || repaired) play(healed ? 'heal' : 'repair')
+  if (!space) {
+    const producing = cities(world(), 0).filter((t) => cityGold(t.city, player()) && onScreen(t))
+    for (const t of producing.slice(0, 8)) burst(point(t), '', '#ffd26c', 6)
+  }
 }
 function defaults(overview = false) {
   if (space === 'orbit') {
@@ -405,6 +610,7 @@ function draw() {
   const snapshot = frame ? (sequence.hit ? frame.after : frame.before) : state
   view.bounce = cityPulse
   view.moving = new Set()
+  if (autoAnim) for (const { u } of autoAnim.moves) view.moving.add(u.id)
   if (moveAnim) view.moving.add(moveAnim.u.id)
   if (jumpAnim?.ship) view.moving.add(jumpAnim.ship.id)
   if (frame && !sequence.hit) {
@@ -448,6 +654,8 @@ function redraw() {
   orders()
   draw()
   drawHUD()
+  showContacts()
+  showReports()
   requestEffects()
 }
 const point = (t) => {
@@ -528,7 +736,16 @@ function burst(pt, text = '', color = '#ffda7e', count = 22) {
       start: performance.now(),
     })
   }
-  flares.push({ x, y, text, color, start: performance.now() })
+  // Simultaneous turn effects can share a tile, such as a recovering
+  // garrison and a city coming back online. Keep their numbers separate.
+  const start = performance.now()
+  let offset = 0
+  if (text) {
+    const nearby = flares.filter((a) => a.text && start - a.start < 450 && Math.abs(a.x - x) < 70)
+    if (nearby.some((a) => a.text === text && a.x === x && a.y === y)) return
+    while (nearby.some((a) => Math.abs(a.y - a.offset - (y - offset)) < 21)) offset += 22
+  }
+  flares.push({ x, y, offset, text, color, start })
   requestEffects()
 }
 function signalCity(tile) {
@@ -546,6 +763,12 @@ function onScreen(t) {
   const [x, y] = replayPoint(t)
   return x >= -12 && y >= -12 && x <= width + 12 && y <= height + 28
 }
+function speedAllowsSound(seq) {
+  const now = performance.now()
+  if (now - (seq.lastSound ?? -1000) < 75) return false
+  seq.lastSound = now
+  return true
+}
 function replay(frames, done) {
   if (!frames?.length || prefs.reduced) return done()
   clearEffects()
@@ -554,11 +777,10 @@ function replay(frames, done) {
   chosen = null
   tileOnly = false
   orders()
-  // Quiet turns have no delay. Speed up crowded turns without overlapping
-  // consecutive orders or grouping separate moves by the same unit.
-  const speed = frames[0].kind === 'scout' ? 1 : Math.max(0.52, Math.min(1, 15 / frames.length))
-  sequence = { frames, index: -1, speed, done }
-  nextFrame(performance.now())
+  const { speed, limit } = replayTiming(frames)
+  const start = performance.now()
+  sequence = { frames, index: -1, speed, done, deadline: start + limit }
+  nextFrame(start)
 }
 function finishReplay() {
   const done = sequence.done
@@ -580,8 +802,8 @@ function nextFrame(time) {
     const dy = Math.min(height * 0.71, Math.max(height * 0.34, y)) - y
     seq.pan = { x: view.x, y: view.y, dx, dy }
   }
-  if (frame.ship) play('flight')
-  if (frame.kind === 'promote') play('promote')
+  if (frame.ship && speedAllowsSound(seq)) play('flight')
+  if (frame.kind === 'promote' && speedAllowsSound(seq)) play('promote')
   if (!prev || prev.owner !== frame.owner) drawHUD()
   draw()
   requestEffects()
@@ -619,6 +841,7 @@ function attackSound(u) {
 function animateReplay(time) {
   const seq = sequence,
     frame = seq.frame
+  if (time >= seq.deadline) return finishReplay()
   const progress = Math.max(0, (time - seq.start) / (frame.duration * seq.speed))
   const scout = frame.kind === 'scout'
   const slide = Math.min(1, progress / frame.impact)
@@ -632,7 +855,7 @@ function animateReplay(time) {
       dirty = true
     }
   }
-  if (progress >= 1) return nextFrame(time)
+  if (progress >= 1) return nextFrame(seq.start + frame.duration * seq.speed)
   if (frame.kind === 'revolve') {
     frame.motion = { after: frame.after, t: slide * slide * (3 - 2 * slide) }
     draw()
@@ -646,7 +869,9 @@ function animateReplay(time) {
   if (!seq.hit && progress >= frame.impact) {
     seq.hit = true
     dirty = true
-    if (attack)
+    if (attack && frame.loss && space !== true && onScreen(frame.to))
+      recordHit(space ? frame.to.id : frame.to.i)
+    if (attack && speedAllowsSound(seq))
       play(
         frame.kind === 'strike'
           ? 'orbital'
@@ -701,7 +926,17 @@ const showFires = () => !space && !prefs.reduced && view?.fires?.length
 function requestEffects() {
   if (
     effectPending ||
-    !(moveAnim || jumpAnim || particles.length || flares.length || sequence || cityPulse || showFires())
+    !(
+      autoAnim ||
+      links.length ||
+      moveAnim ||
+      jumpAnim ||
+      particles.length ||
+      flares.length ||
+      sequence ||
+      cityPulse ||
+      showFires()
+    )
   )
     return
   effectPending = true
@@ -738,6 +973,15 @@ function animate(time) {
   if (onTitle || !view) return
   if (sequence) animateReplay(time)
   if (showFires()) paintFires(fx, view, time)
+  if (autoAnim) {
+    const progress = Math.max(0, (time - autoAnim.start) / 380)
+    if (progress < 1) for (const order of autoAnim.moves) paintRoute(order, progress)
+    else {
+      autoAnim = null
+      draw()
+    }
+  }
+  if (links.length) animateLinks(time)
   if (cityPulse) {
     const f = Math.max(0, (time - cityPulse.start) / 310)
     if (f >= 1) cityPulse = null
@@ -802,8 +1046,8 @@ function animate(time) {
     fx.lineWidth = 4
     fx.strokeStyle = '#0f203d'
     fx.fillStyle = a.color
-    fx.strokeText(a.text, a.x, a.y - 37 - 42 * f)
-    fx.fillText(a.text, a.x, a.y - 37 - 42 * f)
+    fx.strokeText(a.text, a.x, a.y - a.offset - 37 - 42 * f)
+    fx.fillText(a.text, a.x, a.y - a.offset - 37 - 42 * f)
     return true
   })
   fx.globalAlpha = 1
@@ -861,7 +1105,7 @@ function drawHUD() {
     st = state.stars[star],
     orbit = space === 'orbit'
   let ready = playableTree(p).some((t) => statusOf(p, t, g.count) === 'ready')
-  let unread = state.events.some((e) => e.turn > readTurn)
+  const unread = latestEvent() > readEvent
   let nav = (a, k, name, dot = false) => btn(a, icon(k, 30) + name + (dot ? '<i class="pip"></i>' : ''))
   const card = orbit
     ? systemControls(state, star, ship, planetId, contactId, btn, gold, siteId)
@@ -1148,19 +1392,22 @@ function infoCard() {
         }
         if (t.work === 'port' && own) notes.push('Embark here')
       }
-      if (cultureOf(p)) {
-        for (const a of nativeOptions(state, w, p, t)) {
-          actions += btn(
-            'native:' + a.key,
-            icon('spark', 15) + a.name + (a.cost ? ' ' + gold(a.cost) : ''),
-            'mint',
-            !!a.blocked,
-            a.blocked || a.desc,
-          )
-        }
+      const spells = cultureOf(p) ? nativeOptions(state, w, p, t) : []
+      for (const a of spells) {
+        actions += btn(
+          'native:' + a.key,
+          icon('spark', 15) + a.name + (a.cost ? ' ' + gold(a.cost) : ''),
+          'mint',
+          !!a.blocked,
+          a.blocked || a.desc,
+        )
       }
       if (own && workFits(t, 'gather')) {
-        notes = [area, '+' + (p.tribe % 10 === 5 ? 2 : 1) + ' population']
+        const gain = '+' + (p.tribe % 10 === 5 ? 2 : 1) + ' population'
+        notes = [
+          area,
+          spells.some((a) => a.key === 'charm') ? 'Harvest for ' + gain + ' or enchant for a stag' : gain,
+        ]
         actions += btn(
           'work:gather',
           'Harvest ' + gold(harvestPrice(p)),
@@ -1399,6 +1646,8 @@ const closeBtn = () => cmd('close', 'close', 'Close', 'sq')
 function modal(id, sub, title, content, footer = '', style = '', tabs = '') {
   page = id
   hud.inert = true
+  dismissContacts()
+  dismissBrief()
   toast('')
   popup.innerHTML = `<div class="modal ${style}" role="dialog" aria-modal="true" aria-label="${title}"><header class="split"><div><div class="over gold">${sub}</div><h2>${title}</h2></div>${['result', 'reward'].includes(id) ? '' : closeBtn()}</header>${tabs}<div class="scroll">${content}</div>${footer ? '<footer class="split">' + footer + '</footer>' : ''}</div>`
   faces(popup)
@@ -1423,6 +1672,8 @@ function close() {
 
 function home() {
   onTitle = true
+  dismissContacts()
+  dismissBrief()
   titleAudio(true)
   draft = null
   pointers.clear()
@@ -1495,6 +1746,7 @@ function fieldGuide() {
     <h3>${icon('flag', 17)} Win the campaign</h3><p>${onTitle ? 'Control every inhabited planet. Empty systems and black holes are optional.' : state.size === 'hearth' ? 'Capture every rival city on Asterra.' : 'Capture all rival cities. Empty planets, uninhabited systems and black holes are optional.'} Losing your last city ends the game.</p>
     <h3>Take your first turn</h3><p>You start with one warrior on your capital. You own the surrounding 3×3 area and can see one tile beyond its border. Select your warrior, then a glowing dot to explore. Look for cottages to find villages. Move onto a ruin and choose Explore on your next turn. It costs your unit’s turn. Discover a scout expedition, a Swordsman, crowns or a technology. Move your warrior off the capital to recruit another unit. New units act next turn.</p>
     <h3>On the map</h3><p>Ready units have a pale outline. Moved units turn gray. Tap a unit again to see the tile beneath it. Tap empty ground or the down arrow to close. The turn arrow turns gold once all your units and fleets have moved or waited. You can end early.</p>
+    <h3>Between turns</h3><p>A gold star marks a unit ready for promotion. Tap a battle alert to go to the action, or tap the extra report count to open the Chronicle. You can revisit it from Empire at any time. Skip ends a replay immediately. Reduced motion turns off replays and moving effects.</p>
     <h3>Move and fight</h3><p>Moving beside a hostile force ends your move, even on a road. Spies and flying units ignore this zone of control. Spies see two rings, even on a raft. Research Riding to build roads on your land or neutral ground for 2 crowns per tile. All units move twice as far along roads and cities. Your last half-step can leave the road or cross into enemy territory. Mountains, flying units and Scout ships reveal two rings. Most units see one. Hold a red target to preview damage to both units. A skull means defeat. Release to cancel or tap to attack. Most units can move and attack. Survivors can counterattack in range. A shield marks extra defense.</p>
     <h3>Close combat</h3><p>Melee attackers advance into a defeated enemy’s tile when they can enter it. Horsemen can move once more after attacking. Knights can keep hitting adjacent enemies until one survives. Siege units and Battleships have to stay still to fire. Guards stop cavalry. Cavalry hunts archers and siege units. Archers beat line troops, who in turn break guards. Units that stay still recover health. After three ground kills, select Veteran from your next turn onward for a full heal and +5 maximum HP. This one-time promotion is free even after you act. Boat kills never count. Giants, lineage guardians, spies and aircraft cannot promote. Mysticism unlocks Mindbenders. Stay still and tap an adjacent enemy to convert it. Logistics lets you disband a unit for half its cost, rounded down.</p>
     <p>Move a ground unit onto a village or enemy city. On your next turn, select the unit and choose Capture. This takes its entire turn. Moving away ends the occupation. Defend occupied cities before ending your turn. Mountains stop movement after entry. Research Mining for mountains.</p>
@@ -1694,7 +1946,7 @@ function beginCampaign() {
   onTitle = false
   titleAudio(false)
   undoStack = []
-  readTurn = 0
+  readEvent = reported = 0
   activeTech = 'writing'
   researchView = null
   lastUnit = 0
@@ -1735,6 +1987,8 @@ function setupAction(a, arg, more) {
         draft = null
         close()
       } else close()
+      showContacts()
+      showReports()
       break
     case 'new':
       draft = state
@@ -1993,15 +2247,15 @@ function empire(id = 'cities') {
         )
         .join('')
   if (id === 'events') {
-    readTurn = state.turn
+    readEvent = latestEvent()
     drawHUD()
     save()
     content =
       state.events
         .map((e) =>
           btn(
-            e.world !== null ? 'visit:' + e.world : 'star:' + (e.star ?? 0),
-            `<span class="gold">${e.turn}</span><span class="grow">${e.msg}</span>${icon('right', 15)}`,
+            e.id ? 'report:' + e.id : e.world !== null ? 'visit:' + e.world : 'star:' + (e.star ?? 0),
+            `<span class="gold">${e.turn}</span><span class="grow">${reportStyle(e) ? '<small class="mint">' + reportStyle(e)[0] + '</small>' : ''}${e.msg}</span>${icon('right', 15)}`,
             'line',
           ),
         )
@@ -2348,6 +2602,8 @@ function researchPanel(id, pan = false) {
   const turnGold = budget.gold
   page = 'tech'
   hud.inert = true
+  dismissContacts()
+  dismissBrief()
   toast('')
   popup.innerHTML = `<div class="atlas" role="dialog" aria-modal="true" aria-label="Research" style="--glow:${faction(p).color}">
     <header>
@@ -2545,23 +2801,24 @@ function trainPanel() {
 }
 function outcome() {
   const won = state.outcome === 'victory'
+  const conquest = won && state.events.find((e) => e.turn === state.turn && e.kind === 'conquest')
   play(won ? 'victory' : 'defeat')
   modal(
     'result',
     'Turn ' + state.turn,
     won ? 'Victory' : 'Your empire has fallen',
-    `<div class="col">${icon(won ? 'empire' : 'planet', 74)}<p>${won ? 'Every inhabited world flies your banner.' : 'Your last city has been taken.'} You learned ${player().tech.length} technologies and reached the ${ages[player().age]} age. City points earned · ${cityPoints(state, player())}.</p></div>`,
+    `<div class="col">${icon(won ? 'empire' : 'planet', 74)}${conquest ? '<h3 class="gold">' + conquest.msg + '</h3>' : ''}<p>${won ? 'Every inhabited world flies your banner.' : 'Your last city has been taken.'} You learned ${player().tech.length} technologies and reached the ${ages[player().age]} age. City points earned · ${cityPoints(state, player())}.</p></div>`,
     btn('home', 'Main menu') + btn('new', 'New game', 'yellow'),
   )
 }
 function doOrder(fn, sound = 'tap', onSuccess = () => {}) {
   let before = serialize(state)
-  const previousEvent = state.events[0]
   const previousAge = player().age
   if (!fn()) {
     toast('That order is unavailable here.')
     return false
   }
+  autoAnim = null
   undoStack.push({
     before,
     camera: { width, height, position: { x: view.x, y: view.y, k: view.k, base: view.base } },
@@ -2584,21 +2841,6 @@ function doOrder(fn, sound = 'tap', onSuccess = () => {}) {
   else play(sound)
   window.webkit?.messageHandlers?.tap?.postMessage(1)
   onSuccess()
-  const contacts = []
-  for (const event of state.events) {
-    if (event === previousEvent) break
-    if (event.contactBonus) contacts.push(event)
-  }
-  if (contacts.length) {
-    const bonus = contacts.reduce((sum, e) => sum + e.contactBonus, 0)
-    if (prefs.reduced)
-      toast(
-        contacts.length === 1
-          ? contacts[0].msg
-          : 'Met ' + contacts.length + ' tribes · +' + bonus + ' crowns',
-      )
-    else burst([width / 2, height * 0.3], 'First contact +' + bonus, '#ffdf78', 16)
-  }
   checkEnd(state)
   redraw()
   save()
@@ -2607,6 +2849,8 @@ function doOrder(fn, sound = 'tap', onSuccess = () => {}) {
   return true
 }
 function clearEffects() {
+  autoAnim = null
+  links = []
   moveAnim = null
   jumpAnim = null
   particles = []
@@ -2614,19 +2858,19 @@ function clearEffects() {
   cityPulse = null
   fx.clearRect(0, 0, width, height)
 }
-function visit(id, tile) {
+function visit(id, tile, selectUnit = false) {
   close()
   clearEffects()
   space = false
   worldId = focusWorld = id
   chosen = tile ?? null
-  tileOnly = chosen !== null && !!world().tiles[chosen]?.city
+  tileOnly = !selectUnit && chosen !== null && !!world().tiles[chosen]?.city
   landing = bombing = contactId = siteId = planetId = null
   ship = null
   star = world().star
   fit()
-  if (chosen !== null) {
-    center(selected())
+  if (tile != null) {
+    center(world().tiles[tile])
     redraw()
   }
 }
@@ -2857,7 +3101,10 @@ function selectTile(index) {
           const hit = w.tiles[unit.tile]
           if (hit.seen) burst(point(hit), unit.hp ? '−' + dealt : 'Defeated', '#ffbe76', 10)
         }
-        if (ownHP > u.hp) burst(point(a), '−' + (ownHP - u.hp), '#ffa784', 9)
+        if (ownHP > u.hp) {
+          if (onScreen(a) && !prefs.reduced) recordHit(a.i)
+          burst(point(a), '−' + (ownHP - u.hp), '#ffa784', 9)
+        }
       },
     )
   } else {
@@ -2895,20 +3142,32 @@ function finishTurn() {
   tileOnly = false
   landing = bombing = contactId = null
   if (!space) siteId = null
+  dismissBrief()
+  dismissContacts()
+  shownHits.clear()
   play('turn')
   redraw()
   const w = world()
   setTimeout(() => {
     const journeys = prefs.reduced
-      ? null
+      ? {}
       : space
         ? watchSpace(state, space === 'orbit' ? star : null, onScreen)
         : watchSurface(state, w, onScreen)
+    const healing = [],
+      repairs = []
+    let collected = 0
+    if (!prefs.reduced && !space)
+      journeys.recover = (map, u, amount) => {
+        if (map === w) healing.push({ w, u, amount })
+      }
+    if (!prefs.reduced && space) journeys.repair = (f, amount) => repairs.push({ f, amount })
+    journeys.income = (amount) => (collected = amount)
     escorts.clear()
     endTurn(state, journeys)
     if (space && (space === true || ship != null)) ship = localShip(star, ship)
     save()
-    replay(journeys?.frames, () => {
+    replay(journeys.frames, () => {
       busy = false
       const p = player()
       const siteOrder = !space && w.units.find((u) => canCapture(w, p, u) || canExplore(w, p, u))
@@ -2916,29 +3175,20 @@ function finishTurn() {
       redraw()
       if (state.outcome) return outcome()
       if (state.rewards.length) return rewardPanel()
-      const reports = state.events.filter((e) => e.turn === state.turn)
-      const msg =
-        reports.find((e) => e.msg.includes('Quantum research')) ||
-        reports.find(
-          (e) => e.msg.includes('Incoming') || e.msg.includes('captured') || e.msg.includes('landed'),
-        ) ||
-        reports[0]
-      toast(
-        'Turn ' +
-          state.turn +
-          '  ·  ' +
-          (siteOrder
-            ? selected().site === 'ruin'
-              ? 'Explore available'
-              : 'Capture available · ' + (selected().city?.name || 'Village')
-            : msg
-              ? msg.msg
-              : '+' + income(state, p).gold + ' crowns'),
-      )
+      showTurnGains(healing, repairs, collected)
+      if (by('briefing').innerHTML || introductions.length) return toast('')
+      const msg = state.events.find((e) => e.turn === state.turn && !e.kind && !e.contactBonus)
+      const status = siteOrder
+        ? selected().site === 'ruin'
+          ? 'Explore available'
+          : 'Capture available · ' + (selected().city?.name || 'Village')
+        : (msg?.msg ?? '+' + collected + ' crowns')
+      toast('Turn ' + state.turn + '  ·  ' + status, 1800)
     })
   }, 0)
 }
 function act(action) {
+  if (action === 'dismissContacts') return dismissContacts()
   if (sequence && (action === 'skip' || (action === 'undo' && sequence.frame.kind === 'scout'))) {
     finishReplay()
     if (action === 'skip' || page) return
@@ -2962,6 +3212,9 @@ function act(action) {
     return
   }
   switch (a) {
+    case 'report':
+      goToReport(i)
+      break
     case 'menu':
       menu()
       break
@@ -2989,6 +3242,10 @@ function act(action) {
       if (!last) break
       close()
       state = restore(last.before)
+      reported = latestEvent()
+      readEvent = Math.min(readEvent, reported)
+      dismissBrief()
+      rememberContacts()
       worldId = last.worldId
       chosen = last.chosen
       tileOnly = last.tileOnly
@@ -3036,15 +3293,18 @@ function act(action) {
         () => burst(point(t), 'Veteran · +5 max HP', '#ffdc7b', 40),
       )
       break
-    case 'rest':
+    case 'rest': {
+      const before = u.hp
       doOrder(
         () => rest(state, w, p, u),
-        'tap',
+        u.hp < u.max && !u.moved ? 'heal' : 'tap',
         () => {
+          if (u.hp > before) burst(point(t), '+' + (u.hp - before) + ' HP', '#76ffc2', 10)
           chosen = null
         },
       )
       break
+    }
     case 'ability':
       modal(
         'ability',
@@ -3156,7 +3416,8 @@ function act(action) {
         'build',
         () => {
           burst(point(t), t.city.name)
-          toast(t.city.name + ' joins your empire.')
+          if (!state.events.some((e) => e.id > reported && e.kind === 'conquest'))
+            toast(t.city.name + ' joins your empire.')
         },
       )
       break
@@ -3237,16 +3498,7 @@ function act(action) {
       break
     }
     case 'learn': {
-      const old = p.age
-      doOrder(
-        () => research(state, p, arg),
-        techById[arg].age > old && !prefs.music ? 'age' : 'tech',
-        () => {
-          if (p.age > old) toast('Welcome to the ' + ages[p.age] + ' age!')
-          else toast(techById[arg].name + ' researched.')
-          burst([width / 2, height * 0.48], techById[arg].name, '#8ceeff', 46)
-        },
-      )
+      doOrder(() => research(state, p, arg), 'tech')
       if (page === 'tech') researchPanel(arg)
       break
     }
@@ -3257,31 +3509,26 @@ function act(action) {
       empire('budget')
       break
     case 'coordinate':
+    case 'auto': {
+      const review = watchOrders(!space && w)
+      const targets = a === 'auto' ? [state.worlds[i]] : state.worlds.filter((q) => cities(q, 0).length)
       doOrder(
         () => {
-          for (let a of state.worlds) if (cities(a, 0).length) autoWorld(state, a, p)
+          for (const q of targets) autoWorld(state, q, p, false, review)
           return true
         },
         'move',
         () => {
           chosen = null
-          toast('Orders issued across your empire.')
+          const moves = [...review.moves.values()].filter(
+            ({ u, path }) => w.units.includes(u) && path.length > 1,
+          )
+          if (moves.length && !prefs.reduced) autoAnim = { moves, start: performance.now() }
+          toast(review.summary())
         },
       )
       break
-    case 'auto':
-      doOrder(
-        () => {
-          autoWorld(state, state.worlds[i], p)
-          return true
-        },
-        'move',
-        () => {
-          chosen = null
-          toast('Orders issued on ' + state.worlds[i].name)
-        },
-      )
-      break
+    }
     case 'locate':
       visit(i, Number(more))
       break
@@ -3466,7 +3713,7 @@ function act(action) {
         () => {
           contactId = siteId = planetId = null
           focusWorld = orbitalMap(state, star).nodes[i].world ?? focusWorld
-          if (state.events[0] !== before) toast(state.events[0].msg)
+          if (state.events[0] !== before && !reportStyle(state.events[0])) toast(state.events[0].msg)
           if (!f.hp) ship = localShip(star)
           if (!prefs.reduced) {
             jumpAnim = { ship: f, path, duration: 120 + 75 * (path.length - 1), start: performance.now() }
@@ -3577,7 +3824,6 @@ function act(action) {
       if (!f || space !== true) break
       const group = convoy(f)
       const origin = f.star
-      const before = p.quantum
       doOrder(
         () => jumpGroup(state, p, group, star),
         'jump',
@@ -3590,11 +3836,7 @@ function act(action) {
           } else {
             const survivor = group.find((q) => q.hp)
             enterSystem(star, undefined, survivor?.id)
-            for (const q of group)
-              burst(systemLocation(q), q.hp ? 'Arrived' : 'Lost', q.hp ? '#abf8ff' : '#ff8175')
-            toast(
-              !before && p.quantum ? 'Beyond the horizon · Quantum research unlocked' : state.events[0].msg,
-            )
+            for (const q of group) if (!q.hp) burst(systemLocation(q), 'Lost', '#ff8175')
           }
         },
       )

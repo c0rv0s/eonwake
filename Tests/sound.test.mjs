@@ -88,6 +88,11 @@ test('era phrases and field effects play independently and never loop', () => {
     'orbital',
     'land',
     'promote',
+    'heal',
+    'repair',
+    'ready',
+    'interference',
+    'milestone',
   ]) {
     scope.play(kind)
     const cue = voices.splice(0)

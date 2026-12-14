@@ -93,31 +93,112 @@ test('fairies charm Wildlife and can grow new woodland for stronger stags and sp
   assert(w.units.some((u) => u.type === 'sprite'))
 })
 
-test('wild magic respects distance, fog, rival territory and invisible spies', () => {
+test('harvesting and enchanting are paid alternatives that consume the same Wildlife', () => {
+  for (const enchant of [true, false]) {
+    const { s, w, p, c, at, act, options } = setup(30)
+    const t = at(0, -1)
+    p.gold = 2
+    assert.equal(options(t)[0].cost, 3)
+    assert(options(t)[0].blocked)
+    assert(!act(t, 'charm'))
+    assert.equal(t.res, 'game')
+    assert.equal(p.gold, 2)
+    p.gold = 10
+    const harvest = () => E.develop(s, w, p, t, 'gather')
+    if (enchant) {
+      assert(act(t, 'charm'))
+      assert(!harvest())
+      assert.equal(E.unitAt(w, t).type, 'stag')
+      assert.equal(c.city.pop, 0)
+      assert.equal(p.gold, 7)
+    } else {
+      assert(harvest())
+      assert(!act(t, 'charm'))
+      assert(!E.unitAt(w, t))
+      assert.equal(c.city.pop, 1)
+      assert.equal(p.gold, 8)
+    }
+    assert.equal(t.res, null)
+  }
+})
+
+test('nearby troops and Animal calls cannot enchant unclaimed Wildlife until the border expands', () => {
   const { s, w, p, c, at, act, options, learn } = setup(30)
-  const wild = Object.assign(at(0, -2), { type: 'forest', res: 'game', site: null })
-  wild.seen = true
-  assert(!act(wild, 'charm'))
+  const wild = Object.assign(at(0, -2), { type: 'forest', res: 'game', site: null, seen: true })
+  const guard = E.unitAt(w, c)
+  assert.equal(E.influence(w, wild), null)
+  function outside() {
+    const gold = p.gold
+    assert.deepEqual(options(wild), [])
+    assert(!act(wild, 'charm'))
+    assert.equal(p.gold, gold)
+    assert.equal(wild.res, 'game')
+    assert(!E.unitAt(w, wild))
+  }
+  guard.tile = at(0, -1).i
+  outside()
   learn()
-  assert(options(wild).length)
+  outside()
+  guard.tile = c.i
+  outside()
+  E.grow(s, w, c, 9)
+  for (const reward of ['workshop', 'resources', 'borders']) assert(E.claimReward(s, reward))
+  assert.equal(E.influence(w, wild), c)
+  guard.tile = at(0, 1).i
+  assert.equal(options(wild)[0].cost, 3)
+  guard.tile = c.i
+  assert.equal(options(wild)[0].cost, 2)
+  p.gold = 2
+  assert(act(wild, 'charm'))
+  assert.equal(p.gold, 0)
+  assert.equal(E.unitAt(w, wild).type, 'stag')
+})
+
+test('Sylvan rivals also need to claim Wildlife, even beside their troops', () => {
+  const { nativeAI } = createCultures(E)
+  const { s, w } = setup(0)
+  const ai = s.players[1]
+  Object.assign(ai, { tribe: 30, tech: ['charm', 'sympathy'], gold: 10 })
+  const home = E.cities(w, ai.id)[0]
+  for (const t of E.sightTiles(w, home, 2)) t.res = null
+  const wild = E.at(w, home.q, home.r + 2)
+  Object.assign(wild, { type: 'forest', res: 'game' })
+  E.unitAt(w, home).tile = E.at(w, home.q, home.r + 1).i
+  assert.equal(E.influence(w, wild), null)
+  assert(!nativeAI(s, w, ai))
+  assert(!E.nativeAction(s, w, ai, wild, 'charm'))
+  assert.equal(ai.gold, 10)
+  home.city.bonuses.push('borders')
+  wild.claim = home.i
+  assert(nativeAI(s, w, ai))
+  assert.equal(E.unitAt(w, wild).type, 'stag')
+  assert.equal(ai.gold, 8)
+})
+
+test('enchanting respects fog, disabled cities, rival ownership and invisible spies', () => {
+  const { s, w, p, c, at, act, options, learn } = setup(30)
+  const wild = at(0, -1)
+  learn()
   wild.seen = false
   assert.deepEqual(options(wild), [])
   assert(!act(wild, 'charm'))
   wild.seen = true
+  c.city.offline = 2
+  assert(!act(wild, 'charm'))
+  c.city.offline = 0
+  c.city.owner = 1
+  assert.deepEqual(options(wild), [])
+  assert(!act(wild, 'charm'))
+  c.city.owner = 0
   const preview = options(wild),
     gold = p.gold
+  assert(preview.some((a) => a.key === 'charm' && !a.blocked))
   const spy = E.recruit(s, w, s.players[1], wild, 'spy')
   assert.deepEqual(options(wild), preview)
   assert(!act(wild, 'charm'))
   assert.equal(p.gold, gold)
   assert.equal(E.unitAt(w, wild), spy)
   assert.equal(wild.res, 'game')
-  const animal = at(0, -1)
-  c.city.offline = 2
-  assert(!act(animal, 'charm'))
-  c.city.offline = 0
-  c.city.owner = 1
-  assert(!act(animal, 'charm'))
 })
 
 test('reef income, healing and island raising share the same shoal', () => {

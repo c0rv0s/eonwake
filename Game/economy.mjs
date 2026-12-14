@@ -83,6 +83,8 @@ export function matureTemples(s, w, p, logEvent) {
         s,
         home.name + ' · ' + workName(t) + ' reached level ' + t.templeLevel + ' · +100 points.',
         w.id,
+        null,
+        { kind: 'temple', tile: t.i },
       )
   }
 }

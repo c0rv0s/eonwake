@@ -15,6 +15,7 @@ import {
 import { createOrbits } from './orbit.mjs'
 import {
   tribes,
+  ages,
   treeFor,
   cultureOf,
   boats,
@@ -105,6 +106,7 @@ export const visibleUnitAt = espionage.visibleUnitAt
 const native = createCultures({
   syncTrade,
   around,
+  sightTiles,
   distance,
   influence,
   cities,
@@ -737,8 +739,10 @@ export function restore(data) {
   s.rules = 5
   return s
 }
-export function logEvent(s, msg, world = null, star = null) {
-  s.events.unshift({ turn: s.turn, msg, world, star })
+export function logEvent(s, msg, world = null, star = null, details = {}) {
+  // A second report can arrive after the Chronicle was read on the same turn.
+  const id = (s.events[0]?.id ?? 0) + 1
+  s.events.unshift({ id, turn: s.turn, msg, world, star, ...details })
   if (s.events.length > 70) s.events.pop()
 }
 export function sightTiles(w, t, radius) {
@@ -759,9 +763,12 @@ function meet(s, p, w, star) {
   if (!p || !p.id || p.met || !p.alive) return
   p.met = true
   const bonus = contactReward(s, human(s), p)
+  // Keep the original award even if scores change or a large survey fills the event log.
+  p.contactBonus = bonus
   human(s).gold += bonus
-  logEvent(s, 'First contact with ' + faction(p).name + ' · +' + bonus + ' crowns.', w?.id ?? null, star)
-  s.events[0].contactBonus = bonus
+  logEvent(s, 'First contact with ' + faction(p).name + ' · +' + bonus + ' crowns.', w?.id ?? null, star, {
+    contactBonus: bonus,
+  })
 }
 function findContacts(s, worlds = s.worlds) {
   for (const w of worlds) {
@@ -873,7 +880,10 @@ export function research(s, p, key) {
 function unlock(s, p, t) {
   const key = t.id
   p.tech.push(key)
-  if (t.age > p.age) p.age = t.age
+  if (t.age > p.age) {
+    p.age = t.age
+    if (!p.id) logEvent(s, ages[p.age] + ' age', null, null, { kind: 'age' })
+  }
   if (!p.id && key === 'satellite')
     for (const w of s.worlds) for (const c of cities(w, p.id)) survey(s, w, c, 4)
   if (!p.id && key === 'beacon') for (let star of s.stars) seeStar(s, star.id)
@@ -1104,14 +1114,27 @@ export function syncTrade(s, w) {
       for (const v of around(w, tile)) if (roadAccess(w, p, v, seats) || harbor(v)) network.add(v)
     }
   }
+  const changes = []
   for (const t of seats) {
     const amount = grants.get(t) || 0
     const delta = amount - (t.city.trade || 0)
     if (!delta) continue
     t.city.trade = amount
     grow(s, w, t, delta)
-    if (delta > 0 && !t.city.owner)
-      logEvent(s, t.city.name + ' · Trade route +' + delta + ' population.', w.id)
+    if (!t.city.owner) changes.push({ tile: t.i, delta })
+  }
+  if (changes.length) {
+    const capital = seats.find((t) => t.city.home && t.city.founder === 0 && !t.city.owner)
+    const label = changes.map(
+      ({ tile, delta }) => w.tiles[tile].city.name + ' ' + (delta > 0 ? '+' : '') + delta,
+    )
+    const target = changes.find((a) => a.tile !== capital?.i) || changes[0]
+    logEvent(s, label.join(' · ') + ' population', w.id, null, {
+      kind: target.delta > 0 ? 'connected' : 'disconnected',
+      tile: target.tile,
+      capital: capital?.i,
+      changes,
+    })
   }
 }
 export const harvestPrice = () => 2
@@ -1550,11 +1573,17 @@ export function capture(s, w, p, u) {
     if (!p.id) logEvent(s, name + ' joined your empire.', w.id)
   } else {
     const old = t.city.owner
-    if (!p.id || !old) logEvent(s, (p.id ? faction(p).name : 'You') + ' captured ' + t.city.name + '.', w.id)
+    if (!p.id || !old)
+      logEvent(s, (p.id ? faction(p).name : 'You') + ' captured ' + t.city.name + '.', w.id, null, {
+        kind: p.id ? 'invasion' : 'capture',
+        tile: t.i,
+      })
     t.city.owner = p.id
     t.city.offline = 0
     if (!p.id) survey(s, w, t, 3)
     if (!cities(w, old).length) w.units = w.units.filter((a) => a.owner !== old)
+    if (!p.id && controlled(w) === 0)
+      logEvent(s, w.name + ' secured', w.id, null, { kind: 'conquest', tile: t.i })
     if (!s.worlds.some((x) => x.tiles.some((a) => a.city?.owner === old))) {
       s.players[old].alive = false
       // A remote uprising may have left troops on a world without a base.
@@ -1658,13 +1687,18 @@ export function promote(s, w, p, u) {
 }
 function wound(s, w, a, b, n) {
   b.hp -= n
+  if (!b.owner && n > 0) {
+    const msg =
+      b.hp > 0
+        ? unitName(b) + ' lost ' + n + ' HP on ' + w.name + ' · ' + b.hp + '/' + b.max + ' HP'
+        : 'Lost a ' + unitName(b) + ' to the ' + faction(s.players[a.owner]).name + '.'
+    logEvent(s, msg, w.id, null, { kind: b.hp > 0 ? 'damage' : 'loss', tile: b.tile, unit: b.id })
+  }
   if (b.hp > 0) return false
   w.units.splice(w.units.indexOf(b), 1)
   // Counterattacks also count. The owner's next turn is the only point
   // at which an earned promotion becomes available, even for chain kills.
   if (earnsVeterancy(a) && ++a.kills === 3 && !a.veteran) a.promotion = 'pending'
-  if (!b.owner)
-    logEvent(s, 'Lost a ' + unitName(b) + ' to the ' + faction(s.players[a.owner]).name + '.', w.id)
   return true
 }
 // A counterattack uses the survivor's reduced HP. Preview and resolution
@@ -1709,7 +1743,11 @@ export function fight(s, w, p, u, enemy) {
   delete u.followUp
   u.acted = u.moved = true
   if (result.convert) {
-    if (!p.id || !enemy.owner) logEvent(s, faction(p).name + ' converted a ' + unitName(enemy) + '.', w.id)
+    if (!p.id || !enemy.owner)
+      logEvent(s, faction(p).name + ' converted a ' + unitName(enemy) + '.', w.id, null, {
+        kind: p.id ? 'loss' : 'conversion',
+        tile: enemy.tile,
+      })
     enemy.owner = p.id
     spendTurn(enemy)
     delete enemy.followUp
@@ -1894,17 +1932,24 @@ export const hullHealth = orbits.hullHealth
 
 function begin(s, p, journeys) {
   if (!p.alive) return
+  if (!p.id && p.power === 1) logEvent(s, faction(p).power + ' is ready', null, null, { kind: 'power' })
   p.power = Math.max(0, p.power - 1)
   delete p.operations
   for (let w of s.worlds) {
+    // Combine rest, cloning and nearby Ancients into the actual capped gain.
+    const health = journeys?.recover && new Map(w.units.filter((u) => u.owner === p.id).map((u) => [u, u.hp]))
     for (let u of w.units)
       if (u.owner === p.id) {
         let t = w.tiles[u.tile]
         if (u.promotion === 'pending') {
           u.promotion = 'ready'
-          if (!p.id) logEvent(s, unitName(u) + ' can become a Veteran on ' + w.name + '.', w.id)
+          if (!p.id && canPromote(w, p, u))
+            logEvent(s, unitName(u) + ' · ' + w.name, w.id, null, { kind: 'veteran', tile: t.i, unit: u.id })
         }
-        if (p.id && canPromote(w, p, u) && promote(s, w, p, u)) journeys?.action?.(w, 'promote', t, u)
+        if (p.id && canPromote(w, p, u) && promote(s, w, p, u)) {
+          health?.delete(u)
+          journeys?.action?.(w, 'promote', t, u)
+        }
         if (!u.acted && !u.moved && !u.frozen && u.hp < u.max) rest(s, w, p, u)
         if (has(p, 'cloning')) u.hp = Math.min(u.max, u.hp + 2)
         if (u.type === 'ancient' && !u.boat)
@@ -1919,13 +1964,23 @@ function begin(s, p, journeys) {
         if (occupation(t, u, p) || atRuin(t, u)) u.captureTile = t.i
         else delete u.captureTile
       }
+    if (health)
+      for (const [u, hp] of health)
+        if (u.hp > hp && w.known && w.tiles[u.tile].seen && canSeeUnit(w, human(s), u))
+          journeys.recover(w, u, u.hp - hp)
     matureTemples(s, w, p, logEvent)
-    for (let t of w.tiles) if (t.city?.owner === p.id && t.city.offline) t.city.offline--
+    for (const t of w.tiles) {
+      if (t.city?.owner !== p.id || !t.city.offline) continue
+      t.city.offline--
+      if (!p.id && !t.city.offline)
+        logEvent(s, t.city.name + ' is back online', w.id, null, { kind: 'restored', tile: t.i })
+    }
   }
   orbits.refresh(s, p, journeys)
   let budget = income(s, p)
   p.gold += budget.gold
   p.fuel += fuelIncome(s, p)
+  if (!p.id) journeys?.income?.(budget.gold)
 }
 function choose(xs, score) {
   let best = -Infinity,

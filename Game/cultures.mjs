@@ -47,14 +47,19 @@ export const cultures = {
     3,
     'Faerie circle',
     'Forest fairies',
-    'Enchant Wildlife into stags inside your borders or in the wild beside a unit.',
+    'Within your borders, enchant Wildlife to summon stags.',
     'sprite',
     'ancient',
     [
-      ['charm', 'Wild whisper', 'Enchant Wildlife into a swift stag for 3 crowns.', 'heart'],
+      ['charm', 'Wild whisper', 'Spend 3 crowns to turn Wildlife in your territory into a stag.', 'heart'],
       ['wildwood', 'Wildwood', 'Grow woodland and attract Wildlife on bare meadows or forests.', 'tree'],
       ['glamour', 'Glamour', 'Recruit Sprites whose magic pierces armor.', 'spark'],
-      ['sympathy', 'Animal calls', 'Charm wild animals up to two tiles from an ally.', 'signal'],
+      [
+        'sympathy',
+        'Animal calls',
+        'Save 1 crown when enchanting Wildlife within two tiles of your troops. Spies and frozen units do not count.',
+        'signal',
+      ],
       ['flourish', 'Woodland homes', 'Gain 1 population when you turn a meadow into woodland.', 'wheat'],
       ['spiritBond', 'Spirit bond', 'Newly enchanted stags have 6 more health.', 'shield'],
       ['softstep', 'Lightfoot', 'Enchanted stags can move and attack immediately.', 'horse'],
@@ -131,6 +136,7 @@ export const cultureOf = (p) => cultures[Math.floor(p.tribe / 10)]
 export function createCultures({
   syncTrade,
   around,
+  sightTiles,
   distance,
   influence,
   cities,
@@ -165,7 +171,7 @@ export function createCultures({
       w.units.some(
         (u) => u.owner === p.id && !u.frozen && u.type !== 'spy' && distance(t, w.tiles[u.tile]) <= radius,
       )
-    if (!home && (t.work || ![3, 8].includes(Math.floor(p.tribe / 10)))) return []
+    if (!home && (t.work || culture.path[0].id !== 'frost')) return []
     const occupant = (tile) => (executing || !visibleUnitAt ? unitAt(w, tile) : visibleUnitAt(w, p, tile))
     const here = occupant(t)
     if (here && here.owner !== p.id) return []
@@ -264,12 +270,12 @@ export function createCultures({
       }
       case 'charm': {
         if (t.work) break
-        if (t.res === 'game' && (home || near(has(p, 'sympathy') ? 2 : 1))) {
+        if (t.res === 'game') {
           const sprite = has(p, 'awakening') && spawnSites(false)[0]
           offer(
             'charm',
             'Enchant Wildlife',
-            3,
+            has(p, 'sympathy') && near(2) ? 2 : 3,
             'Turn Wildlife into a stag' + (sprite ? ' and summon a Sprite.' : '.'),
             () => {
               t.res = null
@@ -279,7 +285,7 @@ export function createCultures({
             },
             vacant || cooldown,
           )
-        } else if (home && bare && ['plain', 'forest'].includes(t.type) && has(p, 'wildwood')) {
+        } else if (bare && ['plain', 'forest'].includes(t.type) && has(p, 'wildwood')) {
           const growth = t.type === 'plain' && has(p, 'flourish')
           replenish(
             'wildwood',
@@ -489,8 +495,12 @@ export function createCultures({
     const key = culture.path[0].id
     const keys = priorities[key]
     if (!keys.length) return false
-    const candidates = new Set(homes.flatMap((h) => around(w, h)))
-    if (key === 'charm' || key === 'frost') {
+    const candidates = new Set(
+      homes.flatMap((h) =>
+        key === 'charm' && h.city.bonuses.includes('borders') ? sightTiles(w, h, 2) : around(w, h),
+      ),
+    )
+    if (key === 'frost') {
       for (const u of army) for (const t of around(w, w.tiles[u.tile])) candidates.add(t)
     }
     // Keep at least one location for a harbor on coastal worlds.

@@ -404,11 +404,20 @@ export function createOrbits({
           (s.stars[id].kind === 'blackhole' ? '. Black hole transit.' : '. Planetary survey complete.'),
         null,
         id,
+        { kind: 'arrival', fleet: f.id, node },
       )
-      if (discovered) logEvent(s, 'Beyond the horizon · Quantum research unlocked.', null, id)
+      if (discovered)
+        logEvent(s, 'Beyond the horizon · Quantum research unlocked.', null, id, {
+          kind: 'quantum',
+          fleet: f.id,
+          node,
+        })
     } else if (s.stars[id].worlds.some((w) => cities(s.worlds[w], 0).length)) {
       meet(s, p, null, id)
-      logEvent(s, 'Incoming ' + faction(p).name + ' fleet at ' + s.stars[id].name + '!', null, id)
+      logEvent(s, 'Incoming ' + faction(p).name + ' fleet at ' + s.stars[id].name + '!', null, id, {
+        kind: 'incoming',
+        node,
+      })
     }
     const owner = stationOwner(s, s.stars[id], 'battery')
     if (isRival(p, owner)) {
@@ -422,6 +431,7 @@ export function createOrbits({
             (f.hp ? ' hit Fleet ' + f.id + ' for 8.' : ' destroyed Fleet ' + f.id + '.'),
           null,
           id,
+          { kind: f.owner ? 'defense' : f.hp ? 'fleetHit' : 'fleetLost', fleet: f.id, node },
         )
       }
     }
@@ -508,18 +518,28 @@ export function createOrbits({
   function duel(s, p, f, b) {
     if (!canDuel(s, p, f, b)) return false
     const other = s.players[b.owner]
+    const ours = p.id ? b : f
+    const before = ours.hp,
+      targetHealth = b.hp
     hit(s, b, Math.max(1, shipPower(p, f) - shield(other, b)))
     if (b.hp && orbitDistance(s, f, b) === 1)
       hit(s, f, Math.max(1, Math.ceil(shipPower(other, b) * 0.65) - shield(p, f)))
     f.spent = true
     if (!p.id || !other.id) {
       meet(s, p.id ? p : other, null, f.star)
-      logEvent(
-        s,
-        'Orbital battle at ' + s.stars[f.star].name + (!b.hp || !f.hp ? ' destroyed a fleet.' : '.'),
-        null,
-        f.star,
-      )
+      const battle = 'Orbital battle at ' + s.stars[f.star].name
+      const outcome = !ours.hp
+        ? 'Fleet ' + ours.id + ' destroyed'
+        : !f.hp || !b.hp
+          ? 'Enemy fleet destroyed'
+          : before === ours.hp
+            ? 'Enemy fleet −' + (targetHealth - b.hp) + ' HP'
+            : 'Fleet ' + ours.id + ' −' + (before - ours.hp) + ' HP'
+      logEvent(s, battle + ' · ' + outcome, null, f.star, {
+        kind: !ours.hp ? 'fleetLost' : p.id ? 'fleetHit' : 'duel',
+        fleet: ours.id,
+        node: ours.node,
+      })
     }
     return true
   }
@@ -564,7 +584,10 @@ export function createOrbits({
     if (!p.id) seeStar(s, w.star)
     if (!p.id || cities(w, 0).length) {
       meet(s, p, w)
-      logEvent(s, (p.id ? faction(p).name : 'Your fleet') + ' landed on ' + w.name + '.', w.id)
+      logEvent(s, (p.id ? faction(p).name : 'Your fleet') + ' landed on ' + w.name + '.', w.id, null, {
+        kind: p.id ? 'invasion' : 'landing',
+        tile: t.i,
+      })
     }
     return true
   }
@@ -630,6 +653,8 @@ export function createOrbits({
           (city ? t.city.name + (shielded ? ' disabled for one turn. ' : ' disabled for two turns. ') : '') +
           (u ? (u.hp ? 'Ground unit hit for ' + damage + '.' : 'Ground unit lost.') : ''),
         w.id,
+        null,
+        { kind: p.id ? 'bombardment' : 'strike', tile: t.i },
       )
     }
     return true
@@ -703,7 +728,11 @@ export function createOrbits({
     if (key === 'sentries') t.city.droneTurn = s.turn
     if (evades(s, w, t, f, key)) {
       if (!p.id || !f.owner)
-        logEvent(s, 'Swift lander #' + f.id + ' evaded ' + t.city.name + ' defenses.', w.id)
+        logEvent(s, 'Swift lander #' + f.id + ' evaded ' + t.city.name + ' defenses.', w.id, f.star, {
+          kind: 'evaded',
+          fleet: f.id,
+          node: f.node,
+        })
       return
     }
     const amount = key === 'sentries' ? 4 : 8
@@ -716,6 +745,8 @@ export function createOrbits({
           (key === 'sentries' ? ' drones' : ' orbital array') +
           (f.hp ? ' hit Fleet ' + f.id + ' for ' + amount + '.' : ' destroyed Fleet ' + f.id + '.'),
         w.id,
+        f.star,
+        { kind: f.owner ? 'defense' : f.hp ? 'fleetHit' : 'fleetLost', fleet: f.id, node: f.node },
       )
     }
   }
@@ -739,7 +770,9 @@ export function createOrbits({
         }
         if (!f.spent && !f.moved) {
           const dock = s.worlds[nodeOf(s, f).world]
+          const before = f.hp
           f.hp = Math.min(f.max, f.hp + (dock && base(dock, p) ? 5 : 2))
+          if (f.hp > before && s.stars[f.star].known) journeys?.repair?.(f, f.hp - before)
         }
         f.spent = false
         f.moved = false

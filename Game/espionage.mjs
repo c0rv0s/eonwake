@@ -75,7 +75,13 @@ export function createEspionage({
     const take = steal(p, enemy, has(p, 'signals') ? 24 : 18)
     const rallied = raise(s, w, p, tiles)
     if (!p.id || !enemy.id)
-      logEvent(s, t.city.name + ' raided · ' + take + ' crowns stolen · ' + rallied + ' rallied.', w.id)
+      logEvent(
+        s,
+        t.city.name + ' raided · ' + take + ' crowns stolen · ' + rallied + ' rallied.',
+        w.id,
+        null,
+        { kind: p.id ? 'raid' : 'mission', tile: t.i },
+      )
     return true
   }
 
@@ -131,7 +137,7 @@ export function createEspionage({
     } else {
       report = raise(s, w, p, rallyTiles(w, t, p)) + ' rallied near ' + t.city.name + '.'
     }
-    if (!p.id || !enemy.id) logEvent(s, report, w.id)
+    if (!p.id || !enemy.id) logEvent(s, report, w.id, null, { kind: p.id ? 'cyber' : 'mission', tile: t.i })
     return true
   }
 

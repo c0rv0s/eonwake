@@ -25,7 +25,18 @@ function runGame(saved, width = 1280, height = 800) {
   const handlers = {},
     store = {},
     elements = {}
-  for (const id of ['sky', 'viewport', 'map', 'fx', 'hud', 'notice', 'modal', 'forecast']) {
+  for (const id of [
+    'sky',
+    'viewport',
+    'map',
+    'fx',
+    'hud',
+    'notice',
+    'introductions',
+    'briefing',
+    'modal',
+    'forecast',
+  ]) {
     elements[id] = {
       style: {},
       innerHTML: '',
@@ -278,6 +289,91 @@ test('the five unique paths expose all eight discoveries and a starting action o
     a.action('native:' + order.key)
     assert.equal(JSON.parse(a.store.save).state.players[0].gold, p.gold - order.cost)
   }
+})
+test('the Wildlife card offers paid choices only inside Sylvan territory', () => {
+  const state = E.newGame({ size: 'hearth', tribe: 30, seed: 342, locals: 2, diameter: 16 })
+  const w = state.worlds[0],
+    home = E.cities(w, 0)[0],
+    inside = E.at(w, home.q, home.r - 1),
+    outside = E.at(w, home.q, home.r - 2)
+  Object.assign(outside, { seen: true, type: 'forest', res: 'game' })
+  state.players[0].tech.push('sympathy')
+  const a = runGame(E.serialize({ state }), 390, 844)
+  a.action('continue')
+  a.action('tile:' + outside.i)
+  assert.doesNotMatch(a.elements.hud.innerHTML, /native:charm|work:gather/)
+  a.action('tile:' + inside.i)
+  assert.match(a.elements.hud.innerHTML, /native:charm/)
+  assert.match(a.elements.hud.innerHTML, /work:gather/)
+  assert.match(a.elements.hud.innerHTML, /Harvest for \+1 population or enchant for a stag/)
+})
+
+test('first contact names each new tribe and its reward once, including with reduced motion', () => {
+  for (const locals of [2, 4]) {
+    const state = E.newGame({ size: 'hearth', tribe: 40, seed: 342, locals, diameter: 16 })
+    const w = state.worlds[0]
+    E.cities(w, 1)[0].city.level = 4
+    const a = runGame(E.serialize({ state, prefs: { reduced: locals === 4 } }), 390, 844)
+    const panel = a.elements.introductions
+    const timers = []
+    a.game.setTimeout = (fn, ms) => (ms > 4000 ? timers.push(fn) : fn())
+    a.action('continue')
+    assert.equal(panel.innerHTML, '')
+    a.action('tile:' + E.cities(w, 0)[0].i)
+    a.action('ability')
+    a.action('cast')
+    const rivals = state.players.slice(1)
+    assert.equal(panel.innerHTML.match(/class="line encounter"/g).length, rivals.length)
+    for (const rival of rivals) {
+      assert(panel.innerHTML.includes(E.faction(rival).name))
+      assert(panel.innerHTML.includes('data-owner="' + rival.id + '"'))
+      assert(panel.innerHTML.includes('+' + E.contactReward(state, state.players[0], rival) + '</span>'))
+    }
+    if (locals === 2) timers.pop()()
+    else a.action('dismissContacts')
+    assert.equal(panel.innerHTML, '')
+    a.action('fit')
+    assert.equal(panel.innerHTML, '')
+    const resumed = runGame(a.store.save)
+    resumed.game.setTimeout = noop
+    resumed.action('continue')
+    assert.equal(resumed.elements.introductions.innerHTML, '')
+    a.action('undo')
+    assert.equal(panel.innerHTML, '')
+    a.action('cast')
+    assert(panel.innerHTML.includes(E.faction(rivals[0]).name))
+  }
+})
+
+test('discoveries during Research wait for the map and keep the original award', () => {
+  const state = E.newGame({ size: 'galaxy', era: 'orbit', seed: 93, systems: 4, locals: 2 })
+  const a = runGame(E.serialize({ state, prefs: { reduced: true } }))
+  a.game.setTimeout = noop
+  a.action('continue')
+  a.action('tech')
+  a.action('learn:beacon')
+  assert.equal(a.elements.introductions.innerHTML, '')
+  a.action('close')
+  const met = JSON.parse(a.store.save).state.players.filter((p) => p.contactBonus && !state.players[p.id].met)
+  assert(met.length > 0)
+  for (const p of met) assert(a.elements.introductions.innerHTML.includes(E.faction(p).name))
+})
+
+test('a new contact on a rival turn appears after the replay', () => {
+  const state = E.newGame({ size: 'hearth', tribe: 0, seed: 342, locals: 2 })
+  const w = state.worlds[0],
+    rival = state.players[1]
+  E.cities(w, 1)[0].seen = true
+  assert(!rival.met)
+  const a = runGame(E.serialize({ state }))
+  a.game.setTimeout = (fn, ms) => (ms ? undefined : fn())
+  a.action('continue')
+  a.action('end')
+  if (a.elements.hud.innerHTML.includes('data-a="skip"')) {
+    assert.equal(a.elements.introductions.innerHTML, '')
+    a.action('skip')
+  }
+  assert(a.elements.introductions.innerHTML.includes('You met ' + E.faction(rival).name))
 })
 test('a lineage guardian reward and its picture survive opening the saved selection', () => {
   const state = E.newGame({ size: 'hearth', tribe: 30 })
@@ -920,4 +1016,146 @@ test('the surface can queue successive strikes and landings and undo one drop wi
   assert.match(ui.elements.hud.innerHTML, /Tap a green landing site/)
   tap(sites[1])
   assert.equal(saved().state.fleets.filter((f) => f.spent).length, 4)
+})
+
+function reportCampaign() {
+  const s = E.newGame({ size: 'hearth', seed: 123, locals: 2, diameter: 16 })
+  const w = s.worlds[0],
+    [p, rival] = s.players
+  w.units = []
+  for (const t of w.tiles) {
+    delete t.claim
+    Object.assign(t, { city: null, type: 'plain', seen: true, site: null, res: null })
+  }
+  const at = (x) => E.at(w, x, 0)
+  E.capital(w, p, at(0), 'Citadel', 1, true)
+  E.capital(w, rival, at(6), 'Reach', 1, true)
+  p.gold = 200
+  rival.met = true
+  rival.gold = 0
+  s.events = []
+  return { s, w, at, p, rival }
+}
+function reportUI(s, reduced = false) {
+  const a = runGame(E.serialize({ state: s, prefs: { reduced, hints: false } }), 402, 812)
+  const timers = []
+  a.game.setTimeout = (fn, ms) => (ms ? timers.push(fn) : fn())
+  a.action('continue')
+  return { ...a, timers, brief: () => a.elements.briefing.innerHTML, hud: () => a.elements.hud.innerHTML }
+}
+
+test('a skipped battle still offers a single tap to inspect the damaged unit, even on a city', () => {
+  const { s, w, p, rival, at } = reportCampaign()
+  E.recruit(s, w, p, at(0), 'guard', true).acted = true
+  E.recruit(s, w, rival, at(1), 'guard', true)
+  for (const reduced of [false, true]) {
+    const a = reportUI(s, reduced)
+    a.action('end')
+    if (!reduced) {
+      assert.match(a.hud(), /data-a="skip"/)
+      a.action('skip')
+    }
+    assert.match(a.brief(), /Under attack/)
+    assert.match(a.brief(), /lost 3 HP/)
+    assert.match(a.hud(), /data-a="end"/)
+    const event = JSON.parse(a.store.save).state.events.find((e) => e.kind === 'damage')
+    a.action('report:' + event.id)
+    assert.equal(a.brief(), '')
+    assert.match(a.hud(), /Warrior/)
+    assert.match(a.hud(), /9\/12/)
+  }
+})
+
+test('turn effects share one expiring banner, and the Chronicle retains each destination', () => {
+  const { s, w, p, at } = reportCampaign()
+  p.power = 1
+  const u = E.recruit(s, w, p, at(0), 'guard', true)
+  Object.assign(u, { kills: 3, promotion: 'pending', hp: 2 })
+  at(0).city.offline = 1
+  const a = reportUI(s, true)
+  a.action('end')
+  assert.match(a.brief(), /Production restored/)
+  assert.match(a.brief(), /\+2</)
+  assert.equal(a.brief().match(/data-a="report:/g).length, 1)
+  for (const fn of a.timers) fn()
+  assert.equal(a.brief(), '')
+  a.action('fit')
+  assert.equal(a.brief(), '')
+  a.action('empire:events')
+  for (const title of ['Power recharged', 'Promotion ready', 'Production restored'])
+    assert(a.elements.modal.innerHTML.includes(title))
+  const event = JSON.parse(a.store.save).state.events.find((e) => e.kind === 'veteran')
+  a.action('report:' + event.id)
+  assert.match(a.hud(), /data-a="promote"/)
+  a.action('promote')
+  assert.equal(a.brief(), '')
+  assert(JSON.parse(a.store.save).state.worlds[0].units[0].veteran)
+})
+
+test('an event after reading the Chronicle on the same turn relights Empire and undo clears its alert', () => {
+  const { s, w, p, at } = reportCampaign()
+  E.capital(w, p, at(4), 'Haven')
+  p.tech.push('riding')
+  for (const i of [1, 3]) assert(E.buildRoad(s, w, p, at(i)))
+  E.logEvent(s, 'Earlier this turn.', w.id)
+  const a = reportUI(s)
+  const unread = () => /data-a="empire"[^]*?Empire<i class="pip"/.test(a.hud())
+  assert(unread())
+  a.action('empire:events')
+  a.action('close')
+  assert(!unread())
+  a.action('tile:' + at(2).i + ':ground')
+  a.action('road')
+  assert.match(a.brief(), /Trade established/)
+  assert(unread())
+  a.action('undo')
+  assert.equal(a.brief(), '')
+  a.action('deselect')
+  assert(!unread())
+  a.action('tile:' + at(2).i + ':ground')
+  a.action('road')
+  assert.match(a.brief(), /Trade established/)
+  const resumed = runGame(a.store.save)
+  resumed.game.setTimeout = noop
+  resumed.action('continue')
+  assert.equal(resumed.elements.briefing.innerHTML, '')
+  assert.match(resumed.elements.hud.innerHTML, /Empire<i class="pip"/)
+})
+
+test('a busy turn yields control within 1.9 seconds even when frames are dropped', () => {
+  const a = animatedBoard()
+  a.action('end')
+  assert.match(a.hud(), /data-a="skip"/)
+  a.tick(1900)
+  assert.match(a.hud(), /data-a="end"/)
+  assert.doesNotMatch(a.hud(), /data-a="skip"/)
+})
+
+test('technology purchases stay quiet and only a new age is celebrated on return to the map', () => {
+  const { s } = reportCampaign()
+  const a = reportUI(s)
+  a.action('tech')
+  a.action('learn:mining')
+  a.action('close')
+  assert.equal(a.brief(), '')
+  a.action('tech')
+  a.action('learn:masonry')
+  assert.equal(a.brief(), '')
+  a.action('close')
+  assert.match(a.brief(), /New era/)
+  assert.match(a.brief(), /milestone/)
+})
+
+test('auto-orders show their result and never block undo while the pieces are moving', () => {
+  const { s, w, p, at } = reportCampaign()
+  E.recruit(s, w, p, at(1), 'guard', true)
+  const a = reportUI(s)
+  const labels = []
+  a.elements.notice.appendChild = (div) => labels.push(div.textContent)
+  a.action('auto:0')
+  assert.match(labels.at(-1), /1 moved/)
+  assert.doesNotMatch(a.hud(), /data-a="skip"/)
+  assert.notEqual(JSON.parse(a.store.save).state.worlds[0].units[0].tile, at(1).i)
+  a.action('undo')
+  assert.equal(JSON.parse(a.store.save).state.worlds[0].units[0].tile, at(1).i)
 })
