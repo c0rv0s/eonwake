@@ -40,7 +40,8 @@ import {
   forms,
   diameters,
   openingSight,
-  maxRivals,
+  localCapacity,
+  localCount,
   campaignPopulation,
   cityGold,
   cityPoints,
@@ -1858,7 +1859,19 @@ function mapSummary() {
   return `${draft.diameter}×${draft.diameter} · ${draft.diameter ** 2} squares`
 }
 function rivalSummary() {
-  return campaignPopulation(draft.size, draft.locals, draft.systems) + ' tribes total'
+  const limit = localCapacity(draft.diameter) - 1
+  return limit + ' max · ' + campaignPopulation(draft.size, draft.locals, draft.systems) + ' tribes total'
+}
+function rivalOptions() {
+  return Array.from({ length: localCapacity(draft.diameter) - 1 }, (_, i) => [i + 2, i + 1])
+}
+function choiceButtons(key, entries) {
+  return entries
+    .map(([value, text]) => {
+      const active = draft[key] === value
+      return `<button type="button" data-a="set:${key}:${value}" aria-pressed="${active}" class="${active ? 'active' : ''}">${text}</button>`
+    })
+    .join('')
 }
 // Scroll only this strip, never the dialog or its other settings.
 function revealChoice(row) {
@@ -1870,14 +1883,11 @@ function revealChoice(row) {
   else if (right > row.scrollLeft + row.clientWidth) row.scrollLeft = right - row.clientWidth
 }
 function newPanel() {
+  // Settings may come from a campaign made before size limits.
+  draft.locals = localCount(draft.diameter, draft.locals)
   const choices = (key, label, entries, summary = '') =>
     `<div class="over">${label}${summary ? ' · <span data-summary="' + key + '">' + summary + '</span>' : ''}</div>
-     <div class="choice" role="group" aria-label="${label}" data-choice="${key}">${entries
-       .map(([value, text]) => {
-         const active = draft[key] === value
-         return `<button type="button" data-a="set:${key}:${value}" aria-pressed="${active}" class="${active ? 'active' : ''}">${text}</button>`
-       })
-       .join('')}</div>`
+     <div class="choice" role="group" aria-label="${label}" data-choice="${key}">${choiceButtons(key, entries)}</div>`
   const f = tribes[draft.tribe]
   modal(
     'new',
@@ -1913,7 +1923,7 @@ function newPanel() {
       ${choices(
         'locals',
         draft.size === 'hearth' ? 'Rivals' : 'Local rivals',
-        Array.from({ length: maxRivals }, (_, i) => [i + 2, i + 1]),
+        rivalOptions(),
         rivalSummary(),
       )}
       ${choices('land', 'Geography', Object.entries(forms))}
@@ -1925,18 +1935,25 @@ function newPanel() {
 }
 function selectWorldOption(key, value) {
   draft[key] = ['difficulty', 'locals', 'diameter', 'systems'].includes(key) ? Number(value) : value
-  // Updating just the pressed state preserves focus, momentum and both scroll axes.
+  if (key === 'diameter' || key === 'locals') draft.locals = localCount(draft.diameter, draft.locals)
+  // Keep the other rows and their scroll positions intact.
   for (const row of popup.querySelectorAll(`[data-choice="${key}"]`)) {
     for (const button of row.querySelectorAll('button')) {
-      const active = button.dataset.a === 'set:' + key + ':' + value
+      const active = button.dataset.a === 'set:' + key + ':' + draft[key]
       button.classList.toggle('active', active)
       button.setAttribute('aria-pressed', String(active))
     }
     revealChoice(row)
   }
-  if (key === 'diameter') popup.querySelector('[data-summary="diameter"]').textContent = mapSummary()
+  if (key === 'diameter') {
+    popup.querySelector('[data-summary="diameter"]').textContent = mapSummary()
+    for (const row of popup.querySelectorAll('[data-choice="locals"]')) {
+      row.innerHTML = choiceButtons('locals', rivalOptions())
+      revealChoice(row)
+    }
+  }
   if (key === 'systems') popup.querySelector('[data-summary="systems"]').textContent = draft.systems
-  if (key === 'locals' || key === 'systems')
+  if (key === 'locals' || key === 'systems' || key === 'diameter')
     popup.querySelector('[data-summary="locals"]').textContent = rivalSummary()
 }
 function beginCampaign() {

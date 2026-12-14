@@ -273,13 +273,19 @@ test('map interception and jamming share the same per-city limit and global surc
 })
 
 test('a landing on fully claimed ground cannot replace another city’s territory', () => {
-  const s = E.newGame({ size: 'galaxy', systems: 1, locals: 16, diameter: 10, era: 'orbit' })
+  const s = E.newGame({ size: 'galaxy', systems: 1, locals: 2, diameter: 10, era: 'orbit' })
   const w = s.worlds[0],
     p = s.players[0],
     rival = s.players[1]
   assert(E.launch(s, p, 0, true))
   const f = s.fleets[0]
   for (const t of E.cities(w, 0)) t.city.owner = rival.id
+  // Populate the rest of the planet explicitly, including neutral villages.
+  const seat = E.cities(w, rival.id)[0]
+  for (const t of w.tiles) {
+    if (t.site === 'village') E.capital(w, rival, t, 'Outpost')
+    if (t.claim == null) t.claim = seat.i
+  }
   assert(w.tiles.every((t) => E.influence(w, t)))
   const target = E.dropSites(w, p)[0],
     original = E.influence(w, target)

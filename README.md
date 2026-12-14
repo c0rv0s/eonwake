@@ -1,4 +1,4 @@
-# Eonwake 0.5.4
+# Eonwake 0.5.5
 
 An offline, single-player strategy game. Begin with one Warrior on your capital. You control a 3×3 area and see one tile beyond it in every direction. Explore, grow cities, choose a research path and fight for control of planets and their orbits.
 
@@ -12,7 +12,18 @@ For a standalone copy, open **Native/Eonwake.html**. It includes all the code, a
 
 On macOS 14 or later, double-click **Install-Eonwake.command** to install and open the game in your Applications folder. **Build-and-Play.command** uses the included game and the installed Apple compiler to build a local app. It opens the browser edition if the compiler is unavailable. You can also open **Eonwake.xcodeproj** and run a shared scheme.
 
-Choose **New game**, a mode, a tribe and world settings. Scroll the settings vertically and swipe any long row sideways. Each homeworld supports 1–15 local rivals. Tiny (10×10), Small (16×16), Medium (20×20), Large (24×24), XLarge (32×32) and Massive (40×40) retain their original dimensions. On Tiny with 9 or more rivals, some rival capitals start along the board edge. At 15 rivals, every square belongs to a starting territory. Confirming a replacement overwrites the current save. New games start on the ground in both eras.
+Choose **New game**, a mode, a tribe and world settings. Scroll the settings vertically and swipe any long row sideways. Changing the homeworld size adjusts the local rival limit. If you switch to a smaller map, the selection drops to the new maximum when needed. Confirming a replacement overwrites the current save. New games start on the ground in both eras.
+
+| Homeworld size | Tiles | Local rivals |
+| --- | ---: | ---: |
+| Tiny | 10×10 | 1 |
+| Small | 16×16 | 1–4 |
+| Medium | 20×20 | 1–7 |
+| Large | 24×24 | 1–10 |
+| XLarge | 32×32 | 1–15 |
+| Massive | 40×40 | 1–15 |
+
+New maps usually leave four tiles between neighboring capitals and villages, giving each city room to grow two tiles in every direction. Terrain and nearby tribes vary the gaps. Two tribes can reach the same village. Existing campaigns keep their maps and players.
 
 | Campaign | Systems | Planets | Tribes | Goal |
 | --- | ---: | ---: | ---: | --- |

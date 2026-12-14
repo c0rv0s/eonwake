@@ -176,7 +176,15 @@ export const forms = {
 }
 export const diameters = [10, 16, 20, 24, 32, 40]
 export const openingSight = 2
-export const maxRivals = 15
+// Two expanded cities have two rings each, leaving four tiles between centers.
+// Budget roughly one capital and one potential village per starting tribe.
+const citySpacing = 5
+export function localCapacity(diameter) {
+  return Math.max(2, Math.min(16, Math.floor(diameter ** 2 / (2 * citySpacing ** 2))))
+}
+export function localCount(diameter, requested) {
+  return Math.max(2, Math.min(Math.trunc(requested) || 2, localCapacity(diameter)))
+}
 export function campaignPopulation(size, locals, systems = settings[size]?.systems ?? 6) {
   if (size === 'hearth' || systems === 1) return locals
   if (systems === 32) return 100
@@ -240,25 +248,61 @@ function mapTiles(w, seed, rng) {
   reconnect(w)
   return land
 }
-// The 10×10 board can hold nine full starting territories. Beyond that,
-// use the rim too, keeping three steps between capitals and the human
-// starting view entirely on the board.
-function packedTinyStarts(w, count, rng) {
-  const axis = count <= 9 ? [1, rng() < 0.5 ? 4 : 5, 8] : [0, 3, 6, 9]
-  const slots = shuffle(
-    axis.flatMap((x) => axis.map((y) => at(w, x - w.radius, y - w.radius))),
-    rng,
-  )
-  const home = slots.find((t) => Math.max(Math.abs(t.q + 0.5), Math.abs(t.r + 0.5)) < w.radius - openingSight)
-  return [home, ...slots.filter((t) => t !== home).sort((a, b) => b.n.length - a.n.length)].slice(0, count)
+function edgeDistance(w, t) {
+  return w.radius - 0.5 - Math.max(Math.abs(t.q + 0.5), Math.abs(t.r + 0.5))
+}
+// Search outward in walking order. Among equally short paths prefer
+// existing land, and never cut through a capital or its special resources.
+function openingVillage(w, home, sites, rng) {
+  const routes = new Map([[home, { steps: 0, cost: 0 }]])
+  let village,
+    best = -Infinity
+  for (const [t, route] of routes) {
+    // Search beyond the usual seven steps only if the coast or other
+    // capitals prevent a closer village. Rivals can share a destination.
+    if (route.steps > citySpacing + 2 && village) break
+    const steps = route.steps + 1
+    for (const next of around(w, t)) {
+      const known = routes.get(next)
+      if (next.city || known?.steps < steps) continue
+      const blocked = next.type === 'water' || next.type === 'peak'
+      if (blocked && next.claim != null) continue
+      const cost = route.cost + (blocked ? 1 : 0)
+      if (!known || cost < known.cost) routes.set(next, { from: t, steps, cost })
+    }
+
+    const d = distance(home, t)
+    if (d < citySpacing - 1) continue
+    const space = t.site === 'village' ? citySpacing : Math.min(...sites.map((a) => distance(a, t)))
+    if (space < citySpacing - 1) continue
+    const edge = edgeDistance(w, t)
+    const score =
+      Math.min(space, citySpacing) * 10 -
+      Math.abs(d - citySpacing) -
+      Math.max(0, route.steps - citySpacing - 1) * 5 -
+      route.cost * 3 -
+      (edge === 0 ? 2 : 0) +
+      Math.min(2, edge) * 2.5 +
+      rng() * 3
+    if (score > best) {
+      best = score
+      village = t
+    }
+  }
+  if (!village) return
+  for (let t = routes.get(village).from; t !== home; t = routes.get(t).from) {
+    if (t.type === 'water' || t.type === 'peak') Object.assign(t, { type: 'plain', res: null })
+  }
+  return village
 }
 function board(id, star, owners, s) {
   const seed = (s.seed + Math.imul(id, 1597334677)) | 0,
     rng = random(seed)
   const shapeKeys = Object.keys(forms).slice(1)
   const form = !id && s.land !== 'mixed' ? s.land : shapeKeys[Math.floor(rng() * shapeKeys.length)]
-  const diameters = [10, 12, 14, 16, 16, 16, 18, 20, 22, 24]
-  const diameter = id ? diameters[Math.floor(rng() * diameters.length)] : s.diameter
+  // Keep the galaxy's population while giving crowded remote planets enough land.
+  const sizes = [10, 12, 14, 16, 16, 16, 18, 20, 22, 24].filter((n) => localCapacity(n) >= owners.length)
+  const diameter = id ? sizes[Math.floor(rng() * sizes.length)] : s.diameter
   let w = {
     id,
     star,
@@ -273,45 +317,36 @@ function board(id, star, owners, s) {
   let land = mapTiles(w, seed, rng)
   // Find well-separated mainland sites without imposing a repeated spawn pattern.
   const interior = w.tiles.filter((t) => t.n.length === 8)
-  const starts = diameter === 10 && owners.length > 4 ? packedTinyStarts(w, owners.length, rng) : []
+  const starts = []
   const sites = []
-  for (let j = starts.length; j < owners.length; j++) {
-    const goal = w.radius * 0.39
+  // With little room per tribe, leave the middle open for shared villages.
+  const crowded = owners.length * (2 * citySpacing) ** 2 >= diameter ** 2
+  const goal = w.radius * (crowded && diameter < 4 * citySpacing ? 0.7 : 0.39)
+  const spread = Math.max(diameter * 0.52, crowded ? citySpacing * 2 : 0)
+  for (let j = 0; j < owners.length; j++) {
     const margin = owners[j].id === 0 ? openingSight : 1
     const rate = (t) => {
       let d = starts.length ? Math.min(...starts.map((a) => distance(a, t))) : Infinity
-      if (d < 3) return -1e5 + d
+      if (d < 3) return -Infinity
       let water = around(w, t).filter((a) => a.type === 'water').length
       let space = starts.length
-        ? Math.min(d, diameter * 0.52) * 2.7
+        ? Math.min(d, spread) * 2.7
         : -Math.hypot(t.q + goal, t.r - goal * 0.55) * 1.54
       return (
         space -
+        Math.max(0, citySpacing - d) * 100 -
         water * 0.51 -
         (t.type === 'water' ? 6 : 0) -
         Math.max(0, Math.hypot(t.q + 0.5, t.r + 0.5) - w.radius * 0.82) * 2 +
         rng() * 2.1
       )
     }
-    let best = choose(interior, (t) => {
+    const best = choose(interior, (t) => {
       // Score every candidate to preserve the seeded map sequence.
       const score = rate(t)
-      const edge = Math.min(t.q + w.radius, t.r + w.radius, w.radius - 1 - t.q, w.radius - 1 - t.r)
-      return edge >= margin ? score : -Infinity
+      const edge = edgeDistance(w, t)
+      return edge >= margin ? score - (crowded && edge < 2 ? 4 : 0) : -Infinity
     })
-    if (owners.length >= 7) {
-      // A jittered lattice guarantees space even on a packed 16-player world.
-      const side = Math.ceil(Math.sqrt(owners.length)),
-        size = diameter / side
-      const offset = seed % (side * side)
-      let index = (j * (side === 4 ? 7 : 5) + offset) % (side * side)
-      let coord = (k) =>
-        Math.max(
-          margin,
-          Math.min(diameter - 1 - margin, Math.floor(size * (k + 0.5) + (rng() - 0.5) * (size - 3))),
-        ) - w.radius
-      best = at(w, coord(index % side), coord(Math.floor(index / side)))
-    }
     starts.push(best)
   }
   // A tribe's homeland is geological memory. Capturing the city changes its flag, not the biome.
@@ -345,27 +380,16 @@ function board(id, star, owners, s) {
       p = owners[j]
     let ring = around(w, t)
     for (let a of [t, ...ring]) a.zone = p.tribe
-    let bonus
-    if (ring.length < 8) {
-      // Rim capitals have three or five neighbors. Reserve both resources
-      // and a tribe-specific tile without reaching across the map edge.
-      const [orchard, forest, nativeTile] = shuffle(ring, rng)
-      set(orchard, 'plain', 'fruit')
-      set(forest, 'forest', 'game')
-      bonus = nativeTile
-    } else {
-      set(at(w, t.q + 1, t.r - 1), 'plain')
-      set(at(w, t.q - 1, t.r + 1), 'plain')
-      set(at(w, t.q + 1, t.r), 'plain', 'fruit')
-      set(at(w, t.q, t.r - 1), 'forest', 'game')
-      bonus = at(w, t.q - 1, t.r)
-    }
+    set(at(w, t.q + 1, t.r - 1), 'plain')
+    set(at(w, t.q - 1, t.r + 1), 'plain')
+    set(at(w, t.q + 1, t.r), 'plain', 'fruit')
+    set(at(w, t.q, t.r - 1), 'forest', 'game')
+    const bonus = at(w, t.q - 1, t.r)
     if (faction(p).f === 5) set(bonus, 'water', 'fish')
     else if (faction(p).f === 8) set(bonus, 'water')
     else if ([6, 2].includes(faction(p).f)) set(bonus, 'peak', 'ore')
     else set(bonus, 'forest')
-    if (ring.length === 8 && ring.filter((a) => ['plain', 'forest'].includes(a.type)).length < 6)
-      set(at(w, t.q, t.r + 1), 'plain')
+    if (ring.filter((a) => ['plain', 'forest'].includes(a.type)).length < 6) set(at(w, t.q, t.r + 1), 'plain')
     capital(w, p, t, p.id === 0 ? 'Sunspire' : faction(p).name, 1, true)
     sites.push(t)
     recruit(s, w, p, t, 'guard', true)
@@ -377,45 +401,20 @@ function board(id, star, owners, s) {
     t.site = k
     sites.push(t)
   }
-  // A crowded world can share a village between several capitals.
-  // Prefer a full buffer, then use a two-square buffer only when needed.
-  for (let t of starts) {
-    const exitTile = at(w, t.q + 1, t.r - 1) ?? t
-    let near = w.tiles.filter((a) => distance(t, a) === 3 && distance(exitTile, a) <= 3 && suitable(a, 3))
-    let v = choose(
-      near,
-      (a) => (a.type === 'water' ? 0 : 4) + (a.n.length === 8 ? 2 : 0) - distance(a, exitTile) + rng(),
-    )
-    if (!v)
-      v = choose(
-        w.tiles.filter(
-          (a) =>
-            distance(t, a) <= 4 && distance(exitTile, a) <= 3 && (a.site === 'village' || suitable(a, 2)),
-        ),
-        (a) => (a.site === 'village' ? 5 : 0) + (a.type === 'water' ? 0 : 3) - distance(a, exitTile) + rng(),
-      )
-    if (v) {
-      if (!v.site) place(v, 'village')
-      let cur = exitTile
-      while (distance(cur, v) > 1) {
-        cur = choose(
-          around(w, cur).filter((a) => distance(a, v) < distance(cur, v)),
-          (a) => (a.type === 'plain' || a.type === 'forest' ? 2 : 0),
-        )
-        if (cur.type === 'water' || cur.type === 'peak') set(cur, 'plain')
-      }
-    }
+  for (const home of starts) {
+    const v = openingVillage(w, home, sites, rng)
+    if (v && !v.site) place(v, 'village')
   }
   let candidates = shuffle(
     w.tiles.filter((t) => t.type === 'plain' || t.type === 'forest'),
     rng,
   )
-  let count = sites.length
-  for (let v of candidates) {
-    if (sites.length >= Math.max(count, Math.round(candidates.length / 14))) break
-    if (suitable(v, 3)) place(v, 'village')
+  // Sample natural land in a seeded, irregular order. Spacing limits
+  // density directly, including on planets without founding tribes.
+  for (const v of candidates) {
+    if (v.n.length === 8 && suitable(v, citySpacing)) place(v, 'village')
   }
-  count = sites.length
+  const count = sites.length
   for (let v of candidates) {
     if (sites.length >= count + Math.ceil((diameter * diameter) / 53)) break
     if (suitable(v, 2)) place(v, 'ruin')
@@ -516,7 +515,7 @@ export function newGame({
   }
   systems =
     size === 'hearth' ? 1 : Math.max(1, Math.min(32, Math.trunc(systems ?? settings[size].systems) || 1))
-  locals = Math.max(2, Math.min(locals, maxRivals + 1))
+  locals = localCount(diameter, locals)
   const total = campaignPopulation(size, locals, systems)
   let pool = shuffle(
     tribes.map((v) => v.id).filter((i) => i !== tribe),

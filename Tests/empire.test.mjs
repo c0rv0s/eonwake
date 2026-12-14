@@ -40,6 +40,9 @@ test('100 unique combinations spawn across 64 planets with a connected square gr
   assert.equal(new Set(s.players.map((p) => p.tribe)).size, 100)
   assert.equal(new Set(tribes.map((p) => p.name)).size, 100)
   assert.equal(s.worlds.length, 64)
+  for (const world of s.worlds) {
+    assert(world.tiles.filter((t) => t.city).length <= E.localCapacity(world.diameter))
+  }
   assert.equal(w.tiles.length, 256)
   assert.equal(E.at(w, 0, 0).n.length, 8)
   assert.equal(E.at(w, -8, 7).n.length, 3)
@@ -315,46 +318,63 @@ test('six map families, six sizes and distinct native regions', () => {
   }
   assert.equal(footprints.size, 36)
 })
-test('all 15 rival counts fit on Tiny with distinct starts and an intact opening view', () => {
-  for (let rivals = 1; rivals <= 15; rivals++) {
-    const [s, w] = setup({
-      size: 'hearth',
-      diameter: 10,
-      locals: rivals + 1,
-      seed: 730 + rivals,
-      tribe: rivals * 6,
-    })
-    const capitals = w.tiles.filter((t) => t.city)
-    assert.equal(s.players.length, rivals + 1)
-    assert.equal(w.diameter, 10)
-    assert.equal(capitals.length, rivals + 1)
-    assert.equal(w.units.length, rivals + 1)
-    const home = E.cities(w, 0)[0]
-    assert.equal(w.tiles.filter((t) => t.seen).length, 25)
-    assert.equal(w.tiles.filter((t) => E.influence(w, t) === home).length, 9)
-    for (const city of capitals) {
-      assert.equal(E.unitAt(w, city).owner, city.city.owner)
-      assert(capitals.every((t) => t === city || E.distance(city, t) >= 3))
-      const ring = E.around(w, city)
-      assert(ring.every((t) => t.zone === city.zone && E.influence(w, t) === city))
-      assert(ring.some((t) => t.res === 'fruit'))
-      assert(ring.some((t) => t.res === 'game'))
+test('map capacity limits new starts without shrinking existing campaigns', () => {
+  assert.deepEqual(E.diameters.map(E.localCapacity), [2, 5, 8, 11, 16, 16])
+  for (const diameter of E.diameters) {
+    const capacity = E.localCapacity(diameter)
+    for (let locals = 1; locals <= capacity + 1; locals++) {
+      const [s, w] = setup({ size: 'hearth', diameter, locals, seed: 730 + locals })
+      const expected = Math.max(2, Math.min(locals, capacity))
+      assert.equal(s.locals, expected)
+      assert.equal(s.players.length, expected)
+      assert.equal(w.tiles.filter((t) => t.city).length, expected)
+      assert.equal(w.units.length, expected)
+      assert.equal(w.tiles.filter((t) => t.seen).length, 25)
+      assert.equal(w.diameter, diameter)
+      valid(s)
     }
-    E.endTurn(s)
-    valid(s)
   }
+  const [old] = setup({ size: 'hearth', diameter: 32, locals: 16 })
+  old.diameter = 16 // Simulate settings recorded before the size limits.
+  const restored = E.restore(E.serialize(old))
+  assert.equal(restored.locals, 16)
+  assert.equal(restored.players.length, 16)
+  assert.equal(restored.worlds[0].units.length, 16)
 })
-test('800 capitals on crowded worlds have space and a nearby village', () => {
-  for (let seed = 1; seed <= 50; seed++) {
-    let [s, w] = setup({ seed, locals: 16, diameter: 16, size: 'hearth' })
-    const capitals = w.tiles.filter((t) => t.city)
-    assert.equal(capitals.length, 16)
-    for (let t of capitals) {
-      assert(!capitals.some((v) => t !== v && E.distance(t, v) < 3))
-      assert(w.tiles.some((v) => v.site === 'village' && E.distance(t, v) <= 4))
-      assert(E.around(w, t).filter((v) => v.res).length >= 2)
+test('capitals and villages leave about four clear tiles between neighbors on varied maps', () => {
+  for (const diameter of E.diameters) {
+    const gaps = []
+    const layouts = new Set()
+    for (const land of Object.keys(E.forms).slice(1)) {
+      for (let seed = 1; seed <= 5; seed++) {
+        const [s, w] = setup({ seed, land, diameter, locals: 16, size: 'hearth' })
+        const sites = w.tiles.filter((t) => t.city || t.site === 'village')
+        layouts.add(sites.map((t) => t.i).join(','))
+        assert(sites.length > s.locals)
+        for (const site of sites) {
+          const nearest = Math.min(...sites.filter((v) => v !== site).map((v) => E.distance(site, v)))
+          assert(nearest >= 4, [diameter, land, seed, site.i].join(' '))
+          gaps.push(nearest - 1)
+          if (!site.city) continue
+          const ring = E.around(w, site)
+          assert.equal(ring.length, 8)
+          assert(ring.every((t) => t.zone === site.zone && E.influence(w, t) === site))
+          assert(ring.some((t) => t.res === 'fruit'))
+          assert(ring.some((t) => t.res === 'game'))
+          const reached = new Set([site])
+          for (const t of reached) {
+            if (t.site === 'village') break
+            for (const v of E.around(w, t))
+              if (!v.city && (v.type === 'plain' || v.type === 'forest')) reached.add(v)
+          }
+          assert([...reached].some((t) => t.site === 'village'))
+        }
+      }
     }
-    valid(s)
+    const mean = gaps.reduce((a, b) => a + b, 0) / gaps.length
+    assert(mean >= 3.6 && mean <= 4.4, diameter + ' mean gap ' + mean)
+    assert(gaps.filter((gap) => gap === 4).length > gaps.length / 2)
+    assert(layouts.size >= 15)
   }
 })
 test('planet sizes vary and local geography survives a change of flag', () => {

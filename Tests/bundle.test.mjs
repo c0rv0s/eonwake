@@ -662,7 +662,7 @@ test('the UI offers Explore only after the arrival turn and the order can be und
 })
 
 function animatedBoard(reduced = false) {
-  const state = E.newGame({ size: 'hearth', era: 'orbit', diameter: 10, locals: 7, seed: 342, tribe: 90 })
+  const state = E.newGame({ size: 'hearth', era: 'orbit', diameter: 20, locals: 7, seed: 342, tribe: 90 })
   E.seeStar(state, 0)
   const a = runGame(E.serialize({ state, worldId: 0, prefs: { reduced, effects: false, hints: false } }))
   const queue = []
@@ -820,11 +820,41 @@ test('a fleet can fly by tapping open space, then select a relic without a dupli
   assert.doesNotMatch(hud(), /Axiom Gate/)
 })
 
-test('world setup offers every rival count and carries the selected size, geography and count into play', () => {
-  for (const [mode, rivals, total, systems] of [
-    ['hearth', 4, 5],
-    ['galaxy', 15, 24, 6],
-    ['galaxy', 13, 100, 32],
+test('setup updates the rival strip and total in place when changing homeworld size', () => {
+  const { action, elements, store } = runGame(undefined, 320, 480)
+  for (const op of ['new', 'mode:hearth', 'picked']) action(op)
+  const modal = elements.modal
+  const strip = { querySelector: () => null, querySelectorAll: () => [] }
+  const summary = {}
+  modal.querySelectorAll = (key) => (key === '[data-choice="locals"]' ? [strip] : [])
+  modal.querySelector = (key) => (key === '[data-summary="locals"]' ? summary : {})
+  action('set:diameter:40')
+  action('set:locals:16')
+  for (const [size, max, selected] of [
+    [32, 15, 15],
+    [24, 10, 10],
+    [20, 7, 7],
+    [16, 4, 4],
+    [10, 1, 1],
+    [40, 15, 1],
+  ]) {
+    action('set:diameter:' + size)
+    assert.equal((strip.innerHTML.match(/data-a="set:locals:/g) || []).length, max)
+    assert(strip.innerHTML.includes('set:locals:' + (selected + 1) + '" aria-pressed="true"'))
+    assert.equal(summary.textContent, max + ' max · ' + (selected + 1) + ' tribes total')
+  }
+  action('set:diameter:10')
+  action('start')
+  const s = JSON.parse(store.save).state
+  assert.equal(s.locals, 2)
+  assert.equal(s.players.length, 2)
+})
+test('world setup carries size, geography and valid local counts into both modes', () => {
+  for (const [mode, diameter, rivals, total, systems] of [
+    ['hearth', 16, 4, 5],
+    ['galaxy', 32, 15, 24, 6],
+    ['galaxy', 40, 13, 100, 32],
+    ['galaxy', 10, 1, 100, 32],
   ]) {
     const { action, elements, store } = runGame(undefined, 320, 480)
     for (const op of ['new', 'mode:' + mode, 'picked']) action(op)
@@ -837,7 +867,7 @@ test('world setup offers every rival count and carries the selected size, geogra
     }
     assert.deepEqual(
       [...markup.matchAll(/data-a="set:locals:(\d+)"[^>]*>(\d+)</g)].map((m) => [Number(m[1]), Number(m[2])]),
-      Array.from({ length: 15 }, (_, i) => [i + 2, i + 1]),
+      Array.from({ length: 4 }, (_, i) => [i + 2, i + 1]),
     )
     assert.deepEqual(
       [...markup.matchAll(/data-a="set:diameter:(\d+)"[^>]*>([^<]+)</g)].map((m) => [Number(m[1]), m[2]]),
@@ -850,16 +880,10 @@ test('world setup offers every rival count and carries the selected size, geogra
         [40, 'Massive'],
       ],
     )
-    for (const op of [
-      'set:locals:' + (rivals + 1),
-      'set:land:atoll',
-      'set:diameter:40',
-      'set:diameter:10',
-      'start',
-    ])
+    for (const op of ['set:diameter:' + diameter, 'set:locals:' + (rivals + 1), 'set:land:atoll', 'start'])
       action(op)
     const s = JSON.parse(store.save).state
-    assert.equal(s.worlds[0].diameter, 10)
+    assert.equal(s.worlds[0].diameter, diameter)
     assert.equal(s.worlds[0].form, 'atoll')
     assert.equal(s.worlds[0].units.length, rivals + 1)
     assert.equal(s.players.length, total)

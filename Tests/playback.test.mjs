@@ -139,10 +139,18 @@ test('the first rival can remove a later rival before it acts and a capture chan
   assert(!log.frames.some((f) => f.owner === 2))
 })
 test('move, attack, damage and a second player play in order with no change to simulation', () => {
-  const s = E.newGame({ size: 'hearth', seed: 342, tribe: 90, diameter: 10, locals: 9, era: 'orbit' })
+  const s = E.newGame({ size: 'hearth', seed: 342, tribe: 90, diameter: 20, locals: 8, era: 'orbit' })
   E.seeStar(s, 0)
-  const w = s.worlds[0],
-    log = watchSurface(s, w)
+  const w = s.worlds[0]
+  // Start a skirmish explicitly now that new capitals have space to expand.
+  const home = E.cities(w, 1)[0]
+  const approach = E.at(w, home.q + 2, home.r)
+  Object.assign(approach, { type: 'plain', site: null })
+  Object.assign(
+    w.units.find((u) => u.owner === 0),
+    { tile: approach.i, hp: 1 },
+  )
+  const log = watchSurface(s, w)
   const copy = structuredClone(s)
   E.endTurn(s, log)
   E.endTurn(copy)
