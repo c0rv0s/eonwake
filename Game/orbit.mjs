@@ -1,3 +1,4 @@
+import { hostile as isRival, atPeace } from './diplomacy.mjs'
 // Fleet positions are slots, not pixels. The view and both players use the
 // same graph. The geometry is derived, never written into a campaign save.
 const maps = new WeakMap()
@@ -141,7 +142,8 @@ export function createOrbits({
     !!w && !!f && w.star === f.star && s.worlds[w.id] === w && nodeOf(s, f)?.world === w.id
   const orbitDistance = (s, a, b) =>
     a.star !== b.star ? Infinity : (orbitalMap(s, a.star).distances[a.node]?.[b.node] ?? Infinity)
-  const danger = (s, f) => s.fleets.some((b) => b.owner !== f.owner && orbitDistance(s, f, b) <= 1)
+  const danger = (s, f) =>
+    s.fleets.some((b) => isRival(s.players[f.owner], b.owner) && orbitDistance(s, f, b) <= 1)
   const free = (s, star) => {
     const occupied = new Set(fleetAt(s, star).map((f) => f.node))
     return orbitalMap(s, star).nodes.filter((n) => !occupied.has(n.id))
@@ -205,6 +207,7 @@ export function createOrbits({
     if (block) return block
     const site = orbitSites(s, starId)[siteId]
     if (!site?.price) return 'Choose a station'
+    if (atPeace(p, site.owner)) return 'Peace treaty'
     if (site.owner === p.id) return 'Already built'
     if (site.owner != null) return builder(s, p, starId, site.node) ? '' : 'Approach with a ready fleet'
     if (!localBase(s, p, starId) && !builder(s, p, starId)) return 'Needs a base or ready fleet'
@@ -392,7 +395,7 @@ export function createOrbits({
       logEvent(s, 'Incoming ' + faction(p).name + ' fleet at ' + s.stars[id].name + '!', null, id)
     }
     const owner = stationOwner(s, s.stars[id], 'battery')
-    if (owner !== null && owner !== p.id) {
+    if (isRival(p, owner)) {
       hit(s, f, 8)
       if (!p.id || !owner) {
         p.met = s.players[owner].met = true
@@ -441,7 +444,9 @@ export function createOrbits({
     if (!f.hp) s.fleets.splice(s.fleets.indexOf(f), 1)
   }
   function canDuel(s, p, f, b) {
-    return active(s, p, f) && !!b && p.id !== b.owner && s.fleets.includes(b) && orbitDistance(s, f, b) <= 2
+    return (
+      active(s, p, f) && !!b && isRival(p, b.owner) && s.fleets.includes(b) && orbitDistance(s, f, b) <= 2
+    )
   }
   function duel(s, p, f, b) {
     if (!canDuel(s, p, f, b)) return false
@@ -513,10 +518,10 @@ export function createOrbits({
     return true
   }
 
-  const hostileCity = (p, t) => t.city && t.city.owner !== p.id && !t.city.offline
+  const hostileCity = (p, t) => isRival(p, t.city?.owner) && !t.city.offline
   function hostileUnit(w, p, t) {
     const u = visibleUnitAt(w, p, t)
-    return u && u.owner !== p.id ? u : null
+    return u && isRival(p, u.owner) ? u : null
   }
   const target = (w, p, t) => (p.id || t.seen) && !!(hostileCity(p, t) || hostileUnit(w, p, t))
   function canStrike(s, p, f, w, t) {
@@ -580,7 +585,7 @@ export function createOrbits({
       !t.city.offline &&
       t.city.firedTurn !== s.turn &&
       !!f &&
-      f.owner !== p.id &&
+      isRival(p, f.owner) &&
       s.fleets.includes(f) &&
       defenseRange(s, w, f, 'lances')
     )
@@ -618,7 +623,7 @@ export function createOrbits({
       }
     // Defenses live on the city, so controlling the ground immediately changes
     // whom they protect. A disrupted city cannot fire, launch or resupply.
-    const stars = new Set(s.fleets.filter((f) => f.owner !== p.id).map((f) => f.star))
+    const stars = new Set(s.fleets.filter((f) => isRival(p, f.owner)).map((f) => f.star))
     for (const star of stars)
       for (const id of s.stars[star].worlds) {
         const w = s.worlds[id]
@@ -626,7 +631,7 @@ export function createOrbits({
           if (t.city?.owner !== p.id || t.city.offline) continue
           if (t.city.sentries) {
             const b = choose(
-              s.fleets.filter((f) => f.owner !== p.id && close(s, f, w)),
+              s.fleets.filter((f) => isRival(p, f.owner) && close(s, f, w)),
               (f) => -f.hp,
             )
             if (b) {
@@ -702,7 +707,8 @@ export function createOrbits({
     if (!canLand(s, p, f, w)) return false
     const best = choose(dropSites(w, p), (t) => {
       const count = w.units.filter(
-        (a) => a.owner !== p.id && distance(t, w.tiles[a.tile]) <= 2 && visibleUnitAt(w, p, w.tiles[a.tile]),
+        (a) =>
+          isRival(p, a.owner) && distance(t, w.tiles[a.tile]) <= 2 && visibleUnitAt(w, p, w.tiles[a.tile]),
       ).length
       return -count * 4 + around(w, t).filter((a) => a.res).length + rng()
     })
@@ -715,7 +721,7 @@ export function createOrbits({
     if (!has(p, 'orbit') || s.size === 'hearth') return
     const mine = s.fleets.filter((f) => f.owner === p.id)
     const bases = s.stars.filter((a) => a.worlds.some((i) => base(s.worlds[i], p)))
-    const hostile = (a) => fleetAt(s, a.id).filter((f) => f.owner !== p.id)
+    const hostile = (a) => fleetAt(s, a.id).filter((f) => isRival(p, f.owner))
     const docks = bases.filter((a) => p.gold >= fleetPrice(p, s, a.id))
     if (docks.length && mine.length < Math.min(7, bases.length + 1) && rng() < 0.33 + s.difficulty * 0.1) {
       const home = choose(docks, (b) => hostile(b).length * 3 + rng())
@@ -769,9 +775,7 @@ export function createOrbits({
         continue
       }
       const nearby = orbitSites(s, f.star)
-      const takeover = nearby.find(
-        (site) => site.node === f.node && site.owner != null && site.owner !== p.id,
-      )
+      const takeover = nearby.find((site) => site.node === f.node && isRival(p, site.owner))
       if (takeover && buildStation(s, p, f.star, takeover.id)) {
         journeys?.orbit?.('station', f, takeover)
         continue
@@ -789,7 +793,7 @@ export function createOrbits({
         }
       }
       const foothold = worlds.find((w) => !cities(w, p.id).length && dropSites(w, p).length)
-      const contested = worlds.find((w) => w.tiles.some((t) => t.city && t.city.owner !== p.id))
+      const contested = worlds.find((w) => w.tiles.some((t) => isRival(p, t.city?.owner)))
       const station = worlds.find((w) => base(w, p))
       if (f.hp < 10 && station) {
         approach(s, p, f, station, journeys)
@@ -812,7 +816,7 @@ export function createOrbits({
         approach(s, p, f, objective, journeys)
         if (!close(s, f, objective)) continue
         const defended = objective.tiles.some((t) => hostileCity(p, t) && (t.city.sentries || t.city.lances))
-        const opening = objective.tiles.some((t) => t.city && t.city.owner !== p.id && t.city.offline)
+        const opening = objective.tiles.some((t) => isRival(p, t.city?.owner) && t.city.offline)
         if (defended && (!f.cargo || !opening) && support(s, p, f, objective, journeys)) continue
         if (f.cargo && (objective === foothold || rng() < 0.34) && invade(s, p, f, objective, rng, journeys))
           continue

@@ -1,10 +1,11 @@
 {
   "name": "eonwake",
   "private": true,
-  "version": "0.2.5",
+  "version": "0.3.0",
   "type": "module",
   "scripts": {
     "build": "node Tools/bundle.mjs",
+    "balance": "node Tools/balance.mjs",
     "test": "node --test Tests/*.test.mjs",
     "mac": "bash Tools/mac.sh"
   }

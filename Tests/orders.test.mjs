@@ -32,7 +32,6 @@ test('a Horseman has 6 attack, 1 base defense and 3 movement before terrain or b
   assert.equal(E.defenseValue(p, rider), 1)
   assert.equal(E.mobile(p, rider), 3)
   assert.equal(E.defenseValue(p, rider, { type: 'forest' }), 2)
-  assert.equal(E.defenseValue(p, { type: 'sword' }), 2)
 })
 
 test('scouts are expeditions, never city purchases, with an extra step for Pathfinders', () => {
@@ -134,7 +133,7 @@ test('harvest and construction availability ignores cost until ordering', () => 
     Object.assign(tile, { res, type })
     assert.equal(hint(), 'harvest')
     assert(!E.develop(s, w, p, tile, 'gather'))
-    tile.res = null
+    tile.res = key === 'farm' ? 'wheat' : null
     assert.equal(hint(), null)
     p.tech.push(tech)
     assert.equal(hint(), 'build')
@@ -212,6 +211,8 @@ test('only visible objects or real orders make a square selectable', () => {
   assert(E.selectableTile(s, w, p, t))
   t.res = null
   p.tech.push('cultivation')
+  assert(!E.selectableTile(s, w, p, t))
+  t.res = 'wheat'
   assert(E.selectableTile(s, w, p, t))
   const away = at(4, 4)
   const spy = E.recruit(s, w, rival, away, 'spy', true)
@@ -238,7 +239,8 @@ test('a mine needs a deposit plus Mining, and leaves the mountain in place', () 
   p.gold = 5
   assert(E.develop(s, w, p, t, 'mine'))
   assert.deepEqual([p.gold, t.type, t.work, t.res, hint()], [0, 'peak', 'mine', null, null])
-  assert.equal(E.workGold(p, 'mine'), 3)
+  assert.equal(E.workGold(p, 'mine'), 0)
+  assert.equal(t.grant, 2)
 })
 
 test('ruin exploration requires an entire new turn and pays exactly once across a save', () => {
@@ -346,7 +348,7 @@ test('sight follows the unit or the current hull and never stacks with late tech
   }
 })
 
-test('Scout ship refits reveal two rings, while Optics and Radar affect expeditions and detection', () => {
+test('Scout ship refits reveal two rings, and neither scouts nor Radar detect spies', () => {
   const { s, w, p, u, rival, at } = arena()
   const src = w.tiles[u.tile]
   src.type = 'water'
@@ -360,14 +362,16 @@ test('Scout ship refits reveal two rings, while Optics and Radar affect expediti
   const spy = E.recruit(s, w, rival, at(3, 0), 'spy', true)
   assert(!E.canSeeUnit(w, p, spy))
   const steps = expeditionSteps(p)
+  const attack = E.attackValue(p, u)
   p.tech.push('radar', 'optics')
+  assert.equal(E.attackValue(p, u), attack + 2)
   assert.equal(expeditionSteps(p), steps + 3)
-  assert(E.canSeeUnit(w, p, spy))
+  assert(!E.canSeeUnit(w, p, spy))
   u.boat = 'rammer'
   assert(!E.canSeeUnit(w, p, spy))
   delete u.boat
   u.type = 'plane'
-  assert(E.canSeeUnit(w, p, spy))
+  assert(!E.canSeeUnit(w, p, spy))
   spy.tile = at(4, 0).i
   assert(!E.canSeeUnit(w, p, spy))
 })

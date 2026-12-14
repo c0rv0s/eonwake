@@ -2,7 +2,7 @@
 // leave other projects hosted on this origin alone.
 const root = self.registration.scope
 const prefix = 'eonwake:' + root + ':'
-const cacheName = prefix + 'bf278c4c36fc3475'
+const cacheName = prefix + '60e5d7f7c7b27fe6'
 const files = ["index.html","manifest.webmanifest","icon-180.png","icon-192.png","icon-512.png","maskable.png"].map((name) => new URL(name, root).href)
 const entry = new URL('index.html', root).href
 
@@ -35,6 +35,20 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(
     (async () => {
       const cache = await caches.open(cacheName)
+      // Prefer the deployed single-file game on launch. Keep the last
+      // complete install for offline, slow, and failed navigations.
+      if (file === entry) {
+        const abort = new AbortController()
+        const timer = setTimeout(() => abort.abort(), 4000)
+        try {
+          const live = await fetch(request, { cache: 'no-store', signal: abort.signal })
+          if (live.ok && !live.redirected && live.headers.get('content-type')?.includes('text/html'))
+            return live
+        } catch {
+        } finally {
+          clearTimeout(timer)
+        }
+      }
       return (await cache.match(file)) || fetch(request)
     })(),
   )

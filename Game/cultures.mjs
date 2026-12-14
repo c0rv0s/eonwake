@@ -206,6 +206,7 @@ export function createCultures({
       t.res = null
       t.work = key
       t.parent = home.i
+      t.grant = pop
       grow(s, w, home, pop)
     }
     const cooldown = t.nativeTurn === s.turn ? 'Available again next turn.' : ''
@@ -321,6 +322,7 @@ export function createCultures({
                 t.type = 'plain'
                 delete t.work
                 delete t.parent
+                delete t.grant
               },
               vacant,
             )
@@ -332,6 +334,7 @@ export function createCultures({
             () => {
               delete t.work
               delete t.parent
+              delete t.grant
             },
             vacant,
           )
@@ -416,6 +419,7 @@ export function createCultures({
             t.frozenCatch ? 'Restore open water and the Shoal.' : 'Restore open water.',
             () => {
               t.type = 'water'
+              delete t.road
               if (t.frozenCatch) t.res = 'fish'
               delete t.frozenCatch
             },

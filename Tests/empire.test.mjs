@@ -96,7 +96,9 @@ test('harvest, farm, level up, train and respect resource gates', () => {
   const a = E.around(w, c).find((t) => t.res === 'fruit')
   assert(E.develop(s, w, p, a, 'gather'))
   assert(!E.develop(s, w, p, a, 'gather'))
-  assert(E.develop(s, w, p, a, 'farm'))
+  assert(!E.develop(s, w, p, a, 'farm'))
+  const field = E.around(w, c).find((t) => t.res === 'wheat') ?? Object.assign(a, { res: 'wheat' })
+  assert(E.develop(s, w, p, field, 'farm'))
   assert.equal(c.city.level, 2)
   assert.equal(p.gold, 6)
   assert(!E.train(s, w, p, c, 'robot'))
@@ -148,7 +150,7 @@ test('ranged attacks, retaliation and distinct activation costs', () => {
   let [s, w, p] = setup(),
     a = w.units[0],
     b = w.units[2]
-  a.type = 'gunner'
+  a.type = 'archer'
   a.tile = E.at(w, 0, 1).i
   E.survey(s, w, w.tiles[a.tile], 2)
   b.type = 'guard'
@@ -172,7 +174,7 @@ test('defenders clear an occupied capital before chasing neutral villages', () =
   invader.hp = 3
   E.autoWorld(s, w, p)
   assert(!w.units.includes(invader))
-  assert(!E.unitAt(w, home))
+  assert.equal(E.unitAt(w, home)?.owner, p.id)
 })
 test('network raids disrupt production and encryption blocks the next one', () => {
   let [s, w, p] = setup(),

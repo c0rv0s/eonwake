@@ -1,3 +1,4 @@
+import { atPeace } from './diplomacy.mjs'
 // A system is a real movement graph. Map art, touch targets and commands all
 // use the same projected coordinates, including the portrait orientation.
 import {
@@ -553,11 +554,11 @@ export function paintSystem(c, s, v, starId, shipId, planetId, enemyId, siteId =
     const [x, y] = systemPoint(v, body)
     const w = s.worlds[body.id]
     const towers = w.tiles.filter((t) => t.seen && t.city && !t.city.offline)
-    const enemy = towers.some((t) => t.city.owner && t.city.sentries)
-    const own = towers.some((t) => !t.city.owner && t.city.sentries)
+    const enemy = towers.some((t) => t.city.owner && !atPeace(p, t.city.owner) && t.city.sentries)
+    const own = towers.some((t) => !t.city.owner && !atPeace(p, t.city.owner) && t.city.sentries)
     const sentries = enemy || own,
       lances = towers.some((t) => t.city.lances)
-    if (towers.some((t) => t.city.owner && t.city.lances)) hostileArrays.push(w)
+    if (towers.some((t) => t.city.owner && !atPeace(p, t.city.owner) && t.city.lances)) hostileArrays.push(w)
     localDefense.set(body.id, { sentries, lances, enemy })
     aura(c, x, y, 194 * scale, (w.id % 2 ? '#503074' : '#1a6374') + '95')
     if (sentries && active) {
@@ -791,15 +792,17 @@ export function systemControls(s, id, ship, planetId, contact, button, price, si
   const enemy = here.find((q) => q.owner && q.id === contact)
   if (enemy) {
     const d = f && orbitDistance(s, f, enemy)
-    const hint = !f
-      ? ''
-      : f.spent
-        ? 'Resting'
-        : d > 2
-          ? 'Out of range'
-          : d === 1
-            ? 'Counterfire'
-            : 'No return fire'
+    const hint = atPeace(p, enemy.owner)
+      ? 'At peace'
+      : !f
+        ? ''
+        : f.spent
+          ? 'Resting'
+          : d > 2
+            ? 'Out of range'
+            : d === 1
+              ? 'Counterfire'
+              : 'No return fire'
     if (canDuel(s, p, f, enemy)) actions = button('duel:' + enemy.id, icon('burst', 18) + 'Attack', 'warn')
     return orbitCard(
       button,
@@ -815,7 +818,7 @@ export function systemControls(s, id, ship, planetId, contact, button, price, si
     const own = cities(w, 0),
       known = w.tiles.some((t) => t.seen)
     const seenCities = w.tiles.filter((t) => t.seen && t.city)
-    const hostile = seenCities.filter((t) => t.city.owner && !t.city.offline)
+    const hostile = seenCities.filter((t) => t.city.owner && !atPeace(p, t.city.owner) && !t.city.offline)
     const risk = hostile.filter((t) => t.city.sentries).length,
       reach = hostile.filter((t) => t.city.lances).length
     let detail = !known
@@ -925,7 +928,7 @@ export function defenseControls(s, w, t, button, price) {
         : button('tech:' + key, icon('research', 18) + ' Research', 'cyan')
     return `<div class="card col"><div class="split"><h3>${title}</h3>${action}</div><p>${text}</p></div>`
   }
-  const enemies = fleetAt(s, w.star).filter((f) => f.owner)
+  const enemies = fleetAt(s, w.star).filter((f) => f.owner && !atPeace(p, f.owner))
   return `<div class="col">
     ${c.offline ? '<b class="warn">City disabled for this turn.</b>' : ''}
     ${detail('sentries', 'Orbital drones', 'Automatically deal 4 damage to a hostile ship in this planet’s ring each turn.')}

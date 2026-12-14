@@ -1,6 +1,7 @@
 // Local resources only. Each module keeps its own private scope in the packaged build.
 import { createHash } from 'node:crypto'
 import { readFileSync as read, writeFileSync as write } from 'node:fs'
+const { version } = JSON.parse(read('package.json', 'utf8'))
 const raw = (k) => read('Game/' + k, 'utf8')
 function module(name) {
   const exports = []
@@ -18,6 +19,8 @@ function module(name) {
 let js = [
   'cultures',
   'content',
+  'diplomacy',
+  'economy',
   'espionage',
   'orbit',
   'engine',
@@ -34,6 +37,7 @@ let js = [
 let html = raw('shell.html')
   .replace('/*CSS*/', () => raw('game.css') + '\n' + raw('system.css'))
   .replace('/*JS*/', () => js)
+  .replace('__GAME_VERSION__', version)
 new Function(js)
 write('Native/Eonwake.html', html)
 

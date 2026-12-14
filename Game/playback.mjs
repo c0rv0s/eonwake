@@ -1,6 +1,15 @@
 // Turn processing stays synchronous. Only the visible part of the current map
 // gets a short-lived history. The save always contains the resolved order.
-import { human, heading, canSeeUnit, visibleUnitAt, range, fleetAt, orbitalMap } from './engine.mjs'
+import {
+  human,
+  heading,
+  canSeeUnit,
+  visibleUnitAt,
+  range,
+  fleetAt,
+  orbitalMap,
+  scoutSight,
+} from './engine.mjs'
 
 function withWorld(s, w) {
   const worlds = s.worlds.slice()
@@ -18,7 +27,7 @@ export function scoutFrames(s, w, origin, route, seen) {
   return route.map((index) => {
     const to = w.tiles[index]
     const next = board.tiles.slice()
-    for (const i of [index, ...to.n]) next[i] = w.tiles[i]
+    for (const t of scoutSight(w, to)) next[t.i] = t
     facing = heading(from, to, facing)
     const before = withWorld(s, board)
     board = { ...board, tiles: next }
@@ -95,6 +104,7 @@ export function watchSurface(s, world, inView = () => true) {
           frame.u = u
           frame.from = from
           frame.ranged = range(u) > 1
+          frame.advance = unit.tile === t.i
           frame.counter = damageAt(last, w, from, viewer)
         }
       } else if (shown && inView(from)) {

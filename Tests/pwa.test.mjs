@@ -67,7 +67,22 @@ test('the Pages worker starts offline under its project path and leaves other ap
     events[name]({ ...payload, waitUntil: track, respondWith: track })
     return job
   }
-  vm.runInNewContext(file('sw.js').toString(), { self: worker, URL, Request, caches: storage })
+  let online = false
+  const fetch = async (req, options) => {
+    assert.equal(options.cache, 'no-store')
+    if (!online) throw new Error('offline')
+    return new Response('new deployment', { headers: { 'content-type': 'text/html' } })
+  }
+  vm.runInNewContext(file('sw.js').toString(), {
+    self: worker,
+    URL,
+    Request,
+    caches: storage,
+    fetch,
+    AbortController,
+    setTimeout,
+    clearTimeout,
+  })
   await run('install')
   await run('activate')
   assert.equal(buckets.size, 2)
@@ -82,7 +97,63 @@ test('the Pages worker starts offline under its project path and leaves other ap
   ])
     assert.deepEqual(await get(name), file(name))
   assert.deepEqual(await get('./?launch=offline'), file('index.html'))
+  online = true
+  assert.equal(await (await get('./')).text(), 'new deployment')
+  assert.equal(await (await get('index.html?from=pwa')).text(), 'new deployment')
   assert.equal(get('../index.html'), undefined)
   assert.equal(get('https://other.test/eonwake/'), undefined)
   assert.equal(get('./', 'POST'), undefined)
+})
+
+test('PWA checks on return and reconnect, and applies an update only at the menu', async () => {
+  const code = file('index.html').toString().split('<script>')[1].split('</script>')[0]
+  const events = {}
+  const listen = (name, fn) => (events[name] = fn)
+  let updates = 0,
+    reloads = 0,
+    home = false
+  const workers = {
+    controller: null,
+    addEventListener: listen,
+    register: async () => ({
+      update: async () => {
+        updates++
+      },
+    }),
+  }
+  const window = { isSecureContext: true, addEventListener: listen }
+  const document = {
+    hidden: false,
+    addEventListener: listen,
+    querySelector: (q) => q === '#hud .home' && home,
+  }
+  const location = { protocol: 'https:', reload: () => reloads++ }
+  vm.runInNewContext(code, {
+    navigator: { serviceWorker: workers },
+    document,
+    window,
+    location,
+    setInterval: (fn) => (events.tick = fn),
+  })
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(updates, 1)
+  await events.online()
+  await events.visibilitychange()
+  await events.pageshow()
+  await events.tick()
+  assert.equal(updates, 5)
+  document.hidden = true
+  await events.tick()
+  assert.equal(updates, 5)
+  events.controllerchange()
+  home = true
+  window.applyGameUpdate()
+  assert.equal(reloads, 0)
+  home = false
+  events.controllerchange()
+  assert.equal(reloads, 0)
+  home = true
+  window.applyGameUpdate()
+  window.applyGameUpdate()
+  assert.equal(reloads, 1)
 })

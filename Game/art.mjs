@@ -16,6 +16,7 @@ import {
   has,
   range,
   attackValue,
+  defenseBonus,
   fleetAt,
   capacity,
   developmentHint,
@@ -61,6 +62,7 @@ function localPalette(zone) {
 // corner contributes its height and inset to one shared screen position.
 export function borderGeometry(visible, w, dom) {
   const groups = new Map()
+  const seats = w.tiles.filter((v) => v.city)
   const sides = [
     [0, -1],
     [1, 0],
@@ -73,9 +75,12 @@ export function borderGeometry(visible, w, dom) {
     const [x, y] = pos(t)
     for (let i = 0; i < 4; i++) {
       const [dq, dr] = sides[i]
-      const adj = w.tiles[t.i + dr * w.diameter + dq]
-      const other = adj && adj.q === t.q + dq && adj.r === t.r + dr ? dom[adj.i] : null
-      if (other?.owner === own.owner) continue
+      const adj = at(w, t.q + dq, t.r + dr)
+      // Do not close a frontier along the visibility mask. Look up only
+      // continuity here, never the color or positions of concealed cities.
+      const other = adj?.seen ? dom[adj.i] : null
+      if (other?.owner === own.owner || (adj && !other && influence(w, adj, seats)?.city.owner === own.owner))
+        continue
       let g = groups.get(own.owner)
       if (!g) {
         g = { own, vertices: new Map(), edges: [] }
@@ -123,12 +128,30 @@ function drawBorders(visible, w, dom, plan) {
       }[layer]
       c.beginPath()
       for (const [a, b] of edges) {
+        if (a.n === 1 || b.n === 1) continue
         c.moveTo(a.x, a.y + dy)
         c.lineTo(b.x, b.y + dy)
       }
       c.strokeStyle = ink
       c.lineWidth = weight
       c.stroke()
+      // An open end fades over the last third of the tile at the fog line.
+      for (const [a, b] of edges) {
+        if (a.n !== 1 && b.n !== 1) continue
+        const fade = c.createLinearGradient(a.x, a.y + dy, b.x, b.y + dy)
+        fade.addColorStop(0, a.n === 1 ? 'transparent' : ink)
+        fade.addColorStop(0.32, ink)
+        fade.addColorStop(0.68, ink)
+        fade.addColorStop(1, b.n === 1 ? 'transparent' : ink)
+        line(
+          [
+            [a.x, a.y + dy],
+            [b.x, b.y + dy],
+          ],
+          fade,
+          weight,
+        )
+      }
     }
   }
 }
@@ -983,6 +1006,10 @@ function structure(t, pal) {
         i % 2 ? '#ffe387' : '#e9a942',
         5,
       )
+    house(-9, 0, 0.85, '#fff1be', '#b3442f')
+  }
+  if (t.work === 'windmill') {
+    box(3, 5, 21, 8, 15, '#c0905d')
     box(-9, 0, 13, 24, 9, '#f7e1b1')
     cone(-9, -24, 10, 12, '#d55642')
     for (let i = 0; i < 4; i++) {
@@ -996,6 +1023,133 @@ function structure(t, pal) {
         3,
       )
     }
+  }
+  if (t.work === 'market') {
+    for (const [x, y, col] of [
+      [6, -3, '#337ec9'],
+      [-9, 8, '#e75840'],
+    ]) {
+      box(x, y, 23, 10, 13, '#895530', '#ffe986')
+      for (const side of [-1, 1])
+        line(
+          [
+            [x + side * 10, y],
+            [x + side * 10, y - 17],
+          ],
+          '#734845',
+          2.5,
+        )
+      for (let j = 0; j < 5; j++) {
+        const a = x - 15 + 5 * j
+        poly(
+          [
+            [a, y - 14],
+            [a + 5, y - 14],
+            [a + 12, y - 22],
+            [a + 7, y - 22],
+          ],
+          j % 2 ? '#fff5dd' : col,
+        )
+      }
+    }
+  }
+  if (t.work === 'forge' || t.work === 'factory') {
+    const steel = t.work === 'factory'
+    for (const x of steel ? [-10, 1, 12] : [10]) {
+      box(x, 0, 8, steel ? 33 : 29, 7, steel ? '#566f89' : '#803f32')
+      box(x, steel ? -30 : -26, 10, 4, 8, '#d59662', '#3a2b2b')
+    }
+    box(-3, 7, 29, 16, 16, steel ? '#809bb9' : '#674440', '#d19455')
+    if (steel) for (const x of [-11, -4, 3]) box(x, 5, 4, 6, 3, '#a3faff')
+    else {
+      disk(-8, -2, 7, 8, '#412a31')
+      disk(-8, 0, 4.7, 5.5, '#ff741c', '#ffcf54', 2)
+    }
+  }
+  if (t.work === 'sawmill') {
+    house(7, -3, 1.05, '#bb8050', '#84342c')
+    disk(-11, -7, 12, 12, '#d8edf3', '#4e6d73', 2)
+    disk(-11, -7, 4, 4, '#546372')
+    for (const [x, y] of [
+      [0, 6],
+      [6, 10],
+      [3, 3],
+    ]) {
+      line(
+        [
+          [x - 9, y],
+          [x + 14, y - 9],
+        ],
+        '#794634',
+        6,
+      )
+      disk(x - 9, y, 3, 3, '#f9cd85')
+    }
+  }
+  if (t.work === 'shipyard') {
+    box(0, 7, 39, 6, 19, '#815238', '#eba95b')
+    line(
+      [
+        [-13, 1],
+        [-13, -29],
+        [12, -29],
+      ],
+      '#e9a331',
+      5,
+    )
+    line(
+      [
+        [-13, -14],
+        [0, -29],
+      ],
+      '#996040',
+      3,
+    )
+    line(
+      [
+        [11, -29],
+        [11, -15],
+      ],
+      '#263d5a',
+      2,
+    )
+    poly(
+      [
+        [-10, -7],
+        [21, -7],
+        [14, 2],
+        [-4, 2],
+      ],
+      '#23517f',
+      '#e6f7ff',
+      2,
+    )
+  }
+  if (t.work === 'university') {
+    house(-11, 5, 0.82, '#e5d1a7', '#4c68ae')
+    house(12, 3, 0.82, '#e5d1a7', '#4c68ae')
+    box(0, 4, 19, 24, 15, '#fff2d2')
+    disk(0, -23, 12, 10, '#465594', '#b0f1ff', 1.5)
+    line(
+      [
+        [-4, -26],
+        [8, -34],
+      ],
+      '#f4e1a5',
+      4,
+    )
+  }
+  if (t.work === 'temple') {
+    const col = { peak: '#bd533f', forest: '#317654', water: '#14679b', ice: '#14679b' }[t.type] || '#7146a3'
+    const level = t.templeLevel || 1
+    if (t.type === 'forest') for (const side of [-1, 1]) pine(side * 18, 1, 0.82, pal[3])
+    group(0, t.type === 'peak' ? -20 : 3, 1, () => {
+      box(0, 5, 34, 6, 23, '#b8a289', '#ffdd98')
+      for (let i = 0; i < level; i++) box(0, -1 - 4 * i, 27 - i * 3, 5, 17 - i * 2, col, '#ffe196')
+      for (const x of [-8, 0, 8]) box(x, -4 * level, 4, 11, 4, '#ffeccd')
+      cone(0, -11 - 4 * level, 16, 10, col)
+      crystal(0, -19 - 4 * level, 0.43, '#ffd963')
+    })
   }
   if (t.work === 'camp') {
     pine(14, 0, 1.1, pal[3])
@@ -1188,6 +1342,42 @@ function structure(t, pal) {
   }
 }
 function goods(t, silhouette = false) {
+  if (t.res === 'wheat') {
+    if (!silhouette) disk(1, 4, 17, 7, '#80562244')
+    for (const [x, y, d] of [
+      [-9, 3, -0.35],
+      [8, 5, 0.4],
+      [0, 6, 0],
+    ]) {
+      group(x, y, 1, () => {
+        c.rotate(d)
+        line(
+          [
+            [0, 0],
+            [0, -19],
+          ],
+          '#a75b20',
+          2.5,
+        )
+        for (const sign of [-1, 1])
+          for (let j = 0; j < 3; j++) {
+            const a = -4 - j * 5
+            poly(
+              [
+                [0, a],
+                [sign * 5, a - 3],
+                [sign * 5, a - 8],
+                [0, a - 5],
+              ],
+              sign > 0 ? '#ffb622' : '#fff2a5',
+              '#ac681c',
+              0.8,
+            )
+          }
+        facet(0, -22, 3, 5, '#ffdd58')
+      })
+    }
+  }
   if (t.res === 'fruit') {
     for (let [x, y] of [
       [-7, -6],
@@ -3047,20 +3237,17 @@ export function portrait(context, f, type = 'guard', scale = 1) {
 }
 export const elevation = (t) => (!t.seen ? 11 : t.type === 'water' ? 0 : t.type === 'peak' ? 16 : 11)
 function terrain(w, t, pal, rng, own, hilite) {
-  let water = t.seen && t.type === 'water',
+  let water = t.seen && (t.type === 'water' || !!t.bridge),
     ice = t.seen && t.type === 'ice',
     // Keep the hidden base at sea level so it cannot paint over a surveyed coast.
     h = t.seen ? elevation(t) : 0
   let [x, y] = pos(t)
-  let shallow = water && around(w, t).some((a) => a.seen && a.type !== 'water')
-  let col = water ? (shallow ? '#4ebdea' : '#2565c8') : t.type === 'forest' ? pal[1] : pal[0]
+  let col = water ? '#3fa5e3' : pal[0]
   let exposed = !t.seen
   if (ice) col = '#a0e5fa'
   if (exposed) col = '#d4e4f3'
   let basecol = water ? '#245599' : ice ? '#529cd1' : exposed ? '#a1bbd7' : '#c58b57'
   let base = h + 29
-  if (water && !shallow && around(w, t).length < 8) col = '#2151a8'
-  let ground = tint(col, Math.floor((rng() - 0.5) * (water ? 21 : 22)))
   group(x, y - h, 1, () => {
     for (let i = 1; i <= 2; i++) {
       let a = corners[i],
@@ -3082,87 +3269,8 @@ function terrain(w, t, pal, rng, own, hilite) {
       poly(corners, '#d0e1f2', '#c2d8ed', 1)
       return
     }
-    poly(corners, ground, water ? '#23479d' : ice ? '#4194be' : '#535231', 1.1)
-    let p = [rng() * 25 - 12, rng() * 24 - 12]
-    for (let i = 0; i < 4; i++) {
-      let a = corners[i],
-        b = corners[(i + 1) % 4]
-      poly(
-        [a, b, p],
-        rng() < 0.48
-          ? 'rgba(255,255,230,' + rng() * (water ? 0.099 : 0.09) + ')'
-          : 'rgba(20,70,115,' + rng() * 0.1 + ')',
-      )
-    }
-    if (water) {
-      poly(corners, null, '#a7f6ff49', 0.8)
-      for (let a of around(w, t))
-        if (a.seen && a.type !== 'water') {
-          let [u, v] = pos(a),
-            dx = u - x,
-            dy = v - y
-          if (Math.abs(dx) !== 50) continue
-          let i = dy < 0 ? (dx > 0 ? 0 : 3) : dx > 0 ? 1 : 2
-          let f = corners[i],
-            g = corners[(i + 1) % 4],
-            z = (a, n) => [a[0] * n, a[1] * n]
-          poly([f, g, z(g, 0.72), z(f, 0.72)], '#72f4e577')
-          line([z(f, 0.89), z(g, 0.89)], '#ceffea', 2.1)
-        }
-      for (let i = 0; i < 3; i++) {
-        let u = rng() * 60 - 32,
-          v = rng() * 26 - 13
-        line(
-          [
-            [u - 6, v],
-            [u - 1, v - 1.3],
-            [u + 5, v],
-          ],
-          rng() < 0.5 ? '#d6ffff99' : '#81eeff88',
-          1.3,
-        )
-      }
-    } else if (ice) {
-      poly(corners, null, '#f1ffff', 1.6)
-      poly(
-        [
-          [-32, 0],
-          [5, -17],
-          [-16, 1],
-          [-28, 6],
-        ],
-        '#ecffff99',
-      )
-      poly(
-        [
-          [4, 14],
-          [33, -4],
-          [20, 10],
-        ],
-        '#eaffffbb',
-      )
-      line([[-21, 14], [-8, 6], [1, 7], p, [18, -11], [23, -16]], '#dbffff', 1.8)
-      line([p, [-1, -13], [-13, -20]], '#6fc0e9', 1.2)
-    } else {
-      poly(corners, null, '#fffbd650', 1)
-      if (!exposed)
-        for (let k = 0; k < 6; k++) {
-          let u = rng() * 59 - 30,
-            v = rng() * 26 - 13
-          if (rng() < 0.5)
-            poly(
-              [
-                [u, v],
-                [u - 2, v - 4],
-                [u + 1, v - 2],
-                [u + 5, v - 6],
-                [u + 3, v],
-              ],
-              '#377b3e63',
-            )
-          else disk(u, v, 1.9, 1.3, rng() < 0.5 ? '#f5e95a' : '#ebffd989')
-        }
-    }
+    // Consistent biome colors keep the grid, routes and resources easy to read.
+    poly(corners, col, water ? '#2478ac91' : ice ? '#efffff' : '#343a275e', 0.95)
   })
 }
 // Low-poly cumulus with an icy underside, a sunlit cap and a soft shadow.
@@ -3320,26 +3428,27 @@ function feature(t, pal, rng, harvestable) {
   if (!t.seen) return
   group(x, y - elevation(t), 1, () => {
     if (t.city) return
-    if ((t.work && t.work !== 'mine') || t.site) return structure(t, pal)
+    if (t.bridge) {
+      const d = t.bridge === 'q' ? 1 : -1
+      const span = (s, a) => [d * (s - a), 0.64 * (s + a)]
+      for (let i = -25; i < 25; i += 5)
+        poly([span(i, -9), span(i + 5, -9), span(i + 5, 9), span(i, 9)], '#deb177', '#754735', 1)
+      for (const side of [-10, 10]) {
+        line([span(-25, side), span(25, side)], '#694027', 3)
+        for (const j of [-23, 0, 23]) {
+          const [x, y] = span(j, side)
+          box(x, y, 4, 8, 4, '#864726', '#fac675')
+        }
+      }
+      return
+    }
+    if ((t.work && t.type !== 'peak') || t.site) return structure(t, pal)
     if (t.type === 'peak') {
       mountain(10, -6, 0.89, tint(pal[6], -17))
       mountain(-8, 1, 0.78 + rng() * 0.46, pal[6])
-      rock(-24, 9, 0.95)
-      rock(20, 13, 0.68)
-      pine(26, 1, 0.5, pal[3])
-      if (t.work === 'mine') return structure(t, pal)
+      if (t.work) return structure(t, pal)
     } else if (t.type === 'forest') {
       localForest(t, pal, rng)
-    } else if (t.type === 'plain' && !t.res) {
-      let a = rng()
-      if (a < 0.41) {
-        rock(-20, -2, 0.7)
-        rock(-14, 1, 0.36)
-        if (a < 0.23) broad(-20, -3, 0.65, pal[2])
-      } else if (a < 0.71) {
-        for (let j = 0; j < 7; j++)
-          disk(rng() * 20 + 8, rng() * 11 - 3, 2.1, 1.45, j % 3 === 0 ? '#fffce7' : pal[5])
-      }
     }
     if (harvestable && c.canvas.ownerDocument) sprite(t.res, -32, -32, 64, () => goods(t, true), 'resource')
     goods(t)
@@ -3500,6 +3609,50 @@ function badge(x, y, col, symbol) {
   c.fillStyle = col
   c.fillText(symbol, x, y)
 }
+function drawRoads(w, visible) {
+  const segments = []
+  const junction = (t) => t?.seen && (t.road || t.city)
+  const ground = (t) => {
+    const [x, y] = pos(t)
+    return [x, y - elevation(t)]
+  }
+  for (const t of visible) {
+    if (!t.seen || !t.road) continue
+    const [x, y] = ground(t)
+    let linked = false
+    for (const v of around(w, t)) {
+      if (!junction(v)) continue
+      linked = true
+      if (v.road && v.i < t.i) continue
+      // Keep filled blocks legible instead of drawing an X in every block.
+      if (v.q !== t.q && v.r !== t.r && junction(at(w, v.q, t.r)) && junction(at(w, t.q, v.r))) continue
+      segments.push([[x, y], ground(v)])
+    }
+    if (!linked)
+      segments.push([
+        [x - 14, y + 9],
+        [x + 14, y - 9],
+      ])
+  }
+  if (!segments.length) return
+  c.save()
+  for (const [ink, width] of [
+    ['#754b39', 9],
+    ['#f5cf91', 6.5],
+    ['#bd8a5c', 1.4],
+  ]) {
+    if (width === 1.4) c.setLineDash([2, 5])
+    c.beginPath()
+    for (const [[x, y], [a, b]] of segments) {
+      c.moveTo(x, y)
+      c.lineTo(a, b)
+    }
+    c.strokeStyle = ink
+    c.lineWidth = width
+    c.stroke()
+  }
+  c.restore()
+}
 export function paintBoard(ctx, s, w, view) {
   c = ctx
   const { x, y, k, selected, dest, victims, dropping, moving } = view
@@ -3527,6 +3680,7 @@ export function paintBoard(ctx, s, w, view) {
   })
   const sorted = visible.slice().sort((a, b) => a.q + a.r - (b.q + b.r))
   for (let t of sorted) terrain(w, t, localPalette(t.zone), random(s.seed + 231 * t.i), dom[t.i], dom)
+  drawRoads(w, visible)
   // Mist sits behind every explored landmark, border and interaction marker.
   for (const t of sorted) if (!t.seen) fog(w, t, random(s.seed + 73 * t.i))
   for (let t of w.tiles) {
@@ -3890,7 +4044,7 @@ const unitMarks = {
 const glyphs = new Map()
 function unitMark(u, f, x, y, size) {
   const type = u.boat || u.type
-  const spent = !u.owner && (u.acted || u.moved)
+  const spent = !u.owner && !u.followUp && (u.acted || u.moved)
   const ink = u.frozen ? '#aff5ff' : spent ? '#c2cbd6' : '#fff'
   const border = u.frozen ? '#95ddff' : spent ? '#a6b2c7' : u.owner ? '#ff746e' : f.color
   disk(x, y, size, size, '#102039', border, 1.5)
@@ -3927,7 +4081,7 @@ function drawUnit(
   group(u, v, scale, () => {
     disk(7, 3, 29, 12, '#1c28385f')
     if (unit.frozen) c.globalAlpha = 0.6
-    const ready = awaitingMove(human(s), unit)
+    const ready = awaitingMove(human(s), unit) || (!unit.owner && unit.followUp === 'chain')
     const spent = !unit.owner && !ready && !unit.frozen
     if (hull) lastHull.set(unit, hull)
     else {
@@ -3951,6 +4105,21 @@ function drawUnit(
     unitMark(hull ? { ...unit, boat: hull } : unit, f, 0, 0, 7.5),
   )
   group(u + scale * (occupied ? 21 : 31), v - scale * (occupied ? 59 : 51), read, () => {
+    if (defenseBonus(s.players[unit.owner], unit, t) > 0) {
+      const x = unit.hp < 10 ? 8 : 11
+      const shield = [
+        [0, -11],
+        [x, -8],
+        [x, 3],
+        [x - 3, 7],
+        [0, 12],
+        [3 - x, 7],
+        [-x, 3],
+        [-x, -8],
+      ]
+      poly(shield, '#142946', '#122039', 3)
+      poly(shield, null, '#c5f6ff', 1.6)
+    }
     c.font = '750 13px -apple-system, BlinkMacSystemFont, sans-serif'
     c.textBaseline = 'middle'
     c.textAlign = 'center'

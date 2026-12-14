@@ -17,7 +17,7 @@ function board() {
   return { s, w, p, rival, target, at }
 }
 
-test('spies vanish from the board and target lists until spotted by scouts or watchtowers', () => {
+test('scouts, legacy watchtowers, radar and embarkation never passively reveal spies', () => {
   const { s, w, p, rival, target, at } = board()
   const spy = E.recruit(s, w, p, at(1), 'spy', true)
   const guard = E.recruit(s, w, rival, target, 'guard', true)
@@ -26,16 +26,16 @@ test('spies vanish from the board and target lists until spotted by scouts or wa
   assert.deepEqual(E.targets(w, rival, guard), [])
   assert.equal(E.fight(s, w, rival, guard, spy), false)
   const scout = E.recruit(s, w, rival, at(0, 1), 'scout', true)
-  assert.deepEqual(E.targets(w, rival, guard), [spy])
+  assert.deepEqual(E.targets(w, rival, guard), [])
   scout.tile = at(-1).i
   assert.equal(E.canSeeUnit(w, rival, spy), false)
-  rival.tech.push('patrol')
-  assert.equal(E.canSeeUnit(w, rival, spy), true)
+  rival.tech.push('patrol', 'radar')
+  assert.equal(E.canSeeUnit(w, rival, spy), false)
   target.city.offline = 1
   assert.equal(E.canSeeUnit(w, rival, spy), false)
   spy.boat = 'raft'
-  assert.equal(E.canSeeUnit(w, rival, spy), true)
-  assert.equal(E.mission(s, w, p, target, 'steal', spy), false)
+  assert.equal(E.canSeeUnit(w, rival, spy), false)
+  assert.equal(E.raid(s, w, p, spy, target), false)
 })
 
 test('movement into a concealed agent exposes it without stacking or revealing it in previews', () => {
@@ -50,7 +50,7 @@ test('movement into a concealed agent exposes it without stacking or revealing i
   assert.deepEqual(E.targets(w, p, guard), [spy])
 })
 
-test('spies require research and travel openly by raft until they disembark', () => {
+test('spies require research and travel under cover by raft', () => {
   const { s, w, p, rival, at } = board()
   p.tech = p.tech.filter((id) => id !== 'espionage')
   assert(!E.train(s, w, p, at(-3), 'spy'))
@@ -65,7 +65,7 @@ test('spies require research and travel openly by raft until they disembark', ()
   Object.assign(port, { work: 'port', parent: at(-3).i })
   assert(E.move(s, w, p, spy, port))
   assert.equal(spy.boat, 'raft')
-  assert(E.canSeeUnit(w, rival, spy))
+  assert(!E.canSeeUnit(w, rival, spy))
   spy.moved = false
   assert(E.move(s, w, p, spy, at(-1)))
   assert(!spy.boat && !E.canSeeUnit(w, rival, spy))
@@ -75,75 +75,88 @@ test('no orders can be sent as an opposing, frozen or absent spy', () => {
   const { s, w, p, rival, at, target } = board()
   const agent = E.recruit(s, w, rival, at(1), 'spy', true)
   const treasury = p.gold
-  assert(!E.mission(s, w, p, target, 'steal', agent))
+  assert(!E.raid(s, w, p, agent, target))
   agent.owner = p.id
-  assert(!E.mission(s, w, p, target, 'steal', { ...agent }))
+  assert(!E.raid(s, w, p, { ...agent }, target))
   agent.frozen = 1
-  assert(!E.mission(s, w, p, target, 'steal', agent))
+  assert(!E.raid(s, w, p, agent, target))
   agent.frozen = 0
   assert(!E.mission(s, w, p, target, 'steal'))
   assert.equal(p.gold, treasury)
   assert(!p.hack && !agent.acted)
 })
 
-test('field agent can move then steal crowns, cannot capture a village or city, and saves cooldown and exposure', () => {
+test('a spy can move and raid a defended city in one turn, even against Encryption', () => {
   const { s, w, p, rival, target, at } = board()
   const spy = E.recruit(s, w, p, at(0), 'spy', true)
+  const garrison = E.recruit(s, w, rival, target, 'guard', true)
   at(1, 1).site = 'village'
   const dest = E.moves(w, p, spy)
   assert(!dest.includes(at(1, 1)) && !dest.includes(target))
-  assert(!E.mission(s, w, p, target, 'steal', spy))
+  assert(!E.raid(s, w, p, spy, target))
   assert(E.move(s, w, p, spy, at(1)))
   rival.gold = 11
   rival.tech.push('security')
   const treasury = p.gold
-  assert(E.mission(s, w, p, target, 'steal', spy))
+  assert.deepEqual(E.spyTargets(w, p, spy), [target])
+  assert(E.raid(s, w, p, spy, target))
   assert.equal(rival.gold, 0)
   assert.equal(p.gold, treasury + 11)
   assert.equal(p.hack, 0)
-  assert(spy.acted && E.canSeeUnit(w, rival, spy))
-  assert(!E.mission(s, w, p, target, 'sabotage', spy))
-  const restored = E.restore(E.serialize(s))
-  const agent = restored.worlds[0].units[0]
-  assert.equal(agent.cooldown, 3)
-  assert.equal(agent.exposed, 2)
+  assert(!w.units.includes(spy))
+  assert(!E.raid(s, w, p, spy, target))
+  assert.equal(target.city.owner, rival.id)
+  assert.equal(E.unitAt(w, target), garrison)
+  assert.equal(garrison.hp, garrison.max)
+  const saved = E.restore(E.serialize(s)).worlds[0].units
+  assert(!saved.some((a) => a.id === spy.id))
+  assert.equal(saved.filter((a) => a.type === 'dissident' && a.owner === 0).length, 2)
 })
 
-test('signals shortens recovery and sabotage disables income for two rival turns', () => {
+test('a raid can reuse the vacated spy tile, never stacks and respects the enhanced theft cap', () => {
   const { s, w, p, rival, target, at } = board()
   const spy = E.recruit(s, w, p, at(1), 'spy', true)
+  const guard = E.recruit(s, w, p, at(2, 1), 'guard', true)
+  for (const t of E.around(w, target)) if (t !== at(1) && t !== at(2, 1)) t.type = 'water'
   p.tech.push('signals')
-  rival.gold = 26
-  const treasury = p.gold
-  assert(E.mission(s, w, p, target, 'sabotage', spy))
-  assert.equal(p.gold, treasury)
-  assert.equal(rival.gold, 26)
-  assert.equal(spy.cooldown, 2)
+  rival.gold = 29
+  assert(E.raid(s, w, p, spy, target))
+  assert.equal(rival.gold, 5)
+  assert.equal(E.unitAt(w, at(2, 1)), guard)
+  assert.equal(w.units.length, 2)
+  const ally = E.unitAt(w, at(1))
+  assert.equal(ally.type, 'dissident')
+  assert(ally.acted && ally.moved)
   E.endTurn(s)
-  assert.equal(target.city.offline, 2)
-  assert.equal(spy.cooldown, 1)
-  assert(!E.mission(s, w, p, target, 'steal', spy))
-  E.endTurn(s)
-  assert.equal(target.city.offline, 1)
-  assert.equal(spy.cooldown, 0)
-  assert(!E.canSeeUnit(w, rival, spy))
-  E.endTurn(s)
-  assert.equal(target.city.offline, 0)
+  assert(E.awaitingMove(p, ally))
 })
 
-test('dissidents need free land, never displace allies and wait before acting', () => {
-  const { s, w, p, target, at } = board()
+test('spy raids on empty treasuries reveal the dissidents’ surroundings, with no remote cooldown', () => {
+  const { s, w, p, rival, target, at } = board()
+  for (const t of w.tiles) t.seen = false
   const spy = E.recruit(s, w, p, at(1), 'spy', true)
-  for (const t of E.around(w, target)) if (t !== at(1)) t.type = 'water'
-  assert(!E.mission(s, w, p, target, 'dissidents', spy))
-  assert(!spy.acted)
-  at(2, 1).type = 'forest'
-  assert(E.mission(s, w, p, target, 'dissidents', spy))
-  const dissident = E.unitAt(w, at(2, 1))
+  rival.gold = 0
+  assert(!at(4).seen)
+  const money = p.gold
+  assert(E.raid(s, w, p, spy, target))
+  assert.equal(p.gold, money)
+  assert.equal(p.hack, 0)
   assert.equal(w.units.length, 2)
-  assert.equal(dissident.type, 'dissident')
-  assert.equal(dissident.owner, p.id)
-  assert(dissident.acted && dissident.moved)
+  assert(at(4).seen)
+  for (const a of w.units) {
+    assert.equal(a.type, 'dissident')
+    assert(E.around(w, w.tiles[a.tile]).every((v) => v.seen))
+  }
+})
+
+test('sabotage remains a remote option and disables income for two rival turns', () => {
+  const { s, w, p, target } = board()
+  p.tech.push('cyber')
+  assert(E.mission(s, w, p, target, 'sabotage'))
+  for (const turns of [2, 1, 0]) {
+    E.endTurn(s)
+    assert.equal(target.city.offline, turns)
+  }
 })
 
 test('Cyber Warfare needs discovery, respects encryption and shares one cooldown across worlds', () => {
@@ -187,5 +200,6 @@ test('AI uses a spy from the perimeter without occupying the enemy city', () => 
   assert.equal(at(-3).city.owner, p.id)
   assert.equal(target.city.owner, rival.id)
   assert.equal(rival.gold, 18)
-  assert(spy.acted && spy.exposed)
+  assert(!w.units.includes(spy))
+  assert.equal(w.units.filter((a) => a.owner === rival.id && a.type === 'dissident').length, 2)
 })

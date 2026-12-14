@@ -8,7 +8,34 @@
 <link rel="apple-touch-icon" sizes="180x180" href="./icon-180.png">
 <script>
 if ('serviceWorker' in navigator && window.isSecureContext && location.protocol !== 'file:') {
+  const workers=navigator.serviceWorker
+  let controlled=!!workers.controller, pending=false, reloading=false
+  window.applyGameUpdate=()=>{
+    if(!pending || reloading || !document.querySelector('#hud .home') || document.querySelector('#modal > *'))return
+    reloading=true
+    location.reload()
+  }
+  workers.addEventListener('controllerchange',()=>{
+    if(controlled){
+      pending=true
+      window.applyGameUpdate()
+    }
+    controlled=true
+  })
   navigator.serviceWorker.register('./sw.js', { scope: './', updateViaCache: 'none' })
+    .then(registration=>{
+      let checking=false
+      const check=async()=>{
+        if(checking || document.hidden || navigator.onLine===false)return
+        checking=true
+        try{await registration.update()}catch{}finally{checking=false}
+      }
+      window.addEventListener('online',check)
+      window.addEventListener('pageshow',check)
+      document.addEventListener('visibilitychange',check)
+      setInterval(check,10*60*1000)
+      check()
+    })
     .catch(() => console.warn('Offline play is unavailable in this browser.'))
 }
 </script>

@@ -8,7 +8,12 @@ import assert from 'node:assert/strict'
 const noop = () => {}
 const fakePaint = (canvas) =>
   new Proxy(
-    { canvas, measureText: () => ({ width: 55 }), createRadialGradient: () => ({ addColorStop: noop }) },
+    {
+      canvas,
+      measureText: () => ({ width: 55 }),
+      createLinearGradient: () => ({ addColorStop() {} }),
+      createRadialGradient: () => ({ addColorStop: noop }),
+    },
     {
       get(target, key) {
         return target[key] ?? noop
@@ -83,6 +88,8 @@ function runGame(saved, width = 1280, height = 800) {
 test('opening the menu neither creates nor changes a campaign', () => {
   const { elements, action, store, game } = runGame()
   assert.match(elements.hud.innerHTML, /Main menu/)
+  const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+  assert(elements.hud.innerHTML.includes('class="gameVersion">v' + version + '<'))
   assert.doesNotMatch(elements.hud.innerHTML, /Continue|End turn/)
   game.gameCommand('end')
   assert.equal(store.save, undefined)
@@ -160,8 +167,10 @@ test('all research nodes can be inspected on the compact and wide maps', () => {
     for (const key of ['new', 'mode:hearth', 'picked', 'start', 'tech']) a.action(key)
     const modal = a.elements.modal,
       ids = new Set()
-    for (let i = 0; i < 10; i++) {
-      a.action('chapter:' + i)
+    {
+      assert.equal([...modal.innerHTML.matchAll(/data-a="node:/g)].length, 80)
+      assert.match(modal.innerHTML, /data-edge="press-steam"/)
+      assert.match(modal.innerHTML, /data-edge="plasma-ascend"/)
       assert.match(modal.innerHTML, /class="paths"/)
       assert.doesNotMatch(modal.innerHTML, /NaN|undefined/)
       for (const [, id] of modal.innerHTML.matchAll(/data-a="node:(\w+)"/g)) {
@@ -218,7 +227,7 @@ test('the five unique paths expose all eight discoveries and a starting action o
     a.action('tech')
     a.action('chapter:10')
     const nodes = [...a.elements.modal.innerHTML.matchAll(/data-a="node:(\w+)"/g)]
-    assert.equal(nodes.length, 8)
+    assert.equal(nodes.length, 88)
     a.action('close')
     const tile = w.tiles.find((t) => t.seen && E.nativeOptions(state, w, p, t).some((o) => !o.blocked))
     const order = E.nativeOptions(state, w, p, tile).find((o) => !o.blocked)
@@ -410,7 +419,10 @@ test('holding an enemy forecasts both losses and a skull without issuing a strik
   assert.equal(store.save, before)
   tap(475, 418)
   game.setTimeout = prior
-  assert(!JSON.parse(store.save).state.worlds[0].units.some((u) => u.tile === t.i))
+  const occupants = JSON.parse(store.save).state.worlds[0].units.filter((u) => u.tile === t.i)
+  assert.equal(occupants.length, 1)
+  assert.equal(occupants[0].owner, 0)
+  assert(hud().includes('Warrior'))
 })
 test('the system interface can build a solar array, undo and visit a planetless black hole', () => {
   const { hud, state, action, store } = playBoard(false, true)
@@ -710,4 +722,54 @@ test('world setup offers every rival count and carries the selected size, geogra
     assert.equal(s.worlds[0].units.length, rivals + 1)
     assert.equal(s.players.length, total)
   }
+})
+
+test('phone orders use the actual research price, reveal bridge controls and honor treaties', () => {
+  const state = E.newGame({ size: 'hearth', tribe: 0, locals: 2, seed: 342 })
+  const w = state.worlds[0],
+    p = state.players[0],
+    home = E.cities(w, 0)[0]
+  p.tech.push('masonry', 'diplomacy', 'riding')
+  p.gold = 100
+  state.players[1].met = true
+  const x = home.q,
+    y = home.r,
+    t = E.at(w, x + 1, y),
+    field = E.at(w, x, y + 1)
+  Object.assign(E.at(w, x + 2, y), { type: 'plain', seen: true })
+  Object.assign(t, { type: 'water', site: null, res: null })
+  Object.assign(field, { type: 'plain', site: null, res: 'wheat' })
+  E.capital(
+    w,
+    p,
+    w.tiles.find((v) => !v.city && E.distance(home, v) > 3),
+    'New city',
+  )
+  const a = runGame(E.serialize({ state, worldId: 0 }), 393, 852)
+  const order = (k) => a.action(k)
+  const read = () => JSON.parse(a.store.save).state
+  order('continue')
+  order('tile:' + t.i)
+  assert.match(a.elements.hud.innerHTML, /data-a="bridge"/)
+  order('bridge')
+  assert(read().worlds[0].tiles[t.i].bridge)
+  order('deselect')
+  order('tech')
+  assert.match(a.elements.modal.innerHTML, /Writing, Available, 7 crowns/)
+  order('learn:writing')
+  assert.equal(read().players[0].gold, 88)
+  order('close')
+  order('empire:rivals')
+  assert.match(a.elements.modal.innerHTML, /diplomat:1:peace/)
+  order('diplomat:1:peace')
+  assert.match(a.elements.modal.innerHTML, /Break peace/)
+  order('diplomat:1:embassy')
+  assert.equal(read().players[0].gold, 80)
+  assert.deepEqual(read().players[1].peace, [0])
+  order('close')
+  order('tile:' + field.i)
+  assert.match(a.elements.hud.innerHTML, /work:farm/)
+  order('work:farm')
+  order('reward:workshop')
+  assert.equal(read().worlds[0].tiles[field.i].work, 'farm')
 })

@@ -1,3 +1,17 @@
+import { negotiate, atPeace, hasContact, embassyPrice, embassyGold } from './diplomacy.mjs'
+import {
+  workName,
+  workLevel,
+  workPopulation,
+  fitsHere,
+  landscape,
+  canShape,
+  bridgeSpan,
+  bridgePrice,
+  templeSteps,
+  templeCap,
+  templePoints,
+} from './economy.mjs'
 import {
   families,
   tribes,
@@ -17,6 +31,11 @@ import {
   bonusChoices,
 } from './content.mjs'
 import {
+  researchPrice,
+  buildBridge,
+  shape,
+  canDemolish,
+  demolish,
   forms,
   diameters,
   openingSight,
@@ -41,7 +60,6 @@ import {
   cities,
   unitAt,
   visibleUnitAt,
-  canSeeUnit,
   around,
   distance,
   income,
@@ -65,6 +83,9 @@ import {
   canDevelop,
   selectableTile,
   workPrice,
+  roadPrice,
+  roadSite,
+  buildRoad,
   workGold,
   harvestPrice,
   research,
@@ -81,6 +102,8 @@ import {
   power,
   mission,
   missionBlock,
+  spyTargets,
+  raid,
   autoWorld,
   launch,
   land,
@@ -368,7 +391,10 @@ function orders() {
     return
   }
   view.dest = new Set((landing ? dropSites(world(), p) : moves(world(), p, u)).map((v) => v.i))
-  view.victims = new Set((landing ? [] : targets(world(), p, u)).map((a) => a.tile))
+  const raids = spyTargets(world(), p, u)
+  view.victims = new Set(
+    landing ? [] : raids.length ? raids.map((t) => t.i) : targets(world(), p, u).map((a) => a.tile),
+  )
 }
 function redraw() {
   // A harvest or a strike can remove the last selectable thing on a square.
@@ -569,7 +595,16 @@ function animateReplay(time) {
     const y = from[1] + (to[1] - from[1]) * slide
     if (frame.ship) paintFlight(fx, state, view, frame.ship, x, y)
     else if (frame.u && !frame.ranged) {
-      paintMover(fx, state, world(), view, frame.u, frame.from, frame.to, Math.sin(slide * Math.PI) * 0.34)
+      paintMover(
+        fx,
+        state,
+        world(),
+        view,
+        frame.u,
+        frame.from,
+        frame.to,
+        frame.advance ? slide : Math.sin(slide * Math.PI) * 0.34,
+      )
     } else {
       fx.save()
       fx.beginPath()
@@ -685,21 +720,19 @@ function activeUnits() {
   return world().units.filter(
     (u) =>
       !u.owner &&
-      !u.acted &&
       !u.frozen &&
-      (!u.moved ||
-        (u.boat === 'raft' &&
-          Object.values(boats).some(
-            (b) =>
-              b.tech &&
-              (has(player(), b.tech) || statusOf(player(), techById[b.tech]) === 'ready') &&
-              b.cost <= player().gold,
-          )) ||
-        targets(world(), player(), u).length ||
-        (u.type === 'spy' &&
-          !u.cooldown &&
-          !u.boat &&
-          around(world(), world().tiles[u.tile]).some((t) => t.seen && t.city?.owner))),
+      (awaitingMove(player(), u) ||
+        (!u.acted &&
+          ((u.boat === 'raft' &&
+            u.type !== 'spy' &&
+            Object.values(boats).some(
+              (b) =>
+                b.tech &&
+                (has(player(), b.tech) || statusOf(player(), techById[b.tech]) === 'ready') &&
+                b.cost <= player().gold,
+            )) ||
+            targets(world(), player(), u).length ||
+            spyTargets(world(), player(), u).length))),
   )
 }
 function drawHUD() {
@@ -721,7 +754,7 @@ function drawHUD() {
     g = income(state, p),
     st = state.stars[star],
     orbit = space === 'orbit'
-  let ready = treeFor(p).some((t) => statusOf(p, t) === 'ready')
+  let ready = treeFor(p).some((t) => statusOf(p, t, g.count) === 'ready')
   let unread = state.events.some((e) => e.turn > readTurn)
   let nav = (a, k, name, dot = false) => btn(a, icon(k, 30) + name + (dot ? '<i class="pip"></i>' : ''))
   const card = orbit
@@ -733,7 +766,11 @@ function drawHUD() {
   const allMoved =
     !busy &&
     !readyFleets.some((f) => !f.moved) &&
-    !state.worlds.some((planet) => planet.units.some((u) => awaitingMove(p, u)))
+    !state.worlds.some((planet) =>
+      planet.units.some(
+        (u) => awaitingMove(p, u) || (u.followUp === 'chain' && targets(planet, p, u).length),
+      ),
+    )
   const navBar = `<div class="dock">
       ${nav('tech', 'research', 'Research', ready)}
       ${nav('empire', 'empire', 'Empire', unread)}
@@ -849,9 +886,11 @@ function infoCard() {
     detail = `<div class="unitStats">${stats.join('')}</div>`
     if (u.frozen) tag = 'Frozen'
     if (!u.owner) {
-      if (u.acted) tag = 'Orders complete'
+      if (u.followUp === 'retreat') tag = 'Move again'
+      else if (u.followUp === 'chain' && view.victims.size) tag = 'Strike again'
+      else if (u.acted) tag = 'Orders complete'
       else if (u.moved && !u.frozen) tag = view.victims.size ? 'Can attack' : 'Moved'
-      if (!u.acted && !u.frozen) {
+      if ((!u.acted || u.followUp) && !u.frozen) {
         if (atRuin(t, u)) {
           const ready = canExplore(w, p, u)
           actions += btn(
@@ -861,7 +900,7 @@ function infoCard() {
             !ready,
           )
         }
-        if (occupation(t, u)) {
+        if (occupation(t, u, p)) {
           const ready = canCapture(w, p, u)
           actions += btn(
             'capture',
@@ -870,26 +909,15 @@ function infoCard() {
             !ready,
           )
         }
-        if (u.boat === 'raft') actions += btn('refit', icon('sail', 17) + 'Upgrade raft', 'yellow')
+        if (u.boat === 'raft' && u.type !== 'spy')
+          actions += btn('refit', icon('sail', 17) + 'Upgrade raft', 'yellow')
         if (u.type === 'spy' && !u.boat) {
-          const spotted = state.players.some((v) => v.id && v.alive && canSeeUnit(w, v, u))
-          tag = u.exposed
-            ? 'Exposed'
-            : spotted
-              ? 'Detected'
-              : u.cooldown
-                ? missionTurns(u.cooldown)
-                : 'Undercover'
-          if (!u.cooldown)
-            for (const target of around(w, t))
-              if (target.seen && target.city?.owner)
-                actions += btn(
-                  'fieldOps:' + target.i,
-                  icon('eye', 16) + 'Infiltrate ' + target.city.name,
-                  'yellow',
-                )
+          tag = u.exposed ? 'Exposed' : 'Undercover'
+          if (view.victims.size)
+            detail =
+              '<div class="tileStats">Tap a red city to sacrifice this spy, steal crowns and raise dissidents.</div>'
         }
-        if (!u.moved || view.victims.size || actions)
+        if (!u.moved || u.followUp || view.victims.size || actions)
           actions += btn('rest', icon(u.moved ? 'check' : 'heart', 16) + (u.moved ? 'Wait' : 'Rest'))
       }
       if (!p.power) actions += power()
@@ -902,6 +930,7 @@ function infoCard() {
       tag = (c.home ? icon('crown', 14) : '') + ' Level ' + c.level
       if (!c.owner) {
         detail = `<div class="cityMeter"><div class="progress">${Array.from({ length: capacity(c) }, (_, j) => '<i class="' + (j < c.pop ? 'full' : '') + '"></i>').join('')}</div>${c.pop}/${capacity(c)}</div>`
+        if (c.deficit) detail += '<small>Restore ' + c.deficit + ' population to resume growth</small>'
         if (c.offline) tag = 'Offline'
         if (!occupant) actions += btn('train', icon('shield', 17) + 'Recruit', 'yellow', !!c.offline)
         actions += btn('town', icon('castle', 16) + 'Develop')
@@ -919,7 +948,8 @@ function infoCard() {
         }
       } else {
         tag = faction(state.players[c.owner]).name + ' · ' + c.level
-        if (has(p, 'cyber'))
+        actions += btn('empire:rivals', atPeace(p, c.owner) ? 'At peace' : 'Diplomacy')
+        if (!atPeace(p, c.owner) && has(p, 'cyber'))
           actions += btn('remoteOps:' + w.id + ':' + t.i, icon('hack', 16) + 'Cyber Warfare', 'cyan')
       }
     } else {
@@ -929,20 +959,26 @@ function infoCard() {
         peak: 'Mountain',
         forest: 'Forest',
         plain: 'Meadow',
+        bridge: 'Bridge',
       }[t.type]
       title =
-        resources[t.res] ||
-        works[t.work]?.[0] ||
-        { village: 'Village', ruin: 'Ancient vault' }[t.site] ||
-        terrain
+        resources[t.res] || workName(t) || { village: 'Village', ruin: 'Ancient vault' }[t.site] || terrain
       const area = holder?.seen ? holder.city.name : 'Wilderness'
       let notes = title === terrain ? [area] : [terrain, area]
       if (t.site === 'ruin') notes = ['Unexplored']
       if (t.site === 'village') notes = ['Unclaimed']
       if (t.work) {
-        const amount =
-          holder?.seen && !holder.city.offline ? workGold(state.players[holder.city.owner], t.work) : 0
-        notes = [area, amount ? gold('+' + amount) + ' per turn' : '']
+        const home = w.tiles[t.parent],
+          owner = state.players[home.city.owner]
+        const amount = home.seen && !home.city.offline ? workGold(owner, t.work, w, t) : 0
+        const level = home.seen && workLevel(w, t)
+        notes = [home.seen ? home.city.name : area, amount ? gold('+' + amount) + ' / turn' : '']
+        if (owner.id === p.id && t.grant) notes.push('+' + t.grant + ' pop')
+        if (level) tag = 'Level ' + level
+        if (t.work === 'temple') {
+          notes.push(templePoints(t) + ' pts')
+          if (level < templeCap) notes.push('+100 in ' + (templeSteps - t.templeTurns) + ' turns')
+        }
         if (t.work === 'port' && own) notes.push('Embark here')
       }
       if (cultureOf(p)) {
@@ -966,17 +1002,46 @@ function infoCard() {
         )
       } else if (own) {
         for (const [id, b] of Object.entries(works)) {
-          if (!workFits(t, id)) continue
-          if (id === 'mine') notes = [area, '+2 population', gold('+' + workGold(p, id)) + ' per turn']
-          actions += has(p, b[2])
-            ? btn(
-                'work:' + id,
-                icon(b[6], 16) + b[0] + ' ' + gold(workPrice(p, id)),
-                id === 'mine' ? 'yellow' : '',
-                !canDevelop(w, p, t, id, holder),
-              )
-            : btn('tech:' + b[2], icon('lock', 14) + techById[b[2]].name)
+          if (!fitsHere(w, p, t, id)) continue
+          const pop = workPopulation(w, t, id, p.id),
+            cash = workGold(p, id, w, t)
+          const yieldText =
+            id === 'temple'
+              ? ' · +100 pts'
+              : (pop ? ' · +' + pop + ' pop' : '') + (cash ? ' · +' + cash + '/turn' : '')
+          if (has(p, b[2]))
+            actions += btn(
+              'work:' + id,
+              icon(b[6], 16) + workName(t, id) + yieldText + ' ' + gold(workPrice(p, id)),
+              ['farm', 'mine', 'camp'].includes(id) ? 'yellow' : '',
+              !canDevelop(w, p, t, id, holder),
+            )
+          else if (id !== 'temple' || !actions)
+            actions += btn('tech:' + b[2], icon('lock', 14) + techById[b[2]].name)
         }
+        for (const [key, [name, cost, , glyph]] of Object.entries(landscape)) {
+          if (canShape(p, t, holder, key))
+            actions += btn('shape:' + key, icon(glyph, 15) + name + ' ' + gold(cost), '', p.gold < cost)
+        }
+      }
+      if (bridgeSpan(w, p, t, holder))
+        actions += btn(
+          'bridge',
+          icon('route', 16) + 'Bridge ' + gold(bridgePrice),
+          'cyan',
+          p.gold < bridgePrice,
+        )
+      if (canDemolish(w, p, t))
+        actions += btn('demolish', 'Remove ' + (t.work ? workName(t) : t.bridge ? 'bridge' : 'road'), '')
+      if (t.road) notes.push(own || !holder ? 'Road · 2× movement' : 'Enemy road')
+      else if (roadSite(w, p, t, holder)) {
+        actions += btn(
+          'road',
+          icon('route', 16) + 'Road ' + gold(roadPrice),
+          'cyan',
+          p.gold < roadPrice,
+          'Build a road for ' + roadPrice + ' crowns. Double movement between roads and cities.',
+        )
       }
       detail = '<div class="tileStats">' + notes.filter(Boolean).join(' · ') + '</div>'
     }
@@ -1084,10 +1149,12 @@ function home() {
         ${btn('new', icon('flag', 23) + 'New game', current ? 'begin' : 'begin yellow')}
         <div class="pair">${btn('help', icon('book', 18) + 'Field guide') + btn('options', icon('gear', 18) + 'Settings')}</div>
       </div>
+      <small class="gameVersion">v__GAME_VERSION__</small>
     </div>
   </section>`
   faces(hud)
   resize()
+  window.applyGameUpdate?.()
 }
 function resume() {
   if (!state) return
@@ -1135,19 +1202,21 @@ function fieldGuide() {
     <h3>${icon('flag', 17)} Win the campaign</h3><p>${onTitle ? 'Control every inhabited planet. Empty systems and black holes are optional.' : state.size === 'hearth' ? 'Capture every rival city on Asterra.' : 'Capture all rival cities. Empty planets, uninhabited systems and black holes are optional.'} Losing your last city ends the game.</p>
     <h3>Take your first turn</h3><p>You start with one warrior on your capital. You own the surrounding 3×3 area and can see one tile beyond its border. Select your warrior, then a glowing dot to explore. Look for cottages to find villages. Move onto a ruin and choose Explore on your next turn. It costs your unit’s turn. Discover a scout expedition, a Swordsman, crowns or a technology. Move your warrior off the capital to recruit another unit. New units act next turn.</p>
     <h3>On the map</h3><p>Ready units have a pale outline. Moved units turn gray. Tap a unit again to see the tile beneath it. Tap empty ground or the down arrow to close. The turn arrow turns gold once all your units and fleets have moved or waited. You can end early.</p>
-    <h3>Move and fight</h3><p>One square in any of eight directions costs one step. Most units reveal adjacent tiles. Flying units and Scout ships see two tiles away. Hold a red target to preview damage to both units. A skull means defeat. Release to cancel or tap to attack. Most units can move and attack, then suffer a counterattack if in range. Siege units and Battleships have to stay still to fire. Guards stop cavalry. Cavalry hunts archers and siege units. Archers beat line troops, who in turn break guards. Units that stay still recover health. Every two kills promotes a veteran.</p>
+    <h3>Move and fight</h3><p>Research Riding to build roads on your land or neutral ground for 2 crowns per tile. Moving between connected roads and cities costs half a step outside enemy territory. Mountains, flying units and Scout ships reveal two rings. Most units see one. Hold a red target to preview damage to both units. A skull means defeat. Release to cancel or tap to attack. Most units can move and attack. Survivors can counterattack in range. A shield marks extra defense.</p>
+    <h3>Close combat</h3><p>Melee attackers advance into a defeated enemy’s tile when they can enter it. Horsemen can move once more after attacking. Knights can keep hitting adjacent enemies until one survives. Siege units and Battleships have to stay still to fire. Guards stop cavalry. Cavalry hunts archers and siege units. Archers beat line troops, who in turn break guards. Units that stay still recover health. Every two kills promotes a veteran.</p>
     <p>Move a ground unit onto a village or enemy city. On your next turn, select the unit and choose Capture. This takes its entire turn. Moving away ends the occupation. Defend occupied cities before ending your turn. Mountains stop movement after entry. Research Mining for mountains.</p>
     <h3>Cross the ocean</h3><p>Research Sailing, harvest any fish, then build a Harbor on water in your territory. Step onto your active Harbor to board an unarmed raft. Upgrade it to a ranged Scout ship, melee Rammer or armored Battleship after researching the corresponding hull. Scouts outrange Rammers, Rammers break Battleships, and Battleships outrange Scouts. Landing trades the ship for its original passenger.</p>
-    <h3>Espionage</h3><p>Train a Spy and move beside a rival city. Choose Infiltrate to sabotage the city, steal crowns or rally dissidents. Scout ships and Watchtowers reveal nearby spies. Cyber Warfare lets you act remotely through Empire or a discovered enemy city. Encryption blocks remote missions. You can still send a spy.</p>
-    <h3>Build an economy</h3><p>Usable resources glow even while you save up crowns. Harvest fruit, fish or wildlife. Research Mining to build mines on mountains with Crystal deposits. Improve open tiles with farms, camps, harbors and academies. Growth raises income. Pick a bonus each time a city grows. Choose income or scouting at level 2, five crowns or city walls at level 3, and a second ring or three population at level 4. From level 5 on, take a Garden for income and 250 points or summon a Giant. Starred lineages have a unique guardian instead. Crowns pay for research, construction, troops and fleets. Tap the crown counter to review income.</p>
+    <h3>Diplomacy</h3><p>Open Empire → Rivals to make peace with a known tribe or end a treaty. You can change each treaty once per turn. Embassies earn two crowns per turn, doubled during peace.</p>
+    <h3>Espionage</h3><p>Move a Spy beside a rival city and tap the city to raid it. The spy is lost. Take up to 18 crowns and raise up to two dissidents who act next turn. Only ending a move on a spy’s tile reveals it. Cyber Warfare lets you choose sabotage, theft or an uprising remotely from Empire or a discovered rival city. Encryption blocks remote missions. You can still send a spy.</p>
+    <h3>Build an economy</h3><p>Usable resources glow even while you save up crowns. Harvest fruit, fish or wildlife. Research Mining to build mines on mountains with Crystal deposits. Farm wheat and log forests. Place windmills by farms, sawmills by lumber mills, and forges by mines. Markets earn a crown per adjacent processing level. Temples gain 100 points every three turns up to level five. Growth raises income. Pick a bonus each time a city grows. Choose income or scouting at level 2, five crowns or city walls at level 3, and a second ring or three population at level 4. From level 5 on, take a Garden for income and 250 points or summon a Giant. Starred lineages have a unique guardian instead. Crowns pay for research, construction, troops and fleets. Tap the crown counter to review income.</p>
     <h3>Lineage powers</h3><p>Tap one of your units or cities and choose the sparkling action. Each civilization combines a special power with a permanent tradition. Starred lineages have a separate research branch. Select resources and terrain for their special actions.</p>
     <h3>Reach the stars</h3><p>In multi-world campaigns, research Spaceflight and launch at a city. Zoom out or press O for System. Zoom out again or press G for Galaxy. Select a ready fleet and a linked star to jump. Launches and jumps spend a turn.</p>
     <p>Tap a planet to launch a fleet. Tap a ship, then a lit point to fly. Tap an enemy ship to attack. Ships can attack from two links away. Adjacent enemies return fire and block landings. Gold dots show loaded ships. Enter a planet’s ring and land a single cohort, or strike a surface target. Reload in friendly orbit. Star gates allow reloading anywhere.</p>
     <p>Install drones in a city to automatically hit orbiting ships. Sky lances let you target ships up to one link past the ring. Capturing the city transfers its defenses.</p>
     <h3>System sites</h3><p>Build a solar array for one extra flight link, a gate bastion to hit incoming fleets for 8 damage or a mine for 3 crowns per turn. A fleet in orbit can mine an uninhabited planet until settlement. Tap an enemy station and choose Approach to bring a ship close enough to capture it.</p>
     <p>Strip mine within one link of an asteroid for 10 hull repairs and 8 off the next local launch. Reach a megastructure and spend the next turn salvaging it for 24 crowns. Black holes are transit systems with no landing sites.</p>
-    <h3>Research</h3><p>Pick an age to see its branches. Gold dots mark ages where you can learn something now. Select a locked discovery and follow its requirements to earlier ages. Some tribes have a separate path marked with a star.</p>
-    <h3>Read the map</h3><p>Soil, trees and rocks reflect each founding tribe. The thick outline marks current territory. Open the campaign menu to highlight territory, center the map or undo an order.</p>
+    <h3>Research</h3><p>Drag to explore the whole web. Tap an age to jump to it. Gold dots mark ages where you can learn something now. Select a locked discovery and follow its requirements to earlier ages. Some tribes have a separate path marked with a star.</p>
+    <h3>Read the map</h3><p>Ground color and forests reflect each founding tribe. The thick outline marks current territory. Open the campaign menu to highlight territory, center the map or undo an order.</p>
     <h3>Controls</h3><p>Drag to pan. Pinch or scroll to zoom. Undo is available until you end the turn. On a keyboard use N for the next unit, R for research, G for the star chart and Return to end your turn.</p>
     </div>`,
     btn('close', onTitle ? 'Main menu' : 'Back to game', 'yellow'),
@@ -1480,7 +1549,7 @@ function cyberDesk() {
   if (!has(p, 'cyber')) return
   const rows = state.worlds.flatMap((w) =>
     w.tiles
-      .filter((t) => t.seen && t.city?.owner)
+      .filter((t) => t.seen && t.city?.owner && !atPeace(p, t.city.owner))
       .map((t) => {
         const enemy = state.players[t.city.owner]
         const status = has(enemy, 'security')
@@ -1521,9 +1590,9 @@ function cyberDesk() {
   )
 }
 
-function missionPanel(w, t, agent) {
+function missionPanel(w, t) {
   const p = player()
-  if (!t?.seen || !t.city?.owner || (!agent && !has(p, 'cyber'))) return
+  if (!t?.seen || !t.city?.owner || atPeace(p, t.city.owner) || !has(p, 'cyber')) return
   const operations = [
     ['sabotage', 'Sabotage', 'Stop production for two turns.', 'bolt'],
     ['steal', 'Steal crowns', 'Take up to 18 crowns from the rival treasury.', 'gold'],
@@ -1536,10 +1605,10 @@ function missionPanel(w, t, agent) {
   ]
   const cards = operations
     .map(([key, name, desc, symbol]) => {
-      const reason = missionBlock(state, w, p, t, key, agent)
-      const fee = agent ? 0 : remoteFee(key)
+      const reason = missionBlock(state, w, p, t, key)
+      const fee = remoteFee(key)
       return btn(
-        'mission:' + key + ':' + [w.id, t.i, agent?.id || 0].join(','),
+        'mission:' + key + ':' + [w.id, t.i].join(','),
         icon(symbol, 24) +
           '<div class="grow"><h3>' +
           name +
@@ -1552,15 +1621,13 @@ function missionPanel(w, t, agent) {
       )
     })
     .join('')
-  const cost = agent
-    ? 'Your spy is exposed for two turns. Missions recharge in ' + (has(p, 'signals') ? 2 : 3) + ' turns.'
-    : 'One remote mission every four turns across your empire. You have ' + p.gold + ' crowns.'
+  const cost = 'One remote mission every four turns across your empire. You have ' + p.gold + ' crowns.'
   modal(
     'operations',
-    (agent ? 'Spy' : 'Cyber Warfare') + ' · ' + w.name,
+    'Cyber Warfare · ' + w.name,
     t.city.name,
     '<div class="col"><p>' + cost + '</p>' + cards + '</div>',
-    agent ? btn('close', 'Cancel') : btn('cyberDesk', 'All rival cities'),
+    btn('cyberDesk', 'All rival cities'),
   )
 }
 
@@ -1614,18 +1681,47 @@ function empire(id = 'cities') {
         .join('') || '<p>Discoveries, battles and invasions appear here.</p>'
   }
   if (id === 'rivals') {
-    let known = state.players
-      .slice(1)
-      .filter(
-        (a) =>
-          a.met || state.worlds.some((w) => w.known && w.tiles.some((t) => t.city?.owner === a.id && t.seen)),
-      )
+    const known = state.players.slice(1).filter((a) => hasContact(state, p, a))
     content =
       known
-        .map(
-          (a) =>
-            `<div class="card line">${avatar(a.tribe, 'guard', a.id)}<div><h3>${faction(a).name}</h3><small>${faction(a).kind} · ${faction(a).tradition}</small></div><b style="margin-left:auto">${a.alive ? ages[a.age] + ' age' : 'Fallen'}</b></div>`,
-        )
+        .map((a) => {
+          const peace = atPeace(p, a.id),
+            embassy = p.embassies?.includes(a.id),
+            order = 'diplomat:' + a.id + ':'
+          const options = !a.alive
+            ? ''
+            : !has(p, 'diplomacy')
+              ? btn('tech:diplomacy', icon('lock', 14) + 'Diplomacy')
+              : btn(
+                  order + (peace ? 'break' : 'peace'),
+                  peace ? 'Break peace' : 'Make peace',
+                  peace ? '' : 'mint',
+                  p.treatyTurn?.[a.id] === state.turn,
+                ) +
+                (embassy
+                  ? '<span class="mint">Embassy ' + gold('+' + embassyGold(p, a.id)) + ' / turn</span>'
+                  : btn(
+                      order + 'embassy',
+                      'Embassy · +' + embassyGold(p, a.id) + '/turn ' + gold(embassyPrice),
+                      '',
+                      p.gold < embassyPrice,
+                    ))
+          return (
+            '<div class="card col"><div class="line">' +
+            avatar(a.tribe, 'guard', a.id) +
+            '<div class="grow"><h3>' +
+            faction(a).name +
+            '</h3><small>' +
+            faction(a).kind +
+            ' · ' +
+            faction(a).tradition +
+            '</small></div><b>' +
+            (!a.alive ? 'Fallen' : peace ? 'At peace' : ages[a.age] + ' age') +
+            '</b></div><div class="row">' +
+            options +
+            '</div></div>'
+          )
+        })
         .join('') || '<p>No contacts yet.</p>'
   }
   if ((id === 'cities' || id === 'rivals') && has(p, 'cyber'))
@@ -1637,7 +1733,7 @@ function empire(id = 'cities') {
       ) + content
   if (id === 'budget')
     content =
-      `<div class="card col"><h3>${gold(g.gold)} crowns per turn</h3><p>Research, units, construction and fleets share your treasury. Active cities earn two crowns plus their level. Workshops and Gardens add one each.</p>${orbitIncome(state, p) ? '<small>Orbital mines · +' + orbitIncome(state, p) + ' crowns per turn</small>' : ''}</div>` +
+      `<div class="card col"><h3>${gold(g.gold)} crowns per turn</h3><p>Research, units, construction and fleets share your treasury. Each active city earns its level in crowns. Capitals, Workshops and Gardens add one each. Research costs rise 25% of the base price per additional city, up to 12 cities.</p>${orbitIncome(state, p) ? '<small>Orbital mines · +' + orbitIncome(state, p) + ' crowns per turn</small>' : ''}</div>` +
       btn('tech', 'Open research')
   modal(
     'empire',
@@ -1650,11 +1746,16 @@ function empire(id = 'cities') {
   )
 }
 
-// The map stays small enough to read by giving each age its own constellation.
-// The optional lineage path is a separate branch, even when it spans several ages.
+// Ages are navigation shortcuts within one continuous graph.
 const chapterOf = (t) => (t.lineage == null ? t.age : ages.length)
-const statusOf = (p, t) =>
-  has(p, t.id) ? 'have' : !t.need.every((k) => has(p, k)) ? 'locked' : t.cost <= p.gold ? 'ready' : 'saving'
+const statusOf = (p, t, count) =>
+  has(p, t.id)
+    ? 'have'
+    : !t.need.every((k) => has(p, k))
+      ? 'locked'
+      : researchPrice(state, p, t, count) <= p.gold
+        ? 'ready'
+        : 'saving'
 function recommendedTech(p, list) {
   return (
     list.find((t) => statusOf(p, t) === 'ready') ||
@@ -1663,40 +1764,161 @@ function recommendedTech(p, list) {
     list[0]
   )
 }
-function researchLayout(nodes, lineage) {
-  // Keep connected technologies on the same side of the central emblem.
-  const wheel = [
-    [29, 47],
-    [50, 15],
-    [71, 47],
-    [50, 79],
-    [13, 21],
-    [87, 21],
-    [87, 73],
-    [13, 73],
-  ]
-  const branch = [
-    [13, 47],
-    [37, 15],
-    [37, 47],
-    [37, 79],
-    [62, 15],
-    [62, 47],
-    [62, 79],
-    [86, 47],
-  ]
-  const key = nodes[0].id
-  const order =
-    key === 'steam' || key === 'orbit'
-      ? [0, 2, 1, 3, 4, 6, 5, 7]
-      : key === 'warp'
-        ? [0, 2, 3, 7, 1, 5, 6, 4]
-        : [0, 1, 2, 3, 4, 5, 6, 7]
-  const places = { home: [50, 47] }
-  nodes.forEach((t, i) => {
-    places[t.id] = lineage ? branch[i] : wheel[order[i]]
-  })
+// Keep the same coordinates across turns and tribes. Each column is
+// one step of dependency depth, with open lanes for long connections.
+const researchColumns = [
+  'forestry - cultivation - mining - writing - sailing',
+  'archery lore forage riding masonry - math - trade boatcraft',
+  'longbow irrigation pikes watch siege press espionage optics guilds ramming',
+  '- - - steel - electric - navigation banking shipyards',
+  '- - chivalry powder - medicine radio telegraph - diplomacy',
+  '- dragoon rifles cannon steam rescue computing radar signals sonar',
+  'motor industry artillery rail flight weaving cloning ai security cyber intercept',
+  'armor logistics airlift satellite fusion levitation - robots fabrication',
+  '- - drone reactors orbit vacuum - - - startrade',
+  'shields sentries warp plasma beacon carapace mirrors matter',
+  '- lances gates - - - gravity docks',
+  '- - ascend',
+]
+const dx = 152,
+  dy = 116
+function researchLayout(culture) {
+  const places = { home: [70, dy * 5.5] }
+  researchColumns.forEach((column, x) =>
+    column.split(' ').forEach((id, y) => {
+      if (id !== '-') places[id] = [200 + x * dx, 54 + y * dy]
+    }),
+  )
+  if (culture)
+    culture.path.forEach((t, i) => {
+      const [x, y] = [
+        [0, 10],
+        [1, 9],
+        [1, 10],
+        [1, 11],
+        [2, 9],
+        [2, 10],
+        [2, 11],
+        [3, 10],
+      ][i]
+      places[t.id] = [200 + x * dx, 54 + (y + 1) * dy]
+    })
   return places
+}
+function researchLine(x, y, a, b) {
+  const mid = (x + a) / 2
+  if (a - x <= dx + 1)
+    return 'M' + x + ' ' + y + ' C' + mid + ' ' + y + ' ' + mid + ' ' + b + ' ' + a + ' ' + b
+  // Long branches use the gap between rows, clear of the names and emblems.
+  const lane = y + (b >= y ? 76 : -40)
+  return (
+    'M' +
+    x +
+    ' ' +
+    y +
+    ' Q' +
+    (x + 62) +
+    ' ' +
+    y +
+    ' ' +
+    (x + 76) +
+    ' ' +
+    lane +
+    ' H' +
+    (a - 76) +
+    ' C' +
+    (a - 54) +
+    ' ' +
+    lane +
+    ' ' +
+    (a - 74) +
+    ' ' +
+    b +
+    ' ' +
+    a +
+    ' ' +
+    b
+  )
+}
+let techZoom = 1
+function navigateWeb(stage, x, y, pan, scrollX, scrollY) {
+  const extent = stage.querySelector?.('.webExtent'),
+    web = stage.querySelector?.('.constellation')
+  if (!extent || !web) return
+  const W = web.offsetWidth,
+    H = web.offsetHeight
+  function zoom(scale, cx = stage.clientWidth / 2, cy = stage.clientHeight / 2) {
+    const focusX = (stage.scrollLeft + cx - extent.offsetLeft) / techZoom
+    const focusY = (stage.scrollTop + cy - extent.offsetTop) / techZoom
+    techZoom = Math.max(Math.min(stage.clientWidth / W, stage.clientHeight / H, 0.5), Math.min(1.7, scale))
+    extent.style.width = W * techZoom + 'px'
+    extent.style.height = H * techZoom + 'px'
+    web.style.transform = 'scale(' + techZoom + ')'
+    stage.scrollLeft = extent.offsetLeft + focusX * techZoom - cx
+    stage.scrollTop = extent.offsetTop + focusY * techZoom - cy
+  }
+  zoom(techZoom)
+  stage.scrollLeft = pan ? x * techZoom - stage.clientWidth / 2 : scrollX
+  stage.scrollTop = pan ? y * techZoom - stage.clientHeight / 2 : scrollY
+  popup.querySelectorAll('[data-zoom]').forEach(
+    (b) =>
+      (b.onclick = (e) => {
+        e.stopPropagation()
+        const key = b.dataset.zoom
+        zoom(key === 'all' ? Math.min(stage.clientWidth / W, stage.clientHeight / H) : techZoom * Number(key))
+      }),
+  )
+  stage.addEventListener(
+    'wheel',
+    (e) => {
+      if (!e.ctrlKey && !e.metaKey) return
+      e.preventDefault()
+      const box = stage.getBoundingClientRect()
+      zoom(techZoom * Math.exp(-e.deltaY * 0.008), e.clientX - box.left, e.clientY - box.top)
+    },
+    { passive: false },
+  )
+  const points = new Map()
+  let dragged = false
+  stage.onpointerdown = (e) => {
+    if (!points.size) dragged = false
+    points.set(e.pointerId, e)
+  }
+  stage.onpointerleave = (e) => {
+    if (!stage.hasPointerCapture(e.pointerId)) points.delete(e.pointerId)
+  }
+  stage.onpointermove = (e) => {
+    const old = points.get(e.pointerId)
+    if (!old) return
+    if (!dragged && Math.hypot(e.clientX - old.clientX, e.clientY - old.clientY) < 4) return
+    dragged = true
+    stage.setPointerCapture(e.pointerId)
+    const other = [...points.values()].find((q) => q !== old)
+    if (other) {
+      const d = (v) => Math.hypot(other.clientX - v.clientX, other.clientY - v.clientY)
+      const box = stage.getBoundingClientRect()
+      zoom(
+        (techZoom * d(e)) / Math.max(1, d(old)),
+        (e.clientX + other.clientX) / 2 - box.left,
+        (e.clientY + other.clientY) / 2 - box.top,
+      )
+    } else {
+      stage.scrollLeft += old.clientX - e.clientX
+      stage.scrollTop += old.clientY - e.clientY
+    }
+    points.set(e.pointerId, e)
+  }
+  stage.onpointerup = stage.onpointercancel = (e) => points.delete(e.pointerId)
+  stage.onlostpointercapture = (e) => {
+    if (e.target === stage) points.delete(e.pointerId)
+  }
+  stage.addEventListener(
+    'click',
+    (e) => {
+      if (dragged && e.detail) e.stopPropagation()
+    },
+    true,
+  )
 }
 function researchArt(p, t) {
   if (t.lineage != null && !t.need.length) return avatar(p.tribe)
@@ -1704,11 +1926,13 @@ function researchArt(p, t) {
   const ship = Object.keys(boats).find((k) => boats[k].tech === t.id)
   return recruit || ship ? avatar(p.tribe, recruit || ship) : techArt(t)
 }
-function researchPanel(id) {
+function researchPanel(id, pan = false) {
   const p = player(),
     tree = treeFor(p),
     culture = cultureOf(p)
-  const status = (t) => statusOf(p, t)
+  const budget = income(state, p),
+    price = (t) => researchPrice(state, p, t, budget.count)
+  const status = (t) => statusOf(p, t, budget.count)
   const oldMap = page === 'tech' && popup.querySelector('.starfield')
   const scrollX = oldMap?.scrollLeft,
     scrollY = oldMap?.scrollTop
@@ -1722,18 +1946,10 @@ function researchPanel(id) {
     onPath = index === ages.length
   const chapters = ages.map((_, i) => tree.filter((t) => chapterOf(t) === i))
   if (culture) chapters.push(culture.path)
-  const nodes = chapters[index],
-    positions = researchLayout(nodes, onPath)
-  // Keep the long dimension for branches and the short dimension for names.
-  const vertical = width < 460 || width <= height * 0.86
-  const pointFor = (k) => {
-    const [x, y] = positions[k]
-    return vertical ? [50 + (y - 47) * 0.98, 47 + (x - 50) * 0.95] : [x, y]
-  }
-  const place = (k) => {
-    const [x, y] = pointFor(k)
-    return 'left:' + x + '%;top:' + y + '%'
-  }
+  const nodes = tree,
+    positions = researchLayout(culture)
+  const place = (k) => 'left:' + positions[k][0] + 'px;top:' + positions[k][1] + 'px'
+  if (!oldMap) techZoom = width < 550 ? 0.83 : 1
   const trail = new Set()
   const trace = (k) => {
     if (trail.has(k)) return
@@ -1744,10 +1960,9 @@ function researchPanel(id) {
   const links = [],
     points = []
   for (const t of nodes) {
-    const local = t.need.filter((k) => positions[k])
-    for (const parent of local.length || onPath ? local : ['home']) {
-      const [x1, y1] = pointFor(parent),
-        [x2, y2] = pointFor(t.id)
+    for (const parent of t.need.length ? t.need : ['home']) {
+      const [x1, y1] = positions[parent],
+        [x2, y2] = positions[t.id]
       const cls = trail.has(t.id)
         ? 'trace'
         : parent === activeTech
@@ -1757,13 +1972,13 @@ function researchPanel(id) {
             : status(t) !== 'locked'
               ? 'open'
               : ''
-      links.push(`<line x1="${x1}%" y1="${y1}%" x2="${x2}%" y2="${y2}%" class="${cls}"/>`)
+      links.push(`<path data-edge="${parent}-${t.id}" d="${researchLine(x1, y1, x2, y2)}" class="${cls}"/>`)
     }
     const tag = status(t),
       active = t === tech
-    const stamp = tag === 'have' ? icon('check', 13) : tag === 'locked' ? icon('lock', 12) : t.cost
+    const stamp = tag === 'have' ? icon('check', 13) : tag === 'locked' ? icon('lock', 12) : price(t)
     const hint = { have: 'Learned', ready: 'Available', locked: 'Locked', saving: 'More crowns needed' }[tag]
-    points.push(`<button type="button" data-a="node:${t.id}" aria-label="${t.name}, ${hint}, ${t.cost} crowns" aria-pressed="${active}" class="node ${tag} ${active ? 'focus' : ''}" style="${place(t.id)}">
+    points.push(`<button type="button" data-a="node:${t.id}" aria-label="${t.name}, ${hint}, ${price(t)} crowns" aria-pressed="${active}" class="node ${tag} ${active ? 'focus' : ''}" style="${place(t.id)}">
       <span class="orb">${researchArt(p, t)}<i>${stamp}</i></span><span class="nodeName">${t.name}</span>
       </button>`)
   }
@@ -1793,7 +2008,7 @@ function researchPanel(id) {
     return `<button type="button" data-a="chapter:${i}" class="eraBtn ${special ? 'culturePath' : ''} ${index === i ? 'active' : ''}" aria-label="${hint}" title="${hint}" aria-pressed="${i === index}">${special ? icon('spark', 16) : ''}${name}${mark}</button>`
   }
   const learned = tree.filter((t) => has(p, t.id)).length
-  const turnGold = income(state, p).gold
+  const turnGold = budget.gold
   page = 'tech'
   hud.inert = true
   toast('')
@@ -1810,25 +2025,22 @@ function researchPanel(id) {
         ${cmd('stepAge:' + (onPath ? 0 : index + 1), 'right', 'Next age', 'eraStep', index === ages.length - 1)}
       </nav>
     </header>
-    <div class="starfield"><div class="constellation ${vertical ? 'vertical' : ''}">
+    <div class="starfield" aria-label="Research web"><div class="webExtent"><div class="constellation" style="width:${200 + dx * 11 + 80}px;height:${dy * (culture ? 13 : 11)}px">
       <svg aria-hidden="true" class="paths">${links.join('')}</svg>
-      ${onPath ? '' : '<div class="core" style="' + place('home') + '">' + avatar(p.tribe) + '</div>'}
+      <div class="core" style="${place('home')}">${avatar(p.tribe)}</div>
       ${points.join('')}
-    </div></div>
+    </div></div></div>
+    <div class="webZoom"><button data-zoom="0.8" aria-label="Zoom out">−</button><button data-zoom="all">Fit all</button><button data-zoom="1.25" aria-label="Zoom in">+</button></div>
     <div class="legend"><span>Learned</span><span>Available</span><span>Need crowns</span><span>Locked</span></div>
     <footer><div class="details"><div aria-live="polite"><h3>${tech.name} <small>${pathName(index)}</small></h3><p>${tech.desc}</p></div>
-      ${btn('learn:' + tech.id, statusLabel + ' ' + (has(p, tech.id) ? icon('check', 16) : gold(tech.cost)), 'yellow', status(tech) !== 'ready')}
+      ${btn('learn:' + tech.id, statusLabel + ' ' + (has(p, tech.id) ? icon('check', 16) : gold(price(tech))), 'yellow', status(tech) !== 'ready')}
       </div>${facts}</footer></div>`
   faces(popup)
   const strip = popup.querySelector('.ageStrip')
   const current = strip.querySelector?.('.active')
   if (oldMap && oldChapter === index) strip.scrollLeft = stripOffset
   else if (current) strip.scrollLeft = current.offsetLeft - (strip.clientWidth - current.offsetWidth) / 2
-  if (oldMap && oldChapter === index) {
-    const stage = popup.querySelector('.starfield')
-    stage.scrollLeft = scrollX
-    stage.scrollTop = scrollY
-  }
+  navigateWeb(popup.querySelector('.starfield'), ...positions[activeTech], pan || !oldMap, scrollX, scrollY)
   if (focus) {
     const nextFocus = /^(chapter|stepAge):/.test(focus) ? 'chapter:' + index : 'node:' + tech.id
     popup.querySelector(`[data-a="${nextFocus}"]`)?.focus?.({ preventScroll: true })
@@ -1851,7 +2063,13 @@ function cityPanel() {
           options.map((o) => o.name),
         )
     }
-    return special.has(a) || workFits(a, 'gather') || Object.keys(works).some((k) => workFits(a, k))
+    return (
+      special.has(a) ||
+      bridgeSpan(w, player(), a, t) ||
+      roadSite(w, player(), a, t) ||
+      workFits(a, 'gather') ||
+      Object.keys(works).some((k) => fitsHere(w, player(), a, k))
+    )
   })
   modal(
     'town',
@@ -1878,12 +2096,14 @@ function cityPanel() {
                       ? 'tree'
                       : 'flag',
             ) +
-              `<div class="grow">${resources[v.res] || works[v.work]?.[0] || { plain: 'Meadow', peak: 'Highlands', forest: 'Forest', water: 'Ocean', ice: 'Frozen sea' }[v.type]}<small>${[
+              `<div class="grow">${resources[v.res] || works[v.work]?.[0] || { plain: 'Meadow', peak: 'Highlands', forest: 'Forest', water: 'Ocean', ice: 'Frozen sea', bridge: 'Bridge' }[v.type]}<small>${[
                 ...(special.get(v) || []),
+                ...(roadSite(w, player(), v, t) ? ['Road'] : []),
+                ...(bridgeSpan(w, player(), v, t) ? ['Bridge'] : []),
                 ...(workFits(v, 'gather')
                   ? ['Harvest']
                   : Object.keys(works)
-                      .filter((k) => workFits(v, k))
+                      .filter((k) => fitsHere(w, player(), v, k))
                       .map((k) => works[k][0])),
               ].join(' or ')}</small></div>${icon('right')}`,
             'line',
@@ -2162,10 +2382,22 @@ function selectTile(index) {
         }
         if (!airborne(u) && a.type !== 'water' && t.type === 'water')
           toast('Boarded a raft · Upgrade or sail next turn')
-        if (occupation(t, u)) toast('Stay here and choose Capture next turn.')
+        if (occupation(t, u, p)) toast('Stay here and choose Capture next turn.')
       },
     )
   } else if (view.victims.has(index)) {
+    if (u.type === 'spy' && !u.boat) {
+      doOrder(
+        () => raid(state, w, p, u, t),
+        'coin',
+        () => {
+          chosen = null
+          burst(point(t), 'Raid', '#ffd770', 24)
+          toast(state.events[0].msg)
+        },
+      )
+      return
+    }
     let b = unitAt(w, t),
       hp = b.hp,
       ownHP = u.hp
@@ -2173,12 +2405,15 @@ function selectTile(index) {
       () => fight(state, w, p, u, b),
       'strike',
       () => {
+        const advanced = u.tile === t.i
+        chosen = u.hp > 0 ? u.tile : null
         if (!prefs.reduced && u.hp > 0)
-          moveAnim = { from: a, to: t, u, lunge: true, start: performance.now(), duration: 300 }
-        if (range(u) > 1) beam(point(a), point(t), '#ffdd79', 185)
+          moveAnim = advanced
+            ? { path: [a, t], u, start: performance.now(), duration: 205 }
+            : { from: a, to: t, u, lunge: true, start: performance.now(), duration: 300 }
+        if (!advanced && range(u) > 1) beam(point(a), point(t), '#ffdd79', 185)
         burst(point(t), b.hp <= 0 ? 'Defeated' : '−' + (hp - b.hp), '#ff8362', 33)
         if (ownHP > u.hp) burst(point(a), '−' + (ownHP - u.hp), '#ffa784', 9)
-        if (u.hp <= 0) chosen = null
       },
     )
   } else {
@@ -2379,16 +2614,13 @@ function act(action) {
     case 'remoteOps':
       missionPanel(state.worlds[i], state.worlds[i]?.tiles[Number(more)])
       break
-    case 'fieldOps':
-      if (u?.type === 'spy' && !u.owner) missionPanel(w, w.tiles[i], u)
-      break
     case 'mission': {
-      const [wid, tile, agentId] = more.split(',').map(Number)
+      const [wid, tile] = more.split(',').map(Number)
       const destination = state.worlds[wid],
         target = destination?.tiles[tile]
-      if (!target || (agentId && u?.id !== agentId)) break
+      if (!target) break
       doOrder(
-        () => mission(state, destination, p, target, arg, agentId ? u : null),
+        () => mission(state, destination, p, target, arg),
         arg === 'steal' ? 'coin' : 'power',
         () => {
           if (destination === w && !space) burst(point(target), '', '#c595ff')
@@ -2397,6 +2629,34 @@ function act(action) {
       )
       break
     }
+    case 'road':
+      doOrder(
+        () => buildRoad(state, w, p, t),
+        'build',
+        () => {
+          burst(point(t), 'Road', '#ffe595', 10)
+          chosen = null
+        },
+      )
+      break
+    case 'bridge':
+      doOrder(() => buildBridge(state, w, p, t), 'build')
+      break
+    case 'shape':
+      doOrder(() => shape(state, w, p, t, arg), 'build')
+      break
+    case 'demolish':
+      doOrder(
+        () => demolish(state, w, p, t),
+        'build',
+        () => {
+          if (!selectableTile(state, w, p, t)) chosen = null
+        },
+      )
+      break
+    case 'diplomat':
+      if (doOrder(() => negotiate(state, p, state.players[i], more), 'coin')) empire('rivals')
+      break
     case 'work': {
       let holder = influence(w, t),
         old = holder.city.level
@@ -2404,7 +2664,7 @@ function act(action) {
         () => develop(state, w, p, t, arg),
         arg === 'gather' ? 'coin' : 'build',
         () => {
-          burst(point(t), arg === 'gather' ? '+ Population' : works[arg][0])
+          burst(point(t), arg === 'gather' ? '+ Population' : workName(t))
           if (holder.city.level > old) toast(holder.city.name + ' reached level ' + holder.city.level + '!')
         },
       )
@@ -2487,13 +2747,15 @@ function act(action) {
       researchPanel(arg)
       break
     case 'goto':
+      researchPanel(arg, true)
+      break
     case 'node':
       researchPanel(arg)
       break
     case 'stepAge':
     case 'chapter': {
       const list = treeFor(p).filter((t) => chapterOf(t) === i)
-      if (list.length) researchPanel(recommendedTech(p, list).id)
+      if (list.length) researchPanel(recommendedTech(p, list).id, true)
       break
     }
     case 'learn': {
@@ -2986,6 +3248,16 @@ scene.addEventListener('pointerdown', (e) => {
   holdTimer = setTimeout(() => {
     if (pointers.get(e.pointerId) !== record || drag || busy || page || onTitle) return
     record.held = true
+    if (attacker?.type === 'spy' && !attacker.boat) {
+      toast(
+        'Raid ' +
+          target.city.name +
+          ' · Spy consumed · Up to ' +
+          (has(p, 'signals') ? 24 : 18) +
+          ' crowns and 2 dissidents',
+      )
+      return
+    }
     const result = combatPreview(state, w, p, attacker, enemy)
     if (result) forecast(attacker, enemy, result)
   }, holdTime)

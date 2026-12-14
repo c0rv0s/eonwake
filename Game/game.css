@@ -26,6 +26,12 @@
   color: var(--text);
   background: #101e38;
 }
+/* A standalone iPhone's translucent status bar fades below the safe area. */
+@media (max-width: 760px) and (orientation: portrait), (pointer: coarse) and (orientation: portrait) {
+  :root {
+    --top: max(var(--gap), calc(env(safe-area-inset-top, 0px) + 22px));
+  }
+}
 body {
   margin: 0;
   overflow: hidden;
@@ -1088,6 +1094,16 @@ html,
   width: min(43vw, 530px);
   text-align: center;
 }
+.gameVersion {
+  display: block;
+  margin-top: 16px;
+  color: #c3d5ed;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.07em;
+  text-shadow: 0 1px 4px #081330;
+}
 .start h1 {
   font-size: min(7.35vw, 89px);
   font-weight: 1000;
@@ -1428,7 +1444,7 @@ html,
   }
 }
 
-/* Each research page is a self-contained constellation. */
+/* A single zoomable research web. */
 #modal:has(.atlas) {
   padding: 0;
   background: #040610;
@@ -1569,36 +1585,58 @@ html,
 .starfield {
   min-height: 0;
   overflow: auto;
-  display: grid;
-  container-type: size;
   overscroll-behavior: contain;
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+  scrollbar-width: thin;
+}
+.starfield:active {
+  cursor: grabbing;
+}
+.webExtent {
+  position: relative;
+  overflow: hidden;
+  margin: 0 auto;
 }
 .constellation {
-  position: relative;
-  width: min(100%, 1400px, 248cqh);
-  min-width: min(100%, 510px);
-  min-height: 260px;
-  height: min(100%, 850px);
-  margin: auto;
-  --orb: clamp(42px, min(9cqw, 16.5cqh), 104px);
-  --nodeFont: clamp(11px, min(1.6cqw, 2.95cqh), 17px);
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: top left;
+  --orb: 62px;
+  --nodeFont: 14px;
 }
-.constellation.vertical {
-  width: min(100%, 790px);
-  min-width: min(100%, 310px);
-  min-height: 290px;
-  height: min(100%, 1260px);
-  --orb: clamp(39px, min(16.5cqw, 10.6cqh), 92px);
-  --nodeFont: clamp(11px, min(3.32cqw, 2.47cqh), 16px);
+.atlas .webZoom {
+  position: absolute;
+  grid-row: 2;
+  right: 12px;
+  bottom: 8px;
+  display: flex;
+  border-radius: 14px;
+  background: #121c31ec;
+  box-shadow: 0 3px 10px #0006;
+  z-index: 4;
 }
-
+.webZoom button {
+  padding: 0 11px;
+  min-width: 36px;
+  min-height: 36px;
+  border: none;
+  background: transparent;
+  font-size: 18px;
+}
+.webZoom [data-zoom='all'] {
+  font-size: 13px;
+}
 .paths {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
 }
-.paths line {
+.paths path {
+  fill: none;
   stroke: #56637b;
   stroke-width: 2;
   stroke-dasharray: 4 5;
@@ -1733,7 +1771,7 @@ html,
   line-height: 1.17;
   white-space: normal;
   width: max-content;
-  max-width: min(23cqw, 57cqh);
+  max-width: 146px;
   overflow-wrap: anywhere;
   background: #070c19e8;
   border-radius: 6px;
@@ -1995,11 +2033,6 @@ html,
   .need {
     min-height: 25px;
     font-size: 11px;
-  }
-  .constellation {
-    min-height: 185px;
-    --orb: clamp(33px, min(7cqw, 16cqh), 60px);
-    --nodeFont: 11px;
   }
   .nodeName {
     top: calc(100% + 3px);

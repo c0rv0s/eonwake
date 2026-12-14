@@ -35,6 +35,20 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(
     (async () => {
       const cache = await caches.open(cacheName)
+      // Prefer the deployed single-file game on launch. Keep the last
+      // complete install for offline, slow, and failed navigations.
+      if (file === entry) {
+        const abort = new AbortController()
+        const timer = setTimeout(() => abort.abort(), 4000)
+        try {
+          const live = await fetch(request, { cache: 'no-store', signal: abort.signal })
+          if (live.ok && !live.redirected && live.headers.get('content-type')?.includes('text/html'))
+            return live
+        } catch {
+        } finally {
+          clearTimeout(timer)
+        }
+      }
       return (await cache.match(file)) || fetch(request)
     })(),
   )

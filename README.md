@@ -1,16 +1,16 @@
-# Eonwake 0.2.5
+# Eonwake 0.3.0
 
 An offline, single-player strategy game. Begin with one Warrior on your capital. You control a 3×3 area and see one tile beyond it in every direction. Explore, grow cities, choose a research path and fight for control of planets and their orbits.
 
 ## Play
 
-[Play Eonwake](https://c0rv0s.github.io/eonwake/) in a modern browser. To install it, choose **Install** in the browser menu or **Share → Add to Home Screen** in Safari on iPhone. Let the first online visit finish loading before playing offline.
+[Play Eonwake](https://c0rv0s.github.io/eonwake/) in a modern browser. To install it, choose **Install** in the browser menu or **Share → Add to Home Screen** in Safari on iPhone. Let the first online visit finish loading before playing offline. The main menu shows your version. The installed game checks for updates on launch, on return, on reconnect and every ten minutes while visible. A download during play takes effect at the main menu.
 
 Your campaign saves locally. Keep playing in the same browser or installed app. Saves do not sync between devices, the website, and the native app. Private browsing and embedded previews can lose saves when closed.
 
 For a standalone copy, open **Native/Eonwake.html**. It includes all the code, art and sound. Keep it in the same location for autosaves. The native Mac app has its own save in Application Support.
 
-On a Mac running macOS 14 or later, **Build-and-Play.command** uses the included game and the installed Apple compiler to build a local app. It opens the browser edition if the compiler is unavailable. You can also open **Eonwake.xcodeproj** and run a shared scheme.
+On macOS 14 or later, double-click **Install-Eonwake.command** to install and open the game in your Applications folder. **Build-and-Play.command** uses the included game and the installed Apple compiler to build a local app. It opens the browser edition if the compiler is unavailable. You can also open **Eonwake.xcodeproj** and run a shared scheme.
 
 Choose **New game**, a mode, a tribe and world settings. Scroll the settings vertically and swipe any long row sideways. Each homeworld supports 1–15 local rivals. Tiny (10×10), Small (16×16), Medium (20×20), Large (24×24), XLarge (32×32) and Massive (40×40) retain their original dimensions. On Tiny with 9 or more rivals, some rival capitals start along the board edge. At 15 rivals, every square belongs to a starting territory. Confirming a replacement overwrites the current save. New games start on the ground in both eras.
 
@@ -32,7 +32,7 @@ Earlier saves keep their original planets and orbits. Each point of saved insigh
 
 ## Read the board
 
-Units slide between tiles facing down-left or down-right. Most reveal the eight neighboring tiles. Skywings, Drones, Needle wasps, Sprites and Scout ships see two tiles away. Rafts, Rammers and Battleships see one. Explored tiles stay visible. Optics adds three steps to city scouting expeditions. Radar lets aircraft and Scout ships detect spies two tiles away.
+Units slide between tiles facing down-left or down-right. Most reveal the eight neighboring tiles. Skywings, Drones, Needle wasps, Sprites and Scout ships see two tiles away. Rafts, Rammers and Battleships see one. Explored tiles stay visible. Optics adds three steps to city scouting expeditions. Standing on a mountain gives two rings of sight. Radar adds two attack for aircraft and Scout ships. New units reveal the terrain around them immediately.
 
 Ready units have a pale outline. Gray units have moved or waited. A moved unit can still attack a red target if its class allows it. Hold a target to see damage on each side. A skull means the unit will fall. Release without attacking, or tap to strike.
 
@@ -55,7 +55,22 @@ A soft outline marks usable resources even when you have zero crowns. Mines requ
 | 4 | Three population | Claim free tiles in the second ring |
 | 5 and higher | Garden gives one crown per turn and 250 points | Giant or a lineage guardian |
 
-Research, construction, units and fleets spend the same crowns. Research has eight discoveries in each of ten ages, from Dawn to Interstellar. Green indicates learned discoveries, gold indicates available choices, purple means you need more crowns, and gray indicates missing prerequisites. Select a locked discovery to follow its dependencies. Research stays open after a purchase.
+An active city earns its level in crowns each turn. Capitals, Workshops and Gardens add one each. Harvesting fruit, fish or wildlife costs 2 crowns for 1 population. Harvesters gain an extra population. Grow a forest on an empty meadow with Foraging. Steel lets you burn a bare forest into wheat.
+
+| Improvement | Where to build | Yield |
+| --- | --- | --- |
+| Farm | Wheat field | 2 population |
+| Lumber mill | Forest | 1 population |
+| Mine | Crystal on a mountain | 2 population |
+| Windmill or sawmill | Meadow beside farms or lumber mills respectively | 1 population per matching neighbor |
+| Forge | Meadow beside mines | 2 population per mine |
+| Shipyard, factory or university | Meadow beside harbors, forges or sawmills, or academies respectively | 2 population per matching neighbor |
+| Market | Meadow beside processing buildings | 1 crown per adjacent processing level each turn |
+| Temple | Meadow, mountain, forest or ocean | Costs 20 crowns, grants 1 population and 100 points, then gains 100 points every 3 active turns up to 500 |
+
+All eight neighbors count. A level-two sawmill and level-three forge give an adjacent market 5 crowns per turn. Removing a building adjusts nearby yields, and restores wheat or ore underneath. Lost population must be replaced before the city can grow again. Earned level rewards remain.
+
+Research, construction, units and fleets spend the same crowns. Each additional city adds 25% of the base research price, rounded up. Prices stop rising at 12 cities. Research has eight discoveries in each of ten ages, from Dawn to Interstellar. Pan the connected web, tap an age to jump there or select **Fit all** to see every branch. Green indicates learned discoveries, gold indicates available choices, purple means you need more crowns, and gray indicates missing prerequisites. Select a locked discovery to follow its dependencies. Research stays open after a purchase.
 
 Each of the 100 tribes has a lineage, a traditional bonus and a visual identity. Five lineages have eight more discoveries each. Select terrain to use the special actions.
 
@@ -69,6 +84,10 @@ Each of the 100 tribes has a lineage, a traditional bonus and a visual identity.
 
 ## Battles and espionage
 
+Riding unlocks roads on friendly or neutral land for 2 crowns per tile. Cities connect automatically. Each step between connected tiles costs half a movement point. The bonus stops at enemy borders. Masonry lets you span one water tile with a bridge for 5 crowns.
+
+A shield around the health number indicates a defensive bonus. After a kill, melee attackers advance if the tile is passable. A Horseman gets one escape move after striking. A Knight can attack again after each kill until a defender survives or there are no adjacent targets.
+
 Most units can move and attack on the same turn. Surviving enemies in range can counterattack. Guards stop cavalry, cavalry hunts archers and siege units, archers punish line troops, and line troops break guards. Siege units must stay still to fire. Units that rest without moving recover health. Every two kills promote a veteran.
 
 Ground units must enter a friendly, active Harbor to embark. Boarding and landing end movement. A fresh raft is unarmed. An upgrade uses the rest of the turn. Landing restores the original passenger with its experience and proportionate damage. The ship is left behind.
@@ -79,7 +98,9 @@ Ground units must enter a friendly, active Harbor to embark. Boarding and landin
 | Rammer | Shipwrights | 8 | Close combat and a bonus against Battleships |
 | Battleship | Shipyards | 15 | Heavy armor and long range against Scouts. Stay still to fire |
 
-Research Espionage and train a Spy. Move next to a rival city, then choose Infiltrate to disrupt the city, steal crowns or raise dissidents. A Spy is hidden on land until detected by an adjacent Scout ship, nearby Watchtowers, direct contact or a mission. Cyber Warfare unlocks the same operations from Empire against discovered enemy cities, even on other worlds. Encryption blocks remote access. Spies can still act in person.
+Research Espionage and train a Spy. An enemy sees a hidden spy only by trying to end a move on its square. Move next to a rival city and tap it to raid, even if a defender is inside. This consumes the Spy, steals up to 18 crowns (24 with Signals) and raises up to two dissidents on free land. Cyber Warfare lets you choose sabotage, theft or an uprising in a discovered rival city from anywhere. Encryption blocks remote missions.
+
+After researching Diplomacy, open **Empire → Rivals**. A peace treaty prevents attacks and captures for both players. You can change it once per turn. An embassy costs 8 crowns and earns 2 per turn, or 4 during peace. Radio and Star commerce increase embassy income.
 
 ## Planet and orbit
 
@@ -127,12 +148,14 @@ Node 22 or later is sufficient. No package installation is needed. Rebuild after
 ```sh
 npm run build
 npm test
+npm run balance
 ```
 
 On macOS, `npm run mac` rebuilds and signs the local app for the current machine. Both Apple targets host the same game in SwiftUI and WebKit. The browser and native editions use one independent save slot apiece. Version 2 saves retain discovery IDs and pending choices. Older fleets receive orbital positions and embarked troops receive rafts.
 
 The build generates **Native/Eonwake.html** and the installable edition in **docs/**. GitHub Pages serves that directory from the main branch. Commit the regenerated files together. The service worker versions its offline cache from the contents of the game, manifest, icons and worker. Use HTTPS or localhost to test installation.
 
+- Game/economy.mjs calculates improvement yields and terrain actions. Game/diplomacy.mjs handles treaties and embassies. Tools/balance.mjs compares full-health matchups on level terrain against the damage preview.
 - Game/engine.mjs handles generation, growth, recruitment, movement, combat, turn resolution and the computer players.
 - Game/playback.mjs records visible orders for turn playback and builds scouting routes from the survey results.
 - Game/content.mjs defines tribes, troops, technology and costs. Game/cultures.mjs and Game/espionage.mjs define lineage powers and covert missions.

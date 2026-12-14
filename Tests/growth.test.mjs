@@ -143,7 +143,7 @@ test('the fog renders land and water identically, including coastlines', () => {
       {
         canvas: { width: 1400, height: 1000 },
         measureText: () => ({ width: 52 }),
-        createRadialGradient: () => ({ addColorStop() {} }),
+        createLinearGradient: () => ({ addColorStop() {} }), createRadialGradient: () => ({ addColorStop() {} }),
       },
       {
         get(target, k) {
