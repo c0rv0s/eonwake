@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
 
 // Use an audio clock without a device. Every sound source must have a finite
-// lifetime, and the title screen must not retrigger the theme on every click.
+// lifetime, and menu interactions must never start music.
 function mixer() {
   const voices = []
   const fades = []
@@ -49,25 +49,21 @@ function mixer() {
   return { scope, voices, fades }
 }
 
-test('menu theme plays once per visit, responds to settings, and ends on its own', () => {
+test('enabling audio stays silent and returning to the menu fades gameplay music', () => {
   const { scope, voices, fades } = mixer()
-  scope.titleAudio(true)
-  scope.enableSound()
-  assert.equal(voices.length, 0)
   scope.configure({ music: true, effects: false })
-  const size = voices.length
-  assert(size > 0)
   scope.enableSound()
-  scope.titleAudio(true)
-  scope.play('orbital')
-  assert.equal(voices.length, size)
-  assert(voices.every((v) => v.endTime > v.startTime && v.endTime < 10))
-  scope.configure({ music: false, effects: true })
+  scope.enableSound()
+  scope.configure({ music: true, effects: false })
+  scope.play('tap')
+  assert.equal(voices.length, 0)
+  scope.theme(0)
+  const count = voices.length
+  assert(count > 0)
+  scope.fadeTheme()
+  scope.enableSound()
   assert.deepEqual(fades, [0])
-  scope.configure({ music: true, effects: true })
-  assert.equal(voices.length, size * 2)
-  scope.titleAudio(false)
-  assert.deepEqual(fades, [0, 0])
+  assert.equal(voices.length, count)
 })
 
 test('era phrases and field effects play independently and never loop', () => {
@@ -76,6 +72,12 @@ test('era phrases and field effects play independently and never loop', () => {
   for (const age of [0, 5, 8, 10]) scope.theme(age)
   assert.equal(voices.length, 0)
   for (const kind of [
+    'tap',
+    'turn',
+    'build',
+    'coin',
+    'tech',
+    'victory',
     'move',
     'forest',
     'sail',
@@ -104,4 +106,31 @@ test('era phrases and field effects play independently and never loop', () => {
     const phrase = voices.splice(0)
     assert(phrase.length && phrase.every((v) => v.endTime > v.startTime && v.endTime < 6), age)
   }
+})
+
+test('first contact plays one distinct greeting per lineage and respects music settings', () => {
+  const { scope, voices, fades } = mixer()
+  const ids = Array.from({ length: 10 }, (_, i) => i)
+  scope.enableSound()
+  scope.contactMusic(ids)
+  assert.equal(voices.length, 0)
+  scope.configure({ music: true, effects: false })
+  const rhythms = new Set()
+  for (const id of ids) {
+    scope.contactMusic([id, id])
+    const cue = voices.splice(0)
+    assert(cue.length && cue.every(v => v.endTime > v.startTime && v.endTime < 3))
+    const tick = 60 / 104 / 4
+    const start = Math.min(...cue.map(v => v.startTime))
+    const onsets = cue.map(v => Math.round((v.startTime - start) / tick))
+    for (const beat of [0, 4, 8, 12]) assert(onsets.includes(beat), id)
+    assert.deepEqual(onsets.filter(t => t < 4), onsets.filter(t => t >= 8 && t < 12).map(t => t - 8))
+    rhythms.add(onsets.join())
+  }
+  assert.equal(rhythms.size, ids.length)
+  scope.contactMusic(ids)
+  assert(voices.some(v => v.startTime > 5))
+  assert(voices.every(v => v.endTime < 7))
+  scope.configure({ music: false, effects: true })
+  assert.equal(fades.length, 11)
 })

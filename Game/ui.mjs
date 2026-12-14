@@ -172,7 +172,7 @@ import {
   defenseControls,
 } from './system.mjs'
 import { icon, techArt } from './icons.mjs'
-import { configure, enableSound, play, titleAudio, theme } from './sound.mjs'
+import { configure, contactMusic, enableSound, play, fadeTheme, theme } from './sound.mjs'
 import { reportStyle, importantReports, replayTiming, watchOrders } from './feedback.mjs'
 
 const by = (id) => document.getElementById(id)
@@ -329,6 +329,7 @@ function showContacts() {
   if (!discovered.length) return
   for (const p of discovered) introduced.add(p)
   introductions.push(...discovered)
+  contactMusic(discovered.map((p) => faction(p).f))
   const panel = by('introductions')
   const group = introductions.length > 1
   const title = group ? `<div class="over gold">You met ${introductions.length} tribes</div>` : ''
@@ -1675,7 +1676,7 @@ function home() {
   onTitle = true
   dismissContacts()
   dismissBrief()
-  titleAudio(true)
+  fadeTheme()
   draft = null
   pointers.clear()
   clearEffects()
@@ -1703,7 +1704,6 @@ function home() {
 function resume() {
   if (!state) return
   onTitle = false
-  titleAudio(false)
   close()
   toast('')
   fit()
@@ -1713,7 +1713,7 @@ function resume() {
 function options() {
   const tog = (k, label) =>
     btn('toggle:' + k, label + ' · ' + (prefs[k] ? 'On' : 'Off'), prefs[k] ? 'active' : '')
-  return `<div class="over">Audio</div><div class="choice">${tog('effects', 'Sound effects')}${tog('music', 'Menu & era themes')}</div>
+  return `<div class="over">Audio</div><div class="choice">${tog('effects', 'Sound effects')}${tog('music', 'Music')}</div>
     <div class="over">Display</div><div class="choice">${tog('reduced', 'Reduced motion')}${tog('hints', 'Early hints')}</div>`
 }
 function preferences() {
@@ -1961,16 +1961,15 @@ function beginCampaign() {
   state = newGame({ ...draft, seed: Math.floor(Math.random() * 1e7) })
   draft = null
   onTitle = false
-  titleAudio(false)
   undoStack = []
   readEvent = reported = 0
   activeTech = 'writing'
   researchView = null
   lastUnit = 0
   plan = false
-  visit(0)
   if (prefs.music) theme(player().age)
   else play('age')
+  visit(0)
   toast(faction(player()).name + '  ·  ' + settings[state.size].name)
   save()
 }

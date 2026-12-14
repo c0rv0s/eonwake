@@ -163,7 +163,7 @@ With ready ships in orbit, select **Strike** or **Land** on the surface. Tap suc
 
 Drag to pan. Pinch or use the mouse wheel to zoom. The campaign menu has map centering, territory highlighting, settings and undo. Undo covers the last twelve orders of the current turn. Empire lists cities, rivals, events, budget and automatic ground orders.
 
-In Settings, **Sound effects** and **Menu & era themes** work independently. Effects start on. Footsteps, rustling forests, water, combat and spacecraft each have distinct sounds. Music starts off. When enabled, the title theme plays once per menu visit after your first interaction. A short phrase plays when you start a campaign or enter a new age. There is no music loop.
+In Settings, **Sound effects** and **Music** work independently. Effects start on. Footsteps, rustling forests, water, combat and spacecraft each have distinct sounds. Music starts off. The menu has no music. When music is enabled, a short phrase plays when you start a campaign or enter a new age. First contact plays a short greeting for each lineage. There is no music loop.
 
 | Key | Action |
 | --- | --- |
