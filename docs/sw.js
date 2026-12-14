@@ -2,7 +2,7 @@
 // leave other projects hosted on this origin alone.
 const root = self.registration.scope
 const prefix = 'eonwake:' + root + ':'
-const cacheName = prefix + 'c15f6c5e559fde66'
+const cacheName = prefix + '10e68e96e8a230a0'
 const files = ["index.html","manifest.webmanifest","icon-180.png","icon-192.png","icon-512.png","maskable.png"].map((name) => new URL(name, root).href)
 const entry = new URL('index.html', root).href
 

@@ -3508,30 +3508,26 @@ export function tilePortrait(context, s, w, t) {
     } else feature(t, pal, random(s.seed + 73 * t.i), false)
   })
 }
-// The two diamonds below a city share a strip of screen space with its name.
-// Reserve the actual room needed on either side, including unharvested goods.
+// Keep the plate on the front edge, even with units on all three adjacent tiles.
 export function cityLabelOffset(t, w, viewer, span, dest) {
-  let min = -Infinity,
-    max = Infinity
-  const half = span / 2
+  let left = 50,
+    right = 50,
+    y = 21
   for (const i of t.n) {
     const a = w.tiles[i]
     if (!a.seen || a.q + a.r <= t.q + t.r) continue
     const unit = visibleUnitAt(w, viewer, a)
     if (a.q !== t.q && a.r !== t.r) {
-      if (unit || a.city || a.site || a.type === 'peak') return roofOffset(t)
+      if (unit || a.city || a.site || a.type === 'peak') y = 15
       continue
     }
     const margin = unit ? 27 : a.city || a.site || a.work ? 31 : a.res ? 24 : dest.has(i) ? 12 : 0
-    if (!margin) continue
-    if (a.q === t.q) min = margin - 50 + half
-    else max = 50 - margin - half
+    if (a.q === t.q) left -= margin
+    else right -= margin
   }
-  if (min > max) return roofOffset(t)
-  return [Math.max(min, Math.min(0, max)), 21]
-}
-function roofOffset(t) {
-  return [0, -Math.max(72, 76 * citySize(t.city.level).height + 14)]
+  const width = Math.min(span, left + right, 2 * (Math.min(left, right) + 10))
+  const x = Math.max(width / 2 - left, Math.min(0, right - width / 2))
+  return [x, y, width]
 }
 const cityFont = '600 11.5px -apple-system, BlinkMacSystemFont, sans-serif'
 function cityNameplate(s, w, t, x, y, k, dest) {
@@ -3541,32 +3537,15 @@ function cityNameplate(s, w, t, x, y, k, dest) {
   let text = name + ' ' + city.level
   c.font = cityFont
   const measure = () => (c.measureText(text).width + (city.home ? 24 : 12)) * zoom
-  let span = measure(),
-    squeeze = 1
-  let [dx, dy] = cityLabelOffset(t, w, human(s), span, dest)
-  if (dy < 0) {
-    // Keep the name at the foot of the city if a modest squeeze will fit it.
-    // A compact crest is the fallback when the space behind is busy too.
-    const behind = at(w, t.q - 1, t.r - 1)
-    const blocked =
-      behind?.seen &&
-      (behind.res ||
-        behind.site ||
-        behind.city ||
-        behind.work ||
-        visibleUnitAt(w, human(s), behind) ||
-        dest.has(behind.i))
-    if (blocked || span <= 58) {
-      if (span > 58) {
-        text = String(city.level)
-        span = measure()
-      }
-      squeeze = Math.min(1, 44 / span)
-      ;[dx, dy] = cityLabelOffset(t, w, human(s), span * squeeze, dest)
-    }
+  let span = measure()
+  const [dx, dy, width] = cityLabelOffset(t, w, human(s), span, dest)
+  if (span > width * 1.4) {
+    text = name.slice(0, 3) + ' ' + city.level
+    span = measure()
   }
+  const squeeze = Math.min(1, width / span)
   group(x + dx, y + dy, zoom, () => {
-    if (dy > 0) c.scale(squeeze, 1)
+    c.scale(squeeze, 1)
     label(0, 0, text, faction(s.players[city.owner]).color, 11.5, '#10223cdd', city.home, city)
   })
 }

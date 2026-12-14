@@ -223,7 +223,7 @@ test('labels clear loot beside a unit, rival growth never paints and a slide sta
   const { s, w, p, one, at, city } = field()
   const u = E.recruit(s, w, p, at(0, 1), 'guard', true)
   at(1, 0).res = 'fruit'
-  assert(cityLabelOffset(city, w, p, 80, new Set())[1] < 0)
+  assert.deepEqual(cityLabelOffset(city, w, p, 80, new Set()), [1.5, 21, 49])
   w.units = []
   assert(cityLabelOffset(city, w, p, 80, new Set())[0] < 0)
   const operations = []

@@ -193,7 +193,9 @@ test('ordinary map pieces shrink while giants stay full size, cities grow and na
   }
   assert(cityLabelOffset(home, w, p, 115, new Set())[0] < 0)
   E.recruit(s, w, p, at(0, 1), 'guard', true)
-  assert(cityLabelOffset(home, w, p, 115, new Set())[1] < 0)
+  assert.deepEqual(cityLabelOffset(home, w, p, 115, new Set()), [0, 21, 46])
+  E.recruit(s, w, p, at(1, 1), 'guard', true)
+  assert.deepEqual(cityLabelOffset(home, w, p, 115, new Set()), [0, 15, 46])
 })
 
 test('only visible objects or real orders make a square selectable', () => {
