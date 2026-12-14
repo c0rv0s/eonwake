@@ -193,7 +193,7 @@ const discoveries = [
     'tree',
   ],
   ['mining', 'Mining', 0, 5, '', 'Cross mountains for 2 tiles of sight. Mine Crystal deposits.', 'peak'],
-  ['sailing', 'Sailing', 0, 5, '', 'Build harbors. Enter a friendly one to board a raft.', 'sail'],
+  ['sailing', 'Sailing', 0, 5, '', 'Build harbors on the coast. Enter a friendly one to board a raft.', 'sail'],
   ['cultivation', 'Agriculture', 0, 4, '', 'Build farms on wheat fields for 2 population.', 'wheat'],
   ['archery', 'Archery', 0, 5, 'forestry', 'Recruit ranged archers.', 'eye'],
   ['boatcraft', 'Seamanship', 0, 6, 'sailing', 'Upgrade a raft to a fast ranged Scout ship.', 'sail'],
@@ -287,7 +287,7 @@ const discoveries = [
     'sail',
   ],
   ['dragoon', 'Dragoons', 3, 15, 'powder riding', 'Recruit mobile mounted marksmen.', 'horse'],
-  ['navigation', 'Navigation', 3, 14, 'optics', 'Ships and rafts move one extra tile.', 'route'],
+  ['navigation', 'Navigation', 3, 14, 'optics ramming', 'Ships and rafts can enter ocean tiles and move one extra tile.', 'route'],
   ['banking', 'Banking', 3, 14, 'guilds', 'Markets cost 2 fewer crowns.', 'gold'],
   ['cannon', 'Field guns', 3, 15, 'powder siege', 'Build bombards to break hardened defenses.', 'burst'],
 

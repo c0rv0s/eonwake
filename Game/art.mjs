@@ -24,6 +24,7 @@ import {
   canPromote,
   occupation,
 } from './engine.mjs'
+import { isCoast } from './economy.mjs'
 import { miniature } from './miniatures.mjs'
 import { tribes, boats, airborne, troops } from './content.mjs'
 let c
@@ -3267,17 +3268,68 @@ export function portrait(context, f, type = 'guard', scale = 1) {
   c.restore()
 }
 export const elevation = (t) => (!t.seen ? 11 : t.type === 'water' ? 0 : t.type === 'peak' ? 16 : 11)
-const backEdges = [corners[3], corners[0], corners[1]]
-function terrain(t, pal, zoom) {
+// Reuse irregular triangle fans so the ground stays fixed while panning and zooming.
+const groundPatterns = Array.from({ length: 128 }, (_, i) => {
+  const rng = random(9587 + i)
+  const center = [(rng() - 0.5) * 32, (rng() - 0.5) * 20]
+  const rim = []
+  for (const [j, a] of corners.entries()) {
+    rim.push(a)
+    if (rng() < 0.45) {
+      const b = corners[(j + 1) % 4]
+      const f = 0.25 + rng() * 0.5
+      rim.push([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f])
+    }
+  }
+  const light = rng() * 6 - 3
+  return rim.map((a, j) => ({
+    points: [a, rim[(j + 1) % rim.length], center],
+    shade: Math.round(light + rng() * 13 - 6.5),
+  }))
+})
+
+const shallows = ['#66c9ee', '#70d2f2', '#7bdaf6']
+const ocean = ['#398adb', '#449ce5', '#54acec']
+
+// Each bit marks an edge facing land or shallower water.
+const shelves = Array.from({ length: 16 }, (_, mask) => {
+  const point = (q, r) => [(q - r) * halfWidth, (q + r - 1) * step]
+  return [0.12, 0.27].map(depth => {
+    const top = mask & 1 ? depth : 0
+    const right = mask & 2 ? 1 - depth : 1
+    const bottom = mask & 4 ? 1 - depth : 1
+    const left = mask & 8 ? depth : 0
+    return [point(left, top), point(right, top), point(right, bottom), point(left, bottom)]
+  })
+})
+
+function waterSurface(w, t, overlap) {
+  const coast = isCoast(w, t)
+  const colors = coast ? shallows : ocean
+  let mask = 0
+  for (const i of t.n) {
+    const a = w.tiles[i]
+    if (!a.seen || (a.q !== t.q && a.r !== t.r)) continue
+    if ((a.type === 'water' || a.bridge) && (coast || !isCoast(w, a))) continue
+    if (a.r < t.r) mask |= 1
+    else if (a.q > t.q) mask |= 2
+    else if (a.r > t.r) mask |= 4
+    else mask |= 8
+  }
+  if (!mask) return poly(corners, colors[0], colors[0], overlap)
+  poly(corners, colors[2], colors[2], overlap)
+  poly(shelves[mask][0], colors[1], colors[1], overlap)
+  poly(shelves[mask][1], colors[0], colors[0], overlap)
+}
+
+function terrain(w, t, pal, zoom) {
   let water = t.seen && (t.type === 'water' || !!t.bridge),
     ice = t.seen && t.type === 'ice',
     // Keep the hidden base at sea level so it cannot paint over a surveyed coast.
     h = t.seen ? elevation(t) : 0
   let [x, y] = pos(t)
-  let col = water ? '#3fa5e3' : pal[0]
-  let exposed = !t.seen
-  if (ice) col = '#a0e5fa'
-  if (exposed) col = '#d4e4f3'
+  const exposed = !t.seen
+  const col = exposed ? '#d4e4f3' : ice ? '#a0e5fa' : pal[0]
   let basecol = water ? '#245599' : ice ? '#529cd1' : exposed ? '#a1bbd7' : '#c58b57'
   let base = h + 29
   group(x, y - h, 1, () => {
@@ -3301,14 +3353,11 @@ function terrain(t, pal, zoom) {
       poly(corners, '#d0e1f2', '#c2d8ed', 1)
       return
     }
-    if (!zoom) return poly(corners, col, water ? '#2478ac91' : ice ? '#efffff' : '#343a275e', 0.95)
-    // Cover dark antialiasing seams with the surface color. Each shared
-    // edge gets one fine line up close, fading away at overview scale.
-    poly(corners, col, col, Math.min(1.6, 1.25 / zoom))
-    if (zoom > 0.35) {
-      c.globalAlpha = Math.min(0.065, (zoom - 0.35) * 0.11)
-      line(backEdges, water ? '#074672' : ice ? '#398fb5' : '#233514', Math.min(1, 1.15 / zoom))
-    }
+    const overlap = 1.3 / (zoom || 1)
+    if (water) return waterSurface(w, t, overlap)
+    poly(corners, col, col, overlap)
+    const pattern = groundPatterns[Math.imul(t.i + 1, 0x9e3779b1) >>> 25]
+    for (const { points, shade } of pattern) poly(points, tint(col, shade))
   })
 }
 // Low-poly cumulus with an icy underside, a sunlit cap and a soft shadow.
@@ -3501,7 +3550,7 @@ export function tilePortrait(context, s, w, t) {
   group(c.canvas.width / 2, c.canvas.height * (tall ? 0.73 : 0.63), tall ? 0.94 : 1.16, () => {
     c.lineJoin = c.lineCap = 'round'
     c.translate(-x, elevation(t) - y)
-    terrain(t, pal)
+    terrain(w, t, pal)
     if (t.city) {
       const p = s.players[t.city.owner]
       group(x, y - elevation(t), 1, () => skyline(t, faction(p), p.age, pal))
@@ -3737,7 +3786,7 @@ export function paintBoard(ctx, s, w, view) {
     )
   })
   const sorted = visible.slice().sort((a, b) => a.q + a.r - (b.q + b.r))
-  for (let t of sorted) terrain(t, localPalette(t.zone), k)
+  for (let t of sorted) terrain(w, t, localPalette(t.zone), k)
   drawRoads(w, visible)
   // Mist sits behind every explored landmark, border and interaction marker.
   for (const t of sorted) if (!t.seen) fog(w, t, random(s.seed + 73 * t.i))
@@ -4611,7 +4660,7 @@ export function titleScene(ctx, w, h) {
         tiles.push({ q, r, i: tiles.length, seen: true, type: q === 1 && r === 0 ? 'water' : 'plain' })
     for (const t of tiles) t.n = tiles.filter((a) => a !== t && distance(t, a) === 1).map((a) => a.i)
     const ordered = tiles.slice().sort((a, b) => a.q + a.r - b.q - b.r)
-    for (const t of ordered) terrain(t, palettes[0])
+    for (const t of ordered) terrain({ tiles }, t, palettes[0])
     mountain(-11, -69, 1.26, '#7f7290')
     mountain(22, -68, 0.82)
     for (const [x, y, k] of [

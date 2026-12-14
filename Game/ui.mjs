@@ -4,6 +4,7 @@ import {
   workLevel,
   workPopulation,
   fitsHere,
+  isCoast,
   landscape,
   canShape,
   bridgeSpan,
@@ -1323,6 +1324,8 @@ function infoCard() {
             !ready,
           )
         }
+        if (u.boat && !has(p, 'navigation') && around(w, t).some(a => a.seen && a.type === 'water' && !isCoast(w, a)))
+          actions += btn('tech:navigation', icon('lock', 14) + 'Ocean · Navigation')
         if (u.boat === 'raft' && u.type !== 'spy')
           actions += btn('refit', icon('sail', 17) + 'Upgrade raft', 'yellow')
         if (u.type === 'spy' && !u.boat) {
@@ -1367,7 +1370,7 @@ function infoCard() {
       }
     } else {
       const terrain = {
-        water: 'Ocean',
+        water: isCoast(w, t) ? 'Coast' : 'Ocean',
         ice: 'Frozen sea',
         peak: 'Mountain',
         forest: 'Forest',
@@ -1751,7 +1754,7 @@ function fieldGuide() {
     <h3>Move and fight</h3><p>Moving beside a hostile force ends your move, even on a road. Spies and flying units ignore this zone of control. Spies see two rings, even on a raft. Research Riding to build roads on your land or neutral ground for 2 crowns per tile. All units move twice as far along roads and cities. Your last half-step can leave the road or cross into enemy territory. Mountains, flying units and Scout ships reveal two rings. Most units see one. Hold a red target to preview damage to both units. A skull means defeat. Release to cancel or tap to attack. Most units can move and attack. Survivors can counterattack in range. A shield marks extra defense.</p>
     <h3>Close combat</h3><p>Melee attackers advance into a defeated enemy’s tile when they can enter it. Horsemen can move once more after attacking. Knights can keep hitting adjacent enemies until one survives. Giants, Catapults, Bombards and Battleships must stay still to attack. Artillery can move and fire in the same turn. Guards stop cavalry. Cavalry hunts archers and siege units. Archers beat line troops, who in turn break guards. Units that stay still recover health. After three ground kills, select Veteran from your next turn onward for a full heal and +5 maximum HP. This one-time promotion is free even after you act. Boat kills never count. Giants, lineage guardians, spies and aircraft cannot promote. Mysticism unlocks Mindbenders. Stay still and tap an adjacent enemy to convert it. Logistics lets you disband a unit for half its cost, rounded down.</p>
     <p>Move a ground unit onto a village or enemy city. On your next turn, select the unit and choose Capture. This takes its entire turn. Moving away ends the occupation. Defend occupied cities before ending your turn. Mountains stop movement after entry. Research Mining for mountains.</p>
-    <h3>Cross the ocean</h3><p>Research Sailing, harvest any fish, then build a Harbor on water in your territory. Step onto your active Harbor to board an unarmed raft. Upgrade it to a ranged Scout ship, melee Rammer or armored Battleship after researching the corresponding hull. Scouts outrange Rammers, Rammers break Battleships, and Battleships outrange Scouts. A refit lets you move immediately. Battleships deal 3 splash damage to enemies around the target. Landing restores the original passenger.</p>
+    <h3>Cross the ocean</h3><p>Light blue water next to land is Coast. Research Sailing, harvest any fish, then build a Harbor on your coast. Research Navigation to enter darker Ocean tiles. All frozen water is walkable. Step onto your active Harbor to board an unarmed raft. Upgrade it to a ranged Scout ship, melee Rammer or armored Battleship after researching the corresponding hull. Scouts outrange Rammers, Rammers break Battleships, and Battleships outrange Scouts. A refit lets you move immediately. Battleships deal 3 splash damage to enemies around the target. Landing restores the original passenger.</p>
     <h3>Diplomacy</h3><p>Open Empire → Rivals to make peace with a known tribe or end a treaty. You can change each treaty once per turn. Embassies earn two crowns per turn, doubled during peace.</p>
     <h3>Espionage</h3><p>Move a Spy beside a rival city and tap the city to raid it. The spy is lost. Take up to 18 crowns and raise up to two dissidents who act next turn. Only ending a move on a spy’s tile reveals it. Cyber Warfare lets you sabotage a city, steal, raise dissidents, intercept maps or jam defenders. Target each city once per turn. Each extra mission adds 4 crowns to the price until next turn. Encryption blocks remote missions. You can still send a spy.</p>
     <h3>Build an economy</h3><p>Usable resources glow even while you save up crowns. Harvest fruit, fish or wildlife. Research Mining to build mines on mountains with Crystal deposits. Farm wheat and log forests. With Forestry, chop a bare forest for 1 crown. Connect a city to your original capital for 1 population at each end. Roads and friendly harbors on connected water carry trade. A harbor must touch a city or its road network. Each city can have one of each processor and one market. Place windmills by farms, sawmills by lumber mills, and forges by mines. Markets earn a crown per adjacent processing level. Temples gain 100 points every three turns up to level five. Growth raises income. Pick a bonus each time a city grows. Choose income or scouting at level 2, five crowns or city walls at level 3, and a second ring or three population at level 4. From level 5 on, take a Garden for income and 250 points or summon a Giant. Starred lineages have a unique guardian instead. Crowns pay for research, construction, troops and fleets. Tap the crown counter to review income.</p>
@@ -2692,7 +2695,7 @@ function cityPanel() {
     'Level ' + c.level + ' · ' + c.pop + ' / ' + capacity(c) + ' population',
     c.name,
     `<div class="col">
-    <p>Trade with your original capital adds 1 population at each end. Place harbors beside a city or connect them by road. Each city can build one of each processor and one market.</p>
+    <p>Trade with your original capital adds 1 population at each end. Build harbors on the coast beside a city or connect them by road. Each city can build one of each processor and one market.</p>
     ${c.trade ? '<small>Trade routes · +' + c.trade + ' population</small>' : ''}
     <h3>${cityGold(c, player())} crowns per turn</h3>
     ${state.size !== 'hearth' && c.owner === 0 ? btn('defense:' + t.i + ':' + w.id, icon('shield', 17) + 'Orbital defenses', 'cyan') : ''}
@@ -2713,7 +2716,7 @@ function cityPanel() {
                       ? 'tree'
                       : 'flag',
             ) +
-              `<div class="grow">${resources[v.res] || works[v.work]?.[0] || { plain: 'Meadow', peak: 'Highlands', forest: 'Forest', water: 'Ocean', ice: 'Frozen sea', bridge: 'Bridge' }[v.type]}<small>${[
+              `<div class="grow">${resources[v.res] || works[v.work]?.[0] || { plain: 'Meadow', peak: 'Highlands', forest: 'Forest', water: isCoast(w, v) ? 'Coast' : 'Ocean', ice: 'Frozen sea', bridge: 'Bridge' }[v.type]}<small>${[
                 ...(special.get(v) || []),
                 ...Object.keys(landscape)
                   .filter((k) => canShape(player(), v, t, k))

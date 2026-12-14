@@ -41,6 +41,15 @@ export function workGold(p, key, w, t) {
   return works[key][5]
 }
 
+// Derive the shoreline from current terrain so canals and raised islands update it.
+export function isCoast(w, t) {
+  if (t.type !== 'water' && !t.bridge) return false
+  return t.n.some((i) => {
+    const a = w.tiles[i]
+    return !a.bridge && a.type !== 'water' && a.type !== 'ice'
+  })
+}
+
 export function workFits(t, key) {
   if (t.city || t.work || t.site || t.bridge) return false
   if (key === 'gather') return ['fruit', 'game', 'fish'].includes(t.res)
@@ -51,6 +60,7 @@ export function workFits(t, key) {
 }
 export function fitsHere(w, p, t, key, home = w.tiles[t.claim]) {
   if (!workFits(t, key)) return false
+  if (key === 'port') return isCoast(w, t)
   if (!inputs[key] && key !== 'market') return true
   return workLevel(w, t, key, p.id) > 0 && !w.tiles.some((v) => v.parent === home?.i && v.work === key)
 }

@@ -3369,7 +3369,7 @@ const discoveries = [
     'tree',
   ],
   ['mining', 'Mining', 0, 5, '', 'Cross mountains for 2 tiles of sight. Mine Crystal deposits.', 'peak'],
-  ['sailing', 'Sailing', 0, 5, '', 'Build harbors. Enter a friendly one to board a raft.', 'sail'],
+  ['sailing', 'Sailing', 0, 5, '', 'Build harbors on the coast. Enter a friendly one to board a raft.', 'sail'],
   ['cultivation', 'Agriculture', 0, 4, '', 'Build farms on wheat fields for 2 population.', 'wheat'],
   ['archery', 'Archery', 0, 5, 'forestry', 'Recruit ranged archers.', 'eye'],
   ['boatcraft', 'Seamanship', 0, 6, 'sailing', 'Upgrade a raft to a fast ranged Scout ship.', 'sail'],
@@ -3463,7 +3463,7 @@ const discoveries = [
     'sail',
   ],
   ['dragoon', 'Dragoons', 3, 15, 'powder riding', 'Recruit mobile mounted marksmen.', 'horse'],
-  ['navigation', 'Navigation', 3, 14, 'optics', 'Ships and rafts move one extra tile.', 'route'],
+  ['navigation', 'Navigation', 3, 14, 'optics ramming', 'Ships and rafts can enter ocean tiles and move one extra tile.', 'route'],
   ['banking', 'Banking', 3, 14, 'guilds', 'Markets cost 2 fewer crowns.', 'gold'],
   ['cannon', 'Field guns', 3, 15, 'powder siege', 'Build bombards to break hardened defenses.', 'burst'],
 
@@ -4095,6 +4095,15 @@ function workGold(p, key, w, t) {
   return works[key][5]
 }
 
+// Derive the shoreline from current terrain so canals and raised islands update it.
+function isCoast(w, t) {
+  if (t.type !== 'water' && !t.bridge) return false
+  return t.n.some((i) => {
+    const a = w.tiles[i]
+    return !a.bridge && a.type !== 'water' && a.type !== 'ice'
+  })
+}
+
 function workFits(t, key) {
   if (t.city || t.work || t.site || t.bridge) return false
   if (key === 'gather') return ['fruit', 'game', 'fish'].includes(t.res)
@@ -4105,6 +4114,7 @@ function workFits(t, key) {
 }
 function fitsHere(w, p, t, key, home = w.tiles[t.claim]) {
   if (!workFits(t, key)) return false
+  if (key === 'port') return isCoast(w, t)
   if (!inputs[key] && key !== 'market') return true
   return workLevel(w, t, key, p.id) > 0 && !w.tiles.some((v) => v.parent === home?.i && v.work === key)
 }
@@ -4193,7 +4203,7 @@ function bridgeSpan(w, p, t, home) {
   return null
 }
 
-return {inputs,workName,workLevel,workPopulation,workGold,workFits,fitsHere,syncProcessors,templeSteps,templeCap,templePoints,matureTemples,landscape,canShape,bridgePrice,bridgeSpan}
+return {inputs,workName,workLevel,workPopulation,workGold,isCoast,workFits,fitsHere,syncProcessors,templeSteps,templeCap,templePoints,matureTemples,landscape,canShape,bridgePrice,bridgeSpan}
 })();
 const espionageModule=(()=>{
 const { hostile } = diplomacyModule
@@ -5627,6 +5637,7 @@ const {
   workGold: tileGold,
   workFits: tileFits,
   fitsHere,
+  isCoast,
   workPopulation,
   syncProcessors,
   templePoints,
@@ -6978,8 +6989,9 @@ function enters(p, u, t, w, from) {
   if (airborne(u)) return true
   if (t.type !== 'water')
     return t.type !== 'peak' || ['robot', 'paradox', 'golem', 'titan'].includes(u.type) || has(p, 'mining')
-  if (from?.type === 'water') return true
-  if (!from || t.work !== 'port' || !has(p, 'sailing')) return false
+  if (!from || (!has(p, 'navigation') && !isCoast(w, t))) return false
+  if (from.type === 'water') return true
+  if (t.work !== 'port' || !has(p, 'sailing')) return false
   const city = w.tiles[t.parent]?.city
   return city?.owner === p.id && !city.offline
 }
@@ -7778,8 +7790,8 @@ function autoWorld(s, w, p, opening = false, journeys) {
 }
 const critical = (
   'writing mining forestry math press masonry watch steel powder electric steam sailing cultivation ' +
-  'archery boatcraft radio flight computing ai fusion orbit sentries espionage warp plasma lances gates ascend ' +
-  'trade irrigation ramming guilds shipyards cyber robots medicine industry logistics shields'
+  'archery boatcraft trade ramming optics navigation radio flight computing ai fusion orbit sentries espionage warp plasma lances gates ascend ' +
+  'irrigation guilds shipyards cyber robots medicine industry logistics shields'
 ).split(' ')
 const strategies = {
   raider:
@@ -8807,6 +8819,7 @@ const {
   canPromote,
   occupation,
 } = engineModule
+const { isCoast } = economyModule
 const { miniature } = miniaturesModule
 const { tribes, boats, airborne, troops } = contentModule
 let c
@@ -12050,17 +12063,68 @@ function portrait(context, f, type = 'guard', scale = 1) {
   c.restore()
 }
 const elevation = (t) => (!t.seen ? 11 : t.type === 'water' ? 0 : t.type === 'peak' ? 16 : 11)
-const backEdges = [corners[3], corners[0], corners[1]]
-function terrain(t, pal, zoom) {
+// Reuse irregular triangle fans so the ground stays fixed while panning and zooming.
+const groundPatterns = Array.from({ length: 128 }, (_, i) => {
+  const rng = random(9587 + i)
+  const center = [(rng() - 0.5) * 32, (rng() - 0.5) * 20]
+  const rim = []
+  for (const [j, a] of corners.entries()) {
+    rim.push(a)
+    if (rng() < 0.45) {
+      const b = corners[(j + 1) % 4]
+      const f = 0.25 + rng() * 0.5
+      rim.push([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f])
+    }
+  }
+  const light = rng() * 6 - 3
+  return rim.map((a, j) => ({
+    points: [a, rim[(j + 1) % rim.length], center],
+    shade: Math.round(light + rng() * 13 - 6.5),
+  }))
+})
+
+const shallows = ['#66c9ee', '#70d2f2', '#7bdaf6']
+const ocean = ['#398adb', '#449ce5', '#54acec']
+
+// Each bit marks an edge facing land or shallower water.
+const shelves = Array.from({ length: 16 }, (_, mask) => {
+  const point = (q, r) => [(q - r) * halfWidth, (q + r - 1) * step]
+  return [0.12, 0.27].map(depth => {
+    const top = mask & 1 ? depth : 0
+    const right = mask & 2 ? 1 - depth : 1
+    const bottom = mask & 4 ? 1 - depth : 1
+    const left = mask & 8 ? depth : 0
+    return [point(left, top), point(right, top), point(right, bottom), point(left, bottom)]
+  })
+})
+
+function waterSurface(w, t, overlap) {
+  const coast = isCoast(w, t)
+  const colors = coast ? shallows : ocean
+  let mask = 0
+  for (const i of t.n) {
+    const a = w.tiles[i]
+    if (!a.seen || (a.q !== t.q && a.r !== t.r)) continue
+    if ((a.type === 'water' || a.bridge) && (coast || !isCoast(w, a))) continue
+    if (a.r < t.r) mask |= 1
+    else if (a.q > t.q) mask |= 2
+    else if (a.r > t.r) mask |= 4
+    else mask |= 8
+  }
+  if (!mask) return poly(corners, colors[0], colors[0], overlap)
+  poly(corners, colors[2], colors[2], overlap)
+  poly(shelves[mask][0], colors[1], colors[1], overlap)
+  poly(shelves[mask][1], colors[0], colors[0], overlap)
+}
+
+function terrain(w, t, pal, zoom) {
   let water = t.seen && (t.type === 'water' || !!t.bridge),
     ice = t.seen && t.type === 'ice',
     // Keep the hidden base at sea level so it cannot paint over a surveyed coast.
     h = t.seen ? elevation(t) : 0
   let [x, y] = pos(t)
-  let col = water ? '#3fa5e3' : pal[0]
-  let exposed = !t.seen
-  if (ice) col = '#a0e5fa'
-  if (exposed) col = '#d4e4f3'
+  const exposed = !t.seen
+  const col = exposed ? '#d4e4f3' : ice ? '#a0e5fa' : pal[0]
   let basecol = water ? '#245599' : ice ? '#529cd1' : exposed ? '#a1bbd7' : '#c58b57'
   let base = h + 29
   group(x, y - h, 1, () => {
@@ -12084,14 +12148,11 @@ function terrain(t, pal, zoom) {
       poly(corners, '#d0e1f2', '#c2d8ed', 1)
       return
     }
-    if (!zoom) return poly(corners, col, water ? '#2478ac91' : ice ? '#efffff' : '#343a275e', 0.95)
-    // Cover dark antialiasing seams with the surface color. Each shared
-    // edge gets one fine line up close, fading away at overview scale.
-    poly(corners, col, col, Math.min(1.6, 1.25 / zoom))
-    if (zoom > 0.35) {
-      c.globalAlpha = Math.min(0.065, (zoom - 0.35) * 0.11)
-      line(backEdges, water ? '#074672' : ice ? '#398fb5' : '#233514', Math.min(1, 1.15 / zoom))
-    }
+    const overlap = 1.3 / (zoom || 1)
+    if (water) return waterSurface(w, t, overlap)
+    poly(corners, col, col, overlap)
+    const pattern = groundPatterns[Math.imul(t.i + 1, 0x9e3779b1) >>> 25]
+    for (const { points, shade } of pattern) poly(points, tint(col, shade))
   })
 }
 // Low-poly cumulus with an icy underside, a sunlit cap and a soft shadow.
@@ -12284,7 +12345,7 @@ function tilePortrait(context, s, w, t) {
   group(c.canvas.width / 2, c.canvas.height * (tall ? 0.73 : 0.63), tall ? 0.94 : 1.16, () => {
     c.lineJoin = c.lineCap = 'round'
     c.translate(-x, elevation(t) - y)
-    terrain(t, pal)
+    terrain(w, t, pal)
     if (t.city) {
       const p = s.players[t.city.owner]
       group(x, y - elevation(t), 1, () => skyline(t, faction(p), p.age, pal))
@@ -12520,7 +12581,7 @@ function paintBoard(ctx, s, w, view) {
     )
   })
   const sorted = visible.slice().sort((a, b) => a.q + a.r - (b.q + b.r))
-  for (let t of sorted) terrain(t, localPalette(t.zone), k)
+  for (let t of sorted) terrain(w, t, localPalette(t.zone), k)
   drawRoads(w, visible)
   // Mist sits behind every explored landmark, border and interaction marker.
   for (const t of sorted) if (!t.seen) fog(w, t, random(s.seed + 73 * t.i))
@@ -13394,7 +13455,7 @@ function titleScene(ctx, w, h) {
         tiles.push({ q, r, i: tiles.length, seen: true, type: q === 1 && r === 0 ? 'water' : 'plain' })
     for (const t of tiles) t.n = tiles.filter((a) => a !== t && distance(t, a) === 1).map((a) => a.i)
     const ordered = tiles.slice().sort((a, b) => a.q + a.r - b.q - b.r)
-    for (const t of ordered) terrain(t, palettes[0])
+    for (const t of ordered) terrain({ tiles }, t, palettes[0])
     mountain(-11, -69, 1.26, '#7f7290')
     mountain(22, -68, 0.82)
     for (const [x, y, k] of [
@@ -15169,6 +15230,7 @@ const {
   workLevel,
   workPopulation,
   fitsHere,
+  isCoast,
   landscape,
   canShape,
   bridgeSpan,
@@ -16488,6 +16550,8 @@ function infoCard() {
             !ready,
           )
         }
+        if (u.boat && !has(p, 'navigation') && around(w, t).some(a => a.seen && a.type === 'water' && !isCoast(w, a)))
+          actions += btn('tech:navigation', icon('lock', 14) + 'Ocean · Navigation')
         if (u.boat === 'raft' && u.type !== 'spy')
           actions += btn('refit', icon('sail', 17) + 'Upgrade raft', 'yellow')
         if (u.type === 'spy' && !u.boat) {
@@ -16532,7 +16596,7 @@ function infoCard() {
       }
     } else {
       const terrain = {
-        water: 'Ocean',
+        water: isCoast(w, t) ? 'Coast' : 'Ocean',
         ice: 'Frozen sea',
         peak: 'Mountain',
         forest: 'Forest',
@@ -16916,7 +16980,7 @@ function fieldGuide() {
     <h3>Move and fight</h3><p>Moving beside a hostile force ends your move, even on a road. Spies and flying units ignore this zone of control. Spies see two rings, even on a raft. Research Riding to build roads on your land or neutral ground for 2 crowns per tile. All units move twice as far along roads and cities. Your last half-step can leave the road or cross into enemy territory. Mountains, flying units and Scout ships reveal two rings. Most units see one. Hold a red target to preview damage to both units. A skull means defeat. Release to cancel or tap to attack. Most units can move and attack. Survivors can counterattack in range. A shield marks extra defense.</p>
     <h3>Close combat</h3><p>Melee attackers advance into a defeated enemy’s tile when they can enter it. Horsemen can move once more after attacking. Knights can keep hitting adjacent enemies until one survives. Giants, Catapults, Bombards and Battleships must stay still to attack. Artillery can move and fire in the same turn. Guards stop cavalry. Cavalry hunts archers and siege units. Archers beat line troops, who in turn break guards. Units that stay still recover health. After three ground kills, select Veteran from your next turn onward for a full heal and +5 maximum HP. This one-time promotion is free even after you act. Boat kills never count. Giants, lineage guardians, spies and aircraft cannot promote. Mysticism unlocks Mindbenders. Stay still and tap an adjacent enemy to convert it. Logistics lets you disband a unit for half its cost, rounded down.</p>
     <p>Move a ground unit onto a village or enemy city. On your next turn, select the unit and choose Capture. This takes its entire turn. Moving away ends the occupation. Defend occupied cities before ending your turn. Mountains stop movement after entry. Research Mining for mountains.</p>
-    <h3>Cross the ocean</h3><p>Research Sailing, harvest any fish, then build a Harbor on water in your territory. Step onto your active Harbor to board an unarmed raft. Upgrade it to a ranged Scout ship, melee Rammer or armored Battleship after researching the corresponding hull. Scouts outrange Rammers, Rammers break Battleships, and Battleships outrange Scouts. A refit lets you move immediately. Battleships deal 3 splash damage to enemies around the target. Landing restores the original passenger.</p>
+    <h3>Cross the ocean</h3><p>Light blue water next to land is Coast. Research Sailing, harvest any fish, then build a Harbor on your coast. Research Navigation to enter darker Ocean tiles. All frozen water is walkable. Step onto your active Harbor to board an unarmed raft. Upgrade it to a ranged Scout ship, melee Rammer or armored Battleship after researching the corresponding hull. Scouts outrange Rammers, Rammers break Battleships, and Battleships outrange Scouts. A refit lets you move immediately. Battleships deal 3 splash damage to enemies around the target. Landing restores the original passenger.</p>
     <h3>Diplomacy</h3><p>Open Empire → Rivals to make peace with a known tribe or end a treaty. You can change each treaty once per turn. Embassies earn two crowns per turn, doubled during peace.</p>
     <h3>Espionage</h3><p>Move a Spy beside a rival city and tap the city to raid it. The spy is lost. Take up to 18 crowns and raise up to two dissidents who act next turn. Only ending a move on a spy’s tile reveals it. Cyber Warfare lets you sabotage a city, steal, raise dissidents, intercept maps or jam defenders. Target each city once per turn. Each extra mission adds 4 crowns to the price until next turn. Encryption blocks remote missions. You can still send a spy.</p>
     <h3>Build an economy</h3><p>Usable resources glow even while you save up crowns. Harvest fruit, fish or wildlife. Research Mining to build mines on mountains with Crystal deposits. Farm wheat and log forests. With Forestry, chop a bare forest for 1 crown. Connect a city to your original capital for 1 population at each end. Roads and friendly harbors on connected water carry trade. A harbor must touch a city or its road network. Each city can have one of each processor and one market. Place windmills by farms, sawmills by lumber mills, and forges by mines. Markets earn a crown per adjacent processing level. Temples gain 100 points every three turns up to level five. Growth raises income. Pick a bonus each time a city grows. Choose income or scouting at level 2, five crowns or city walls at level 3, and a second ring or three population at level 4. From level 5 on, take a Garden for income and 250 points or summon a Giant. Starred lineages have a unique guardian instead. Crowns pay for research, construction, troops and fleets. Tap the crown counter to review income.</p>
@@ -17857,7 +17921,7 @@ function cityPanel() {
     'Level ' + c.level + ' · ' + c.pop + ' / ' + capacity(c) + ' population',
     c.name,
     `<div class="col">
-    <p>Trade with your original capital adds 1 population at each end. Place harbors beside a city or connect them by road. Each city can build one of each processor and one market.</p>
+    <p>Trade with your original capital adds 1 population at each end. Build harbors on the coast beside a city or connect them by road. Each city can build one of each processor and one market.</p>
     ${c.trade ? '<small>Trade routes · +' + c.trade + ' population</small>' : ''}
     <h3>${cityGold(c, player())} crowns per turn</h3>
     ${state.size !== 'hearth' && c.owner === 0 ? btn('defense:' + t.i + ':' + w.id, icon('shield', 17) + 'Orbital defenses', 'cyan') : ''}
@@ -17878,7 +17942,7 @@ function cityPanel() {
                       ? 'tree'
                       : 'flag',
             ) +
-              `<div class="grow">${resources[v.res] || works[v.work]?.[0] || { plain: 'Meadow', peak: 'Highlands', forest: 'Forest', water: 'Ocean', ice: 'Frozen sea', bridge: 'Bridge' }[v.type]}<small>${[
+              `<div class="grow">${resources[v.res] || works[v.work]?.[0] || { plain: 'Meadow', peak: 'Highlands', forest: 'Forest', water: isCoast(w, v) ? 'Coast' : 'Ocean', ice: 'Frozen sea', bridge: 'Bridge' }[v.type]}<small>${[
                 ...(special.get(v) || []),
                 ...Object.keys(landscape)
                   .filter((k) => canShape(player(), v, t, k))

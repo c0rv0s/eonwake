@@ -3,6 +3,7 @@ import {
   workGold as tileGold,
   workFits as tileFits,
   fitsHere,
+  isCoast,
   workPopulation,
   syncProcessors,
   templePoints,
@@ -1354,8 +1355,9 @@ export function enters(p, u, t, w, from) {
   if (airborne(u)) return true
   if (t.type !== 'water')
     return t.type !== 'peak' || ['robot', 'paradox', 'golem', 'titan'].includes(u.type) || has(p, 'mining')
-  if (from?.type === 'water') return true
-  if (!from || t.work !== 'port' || !has(p, 'sailing')) return false
+  if (!from || (!has(p, 'navigation') && !isCoast(w, t))) return false
+  if (from.type === 'water') return true
+  if (t.work !== 'port' || !has(p, 'sailing')) return false
   const city = w.tiles[t.parent]?.city
   return city?.owner === p.id && !city.offline
 }
@@ -2154,8 +2156,8 @@ export function autoWorld(s, w, p, opening = false, journeys) {
 }
 const critical = (
   'writing mining forestry math press masonry watch steel powder electric steam sailing cultivation ' +
-  'archery boatcraft radio flight computing ai fusion orbit sentries espionage warp plasma lances gates ascend ' +
-  'trade irrigation ramming guilds shipyards cyber robots medicine industry logistics shields'
+  'archery boatcraft trade ramming optics navigation radio flight computing ai fusion orbit sentries espionage warp plasma lances gates ascend ' +
+  'irrigation guilds shipyards cyber robots medicine industry logistics shields'
 ).split(' ')
 const strategies = {
   raider:

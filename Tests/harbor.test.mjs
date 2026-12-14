@@ -1,9 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { tribes, troops, airborne } from '../Game/content.mjs'
+import { isCoast } from '../Game/economy.mjs'
 import * as E from '../Game/engine.mjs'
 
-// A strip of ocean separates the starting city from a single village.
+// A strip of coastal water separates the starting city from a single village.
 function coast(tribe = 50, owner = 0) {
   const s = E.newGame({ tribe, diameter: 10, size: 'hearth', locals: 2, seed: 342 })
   const w = s.worlds[0],
@@ -132,4 +133,57 @@ test('a fast land unit follows the route around a water tile instead of jumping 
   assert.ok(E.move(s, w, p, u, sea, journeys))
   assert.deepEqual(journeys.paths.get(u), [city, detour, sea])
   assert.equal(port.type, 'water')
+})
+
+test('only water touching land supports harbors, even with Navigation and expanded borders', () => {
+  const { s, w, p, city, port, sea, shore } = coast()
+  p.tech.push('navigation')
+  city.city.bonuses.push('borders')
+  sea.claim = city.i
+  Object.assign(shore, { type: 'water', site: null })
+  assert(isCoast(w, port))
+  assert(isCoast(w, E.at(w, -1, 1)))
+  assert(!isCoast(w, sea))
+  const gold = p.gold
+  assert(!E.canDevelop(w, p, sea, 'port'))
+  assert(!E.develop(s, w, p, sea, 'port'))
+  assert.equal(p.gold, gold)
+  Object.assign(shore, { type: 'bridge', bridge: 'q' })
+  assert(!isCoast(w, sea))
+  delete shore.bridge
+  shore.type = 'plain'
+  assert(isCoast(w, sea))
+  assert(E.develop(s, w, p, sea, 'port'))
+})
+
+test('Navigation opens ocean to every hull without restricting coastal movement or flight', () => {
+  for (const boat of ['raft', 'skiff', 'rammer', 'battleship']) {
+    const { s, w, p, u, port, sea, shore } = coast()
+    Object.assign(shore, { type: 'water', site: null })
+    Object.assign(u, { tile: port.i, boat })
+    p.tech.push('boatcraft', 'trade', 'ramming', 'shipyards')
+    p.gold = 100
+    assert(E.moves(w, p, u).includes(E.at(w, -1, 1)))
+    assert(!E.moves(w, p, u).includes(sea))
+    assert(!E.move(s, w, p, u, sea))
+    assert(E.enters(p, { type: 'plane' }, sea, w, port))
+    assert(!E.research(s, p, 'navigation'))
+    p.tech.push('optics')
+    assert(E.research(s, p, 'navigation'))
+    assert(E.move(s, w, p, u, sea))
+  }
+})
+
+test('frozen coast and ocean form one walkable path until thawed', () => {
+  const { s, w, p, u, port, sea, shore } = coast()
+  Object.assign(shore, { type: 'water', site: null })
+  port.type = sea.type = 'ice'
+  u.type = 'rider'
+  assert(E.move(s, w, p, u, sea))
+  assert(!u.boat)
+  u.moved = false
+  assert(E.move(s, w, p, u, port))
+  sea.type = 'water'
+  assert(!isCoast(w, sea))
+  assert(!E.enters(p, { type: 'guard', boat: 'raft' }, sea, w, shore))
 })

@@ -106,7 +106,7 @@ Most units can move and attack on the same turn. Surviving enemies in range can 
 
 Mysticism unlocks the Mindbender. Stay still to convert an adjacent enemy. Both units finish their turn. Logistics allows disbanding a unit for half its recruitment and current hull cost, rounded down.
 
-Ground units must enter a friendly, active Harbor to embark. Boarding and landing end movement. A fresh raft is unarmed. Upgrading a raft readies its new hull to move immediately. Landing restores the original passenger with its experience and proportionate damage. The ship is left behind.
+Light blue Coast tiles touch land, including diagonally. Only Coast tiles support new Harbors. Ships and rafts need Navigation (Optics and Shipwrights) to enter dark blue Ocean tiles. Ground units must enter a friendly, active Harbor to embark. Boarding and landing end movement. A fresh raft is unarmed. Upgrading a raft readies its new hull to move immediately. Landing restores the original passenger with its experience and proportionate damage. The ship is left behind.
 
 | Hull | Requires | Crowns | Role |
 | --- | --- | ---: | --- |
