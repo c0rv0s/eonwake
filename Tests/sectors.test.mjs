@@ -237,7 +237,7 @@ test('legacy rings, spent orders, fuel and long journeys survive conversion and 
   )
   const copy = E.restore(E.serialize(s))
   assert.equal(copy.players[0].fuel, 3)
-  assert.equal(copy.rules, 5)
+  assert.equal(copy.rules, 6)
   const m = E.orbitalMap(copy, 0)
   assert(copy.fleets.slice(0, 2).every((a) => m.nodes[a.node].world === 1 && a.spent))
   assert.notEqual(copy.fleets[0].node, copy.fleets[1].node)

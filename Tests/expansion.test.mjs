@@ -89,6 +89,42 @@ test('a new city and a change of flags cannot take the first city’s outer ring
   assert.equal(E.influence(copy, copy.tiles[at(2).i]).i, capital.i)
 })
 
+test('outer-ring harbors need a route at both ends, including in old campaigns', () => {
+  const { s, w, p, at, capital } = setup()
+  const town = at(-6)
+  E.capital(w, p, town, 'Haven')
+  p.tech.push('riding', 'sailing')
+  for (const [seat, port] of [[capital, at(-2)], [town, at(-4)]]) {
+    seat.city.bonuses.push('borders')
+    port.claim = seat.i
+    port.type = 'water'
+  }
+  at(-3).type = 'water'
+  assert(E.develop(s, w, p, at(-2), 'port'))
+  assert(E.develop(s, w, p, at(-4), 'port'))
+  const trade = () => [capital, town].map(t => t.city.trade || 0)
+  assert.deepEqual(trade(), [0, 0])
+  assert(E.buildRoad(s, w, p, at(-1)))
+  assert.deepEqual(trade(), [0, 0])
+  assert(E.buildRoad(s, w, p, at(-5)))
+  assert.deepEqual(trade(), [1, 1])
+
+  const old = JSON.parse(E.serialize(s))
+  old.rules = 5
+  delete old.worlds[0].tiles[at(-1).i].road
+  const restored = E.restore(old)
+  for (const seat of [capital, town]) {
+    const city = restored.worlds[0].tiles[seat.i].city
+    assert.equal(city.trade, 0)
+    assert.equal(city.pop, seat.city.pop - 1)
+  }
+
+  assert(E.demolish(s, w, p, at(-1)))
+  assert.deepEqual(trade(), [0, 0])
+  assert(E.buildRoad(s, w, p, at(-1, 1)))
+  assert.deepEqual(trade(), [1, 1])
+})
+
 for (const sea of [false, true])
   test(
     (sea ? 'Harbors' : 'Roads') + ' grant one trade population at each end, even across reconnections',

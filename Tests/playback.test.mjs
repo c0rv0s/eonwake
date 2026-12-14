@@ -219,13 +219,7 @@ test('fleet movement and fire are separate steps in the system that is open', ()
   assert.equal(log.frames[2].loss, 10)
 })
 
-test('labels clear loot beside a unit, rival growth never paints and a slide stays on the tile plane', () => {
-  const { s, w, p, one, at, city } = field()
-  const u = E.recruit(s, w, p, at(0, 1), 'guard', true)
-  at(1, 0).res = 'fruit'
-  assert.deepEqual(cityLabelOffset(city, w, p, 80, new Set()), [1.5, 21, 49])
-  w.units = []
-  assert(cityLabelOffset(city, w, p, 80, new Set())[0] < 0)
+function boardRecorder() {
   const operations = []
   const ctx = new Proxy(
     {
@@ -239,6 +233,35 @@ test('labels clear loot beside a unit, rival growth never paints and a slide sta
     },
   )
   const v = { x: 450, y: 300, k: 1, dest: new Set(), victims: new Set() }
+  return { ctx, operations, v }
+}
+
+test('an explored border appears before its city, without revealing the city', () => {
+  const { s, w, city, at, one } = field()
+  city.city.owner = one.id
+  for (const t of w.tiles) t.seen = false
+  const { ctx, operations, v } = boardRecorder()
+  const color = E.faction(one).color
+  const border = () => operations.some(([op, ink]) => op === 'stop' && ink === color)
+  ctx.createLinearGradient = () => ({ addColorStop: (_, ink) => operations.push(['stop', ink]) })
+  paintBoard(ctx, s, w, v)
+  assert(!border())
+  at(1, 0).seen = true
+  operations.length = 0
+  paintBoard(ctx, s, w, v)
+  assert(border())
+  assert(!city.seen)
+  assert(!operations.some(([op, text]) => op === 'fillText' && String(text).includes(city.city.name)))
+})
+
+test('labels clear loot beside a unit, rival growth never paints and a slide stays on the tile plane', () => {
+  const { s, w, p, one, at, city } = field()
+  const u = E.recruit(s, w, p, at(0, 1), 'guard', true)
+  at(1, 0).res = 'fruit'
+  assert.deepEqual(cityLabelOffset(city, w, p, 80, new Set()), [1.5, 21, 49])
+  w.units = []
+  assert(cityLabelOffset(city, w, p, 80, new Set())[0] < 0)
+  const { ctx, operations, v } = boardRecorder()
   const meters = () => operations.filter(([op, , , , h]) => op === 'roundRect' && h === 3.6).length
   paintBoard(ctx, s, w, v)
   assert(meters() > 0)

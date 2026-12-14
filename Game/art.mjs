@@ -3720,7 +3720,7 @@ export function paintBoard(ctx, s, w, view) {
     if (!t.seen) return
     let holder = influence(w, t, seats)
     territory[t.i] = holder
-    if (holder && holder.seen) return { ...faction(s.players[holder.city.owner]), owner: holder.city.owner }
+    if (holder) return { ...faction(s.players[holder.city.owner]), owner: holder.city.owner }
   })
   c.save()
   c.translate(x, y)

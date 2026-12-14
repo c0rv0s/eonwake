@@ -275,6 +275,15 @@ strong {
   gap: 12px;
   padding: 6px 17px 6px 9px;
 }
+.brand .label {
+  line-height: 1.2;
+}
+.turnCount {
+  display: block;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  margin-top: 2px;
+}
 .brand b {
   font-size: 19px;
   letter-spacing: 0.2px;
@@ -1107,7 +1116,12 @@ form {
   .brand .crest {
     width: 32px;
   }
-  .brand .label,
+  .brand .over {
+    letter-spacing: 0.3px;
+    text-transform: none;
+    font-size: 10px;
+  }
+  .brand b,
   .place .label,
   .place .arrow {
     display: none;
@@ -2417,6 +2431,11 @@ html,
 }
 .worldSetup .line button {
   flex: none;
+}
+@media (max-width: 380px) {
+  .top:has(.fuel) .brand .crest {
+    display: none;
+  }
 }
 @media (max-width: 410px) {
   .worldSetup .over {

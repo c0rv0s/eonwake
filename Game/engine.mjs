@@ -530,7 +530,7 @@ export function newGame({
   if (seed === 9347 && tribe === 0 && locals === 4) pool = [...new Set([10, 86, 54, 63, 39, ...pool])]
   const s = {
     version: 2,
-    rules: 5,
+    rules: 6,
     turn: 1,
     next: 1,
     seed,
@@ -731,11 +731,11 @@ export function restore(data) {
         const home = w.tiles[t.parent] || influence(w, t, seats)
         if (home) t.claim = home.i
       }
-      syncTrade(s, w)
     }
+    if ((s.rules || 0) < 6) syncTrade(s, w)
   }
   orbits.restoreOrbit(s)
-  s.rules = 5
+  s.rules = 6
   return s
 }
 export function logEvent(s, msg, world = null, star = null, details = {}) {
@@ -1096,12 +1096,6 @@ export function syncTrade(s, w) {
         grants.set(tile, 1)
         grants.set(capital, (grants.get(capital) || 0) + 1)
       }
-      // A city's own harbor serves it even in its expanded ring.
-      if (tile.city)
-        for (const v of sightTiles(w, tile, 2)) {
-          if (harbor(v) && v.parent === tile.i) network.add(v)
-        }
-      if (harbor(tile)) network.add(w.tiles[tile.parent])
       if (harbor(tile) && !water.has(tile)) {
         const basin = new Set([tile])
         for (const a of basin) {
@@ -1290,7 +1284,10 @@ export function disband(s, w, p, u) {
   return true
 }
 export const role = (u) => (u.boat ? 'ship' : troops[u.type][8])
-export const stationary = (u) => ['siege', 'support'].includes(role(u)) || u.boat === 'battleship'
+export const stationary = (u) =>
+  u.boat ? u.boat === 'battleship' : ['colossus', 'mindbender', 'catapult', 'bombard'].includes(u.type)
+const canCounter = (u) => !['siege', 'support'].includes(role(u)) && u.boat !== 'battleship'
+const canRefresh = (u) => !stationary(u) && role(u) !== 'siege'
 export function mobile(p, u) {
   if (u.boat)
     return (
@@ -1712,7 +1709,7 @@ export function combatPreview(s, w, p, u, enemy) {
     remaining > 0 &&
     !freezes &&
     !enemy.frozen &&
-    !stationary(enemy) &&
+    canCounter(enemy) &&
     distance(w.tiles[u.tile], w.tiles[enemy.tile]) <= range(enemy)
   const taken = counters ? Math.min(u.hp, damage(s, w, { ...enemy, hp: remaining }, u)) : 0
   const result = { dealt, taken, freezes }
@@ -1829,7 +1826,7 @@ export function power(s, w, p, t) {
       p.gold += 8
       break
     case 5:
-      for (let u of allies) if (!u.acted && !u.followUp && !stationary(u)) u.moved = false
+      for (let u of allies) if (!u.acted && !u.followUp && canRefresh(u)) u.moved = false
       break
     case 6: {
       let u = allies
@@ -1850,7 +1847,7 @@ export function power(s, w, p, t) {
       break
     case 9:
       for (let u of allies)
-        if (!u.claimed && !stationary(u) && distance(t, w.tiles[u.tile]) <= 2) {
+        if (!u.claimed && canRefresh(u) && distance(t, w.tiles[u.tile]) <= 2) {
           delete u.followUp
           u.moved = u.acted = false
         }
@@ -2076,7 +2073,7 @@ function deploy(s, w, p, u, opening = false, journeys) {
     if (role(u) === 'support') return 55 + b.hp + attackValue(s.players[b.owner], b)
     const harm = damage(s, w, u, b),
       lethal = harm >= b.hp
-    const counter = lethal || b.frozen || stationary(b) || range(b) < d ? 0 : damage(s, w, b, u)
+    const counter = lethal || b.frozen || !canCounter(b) || range(b) < d ? 0 : damage(s, w, b, u)
     return (
       (ownerOf(tile) === p.id ? 145 : 0) +
       (lethal ? 43 : 0) +
@@ -2140,7 +2137,7 @@ function withdraw(s, w, p, u, journeys) {
       for (const b of threats) {
         const d = distance(w.tiles[b.tile], v) - range(b)
         if (d <= 0) score -= 12
-        else if (d === 1 && !stationary(b)) score -= 3
+        else if (d === 1 && canCounter(b)) score -= 3
       }
       return score
     })

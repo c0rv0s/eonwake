@@ -167,22 +167,37 @@ test('the three ship types and four ground roles have asymmetric matchups', () =
     assert.equal(E.matchup(atSea(b), atSea(a)), 0)
   }
 })
-test('siege must hold its ground even after a movement refresh, unlike mobile ranged units', () => {
-  for (const kind of ['catapult', 'bombard', 'artillery', 'archer', 'longbow', 'gunner']) {
-    const { s, w, p, rival, point, u } = coast(kind, 90)
-    const enemy = E.recruit(s, w, rival, point(-3, 1), 'guard', true)
-    assert(E.targets(w, p, u).includes(enemy))
-    assert(E.move(s, w, p, u, point(-2, 1)))
-    if (E.stationary(u)) {
+test('Giants, Mindbenders, Catapults and Bombards must wait until next turn after moving', () => {
+  for (const kind of ['colossus', 'mindbender', 'catapult', 'bombard']) {
+    for (const tribe of [50, 90]) {
+      const { s, w, p, rival, point, u } = coast(kind, tribe)
+      const enemy = E.recruit(s, w, rival, point(-3, 1), 'guard', true)
+      assert(E.move(s, w, p, u, point(-2, 1)))
+      assert.deepEqual(E.targets(w, p, u), [], kind)
+      assert.equal(E.combatPreview(s, w, p, u, enemy), null)
       assert(!E.fight(s, w, p, u, enemy))
       assert(E.power(s, w, p, point(-2, 1)))
       assert(!E.fight(s, w, p, u, enemy))
-      u.moved = false
+      enemy.frozen = 2
+      rival.power = 5
+      E.endTurn(s)
+      assert(E.fight(s, w, p, u, enemy), kind)
+      if (kind === 'mindbender') assert.equal(enemy.owner, p.id)
+      else assert(enemy.hp < enemy.max)
     }
-    assert(E.fight(s, w, p, u, enemy))
+  }
+})
+
+test('Artillery and mobile ranged units can move and fire in one turn', () => {
+  for (const kind of ['artillery', 'archer', 'longbow', 'gunner']) {
+    const { s, w, p, rival, point, u } = coast(kind)
+    const enemy = E.recruit(s, w, rival, point(-3, 1), 'guard', true)
+    assert(E.move(s, w, p, u, point(-2, 1)))
+    assert(E.fight(s, w, p, u, enemy), kind)
     assert(enemy.hp < enemy.max)
   }
 })
+
 test('a battleship can move or fire and a rammer can do both', () => {
   for (const boat of ['battleship', 'rammer']) {
     const { s, w, p, rival, u, point } = embark()

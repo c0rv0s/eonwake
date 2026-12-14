@@ -277,6 +277,8 @@ test('attack previews resolve identically including casualties, siege, and freez
     ['guard', 'guard', 10, 1, false],
     ['guard', 'sword', 1, 10, true],
     ['guard', 'catapult', 10, 10, false],
+    ['guard', 'artillery', 10, 20, false],
+    ['guard', 'colossus', 10, 40, true],
     ['frostling', 'guard', 10, 10, false],
   ]) {
     const { s, w, p, u, site, rival } = arena()
