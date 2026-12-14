@@ -1,4 +1,4 @@
-# Eonwake 0.5.2
+# Eonwake 0.5.3
 
 An offline, single-player strategy game. Begin with one Warrior on your capital. You control a 3×3 area and see one tile beyond it in every direction. Explore, grow cities, choose a research path and fight for control of planets and their orbits.
 

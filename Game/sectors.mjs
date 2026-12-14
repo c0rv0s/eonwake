@@ -11,6 +11,7 @@ const directions = [
   [1, -1],
 ]
 export const pitch = 36
+export const systemRadius = 13.1 * pitch
 const root = Math.sqrt(3) / 2
 const key = (q, r) => q * 64 + r
 const lookup = (q, r) => byCoord.get(key(q, r))
@@ -25,7 +26,7 @@ for (let r = -15; r <= 15; r++) {
   for (let q = -15; q <= 15; q++) {
     const x = pitch * (q + r / 2),
       y = pitch * r * root
-    if (Math.hypot(x, y) > 13.1 * pitch || sectorDistance({ q, r }, sun) < 2) continue
+    if (Math.hypot(x, y) > systemRadius || sectorDistance({ q, r }, sun) < 2) continue
     const cell = { id: cells.length, q, r, x, y, world: null }
     cells.push(cell)
     byCoord.set(key(q, r), cell)

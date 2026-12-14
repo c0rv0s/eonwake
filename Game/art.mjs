@@ -27,13 +27,15 @@ import { miniature } from './miniatures.mjs'
 import { tribes, boats, airborne, troops } from './content.mjs'
 let c
 const tau = 2 * Math.PI
+const halfWidth = 50
 export const step = 32
-export const pos = (t) => [(t.q - t.r) * 50, (t.q + t.r) * step]
+export const surfaceTilt = step / halfWidth
+export const pos = (t) => [(t.q - t.r) * halfWidth, (t.q + t.r) * step]
 const corners = [
-  [0, -32],
-  [50, 0],
-  [0, 32],
-  [-50, 0],
+  [0, -step],
+  [halfWidth, 0],
+  [0, step],
+  [-halfWidth, 0],
 ]
 const dark = '#142740'
 // Ground, woodland, light and dark foliage, accent, fruit, mountain.

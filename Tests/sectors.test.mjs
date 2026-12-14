@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import * as E from '../Game/engine.mjs'
+import { pos } from '../Game/art.mjs'
 import { sectorDistance, advanceOrbits } from '../Game/sectors.mjs'
 import { watchSpace } from '../Game/playback.mjs'
 import { pickSystem, systemPoint, systemView } from '../Game/system.mjs'
@@ -40,21 +41,62 @@ test('free flight follows the highlighted route, never crossing a fleet or a sol
   assert(!E.fly(s, p, f, far.id))
 })
 
-test('every reachable sector center and nearby open space accept taps in both orientations', () => {
-  const { s, p, f, map } = campaign()
-  for (const [w, h] of [
-    [1280, 800],
-    [390, 844],
-    [844, 390],
-    [320, 568],
-  ]) {
+const screens = [
+  [1280, 800],
+  [768, 1024],
+  [402, 812],
+  [390, 844],
+  [844, 390],
+  [320, 568],
+]
+
+test('system axes match the surface and circular orbits stay level across screen rotations', () => {
+  for (const [w, h] of screens) {
     const v = systemView(w, h)
-    for (const n of E.orbitMoves(s, p, f)) {
-      const [x, y] = systemPoint(v, n)
-      assert.equal(pickSystem(s, v, 0, f.id, x + v.k * 2, y + v.k * 2), 'fly:' + n.id)
+    for (const [q, r] of [
+      [1, 0],
+      [0, 1],
+    ]) {
+      const [dx, dy] = pos({ q, r })
+      const [x, y] = systemPoint(v, { x: q, y: r })
+      assert((x - v.x) * dx > 0)
+      assert(Math.abs((y - v.y) / (x - v.x) - dy / dx) < 1e-10)
     }
-    const [x, y] = systemPoint(v, map.planets[0])
-    assert.equal(pickSystem(s, v, 0, f.id, x, y), 'planet:0:map')
+    const [right, horizon] = systemPoint(v, { x: 100, y: -100 })
+    const [center, front] = systemPoint(v, { x: 100, y: 100 })
+    assert.equal(horizon, v.y)
+    assert.equal(center, v.x)
+    assert(right - v.x > front - v.y && front > v.y)
+  }
+})
+
+test('the system overview includes fleets at the outer edge of the playable area', () => {
+  const { map } = campaign()
+  for (const [w, h] of screens) {
+    const v = systemView(w, h)
+    for (const n of map.nodes) {
+      const [x, y] = systemPoint(v, n)
+      assert(x >= 15 && x <= w - 15 && y >= 15 && y <= h - 15)
+    }
+  }
+})
+
+test('every reachable sector accepts taps at overview and after panning and zooming', () => {
+  const { s, p, f, map } = campaign()
+  for (const [w, h] of screens) {
+    const overview = systemView(w, h)
+    const close = { ...overview, k: overview.k * 2.35 }
+    const [fx, fy] = systemPoint(close, map.nodes[f.node])
+    close.x += overview.x - fx
+    close.y += overview.y - fy
+    for (const v of [overview, close]) {
+      for (const n of E.orbitMoves(s, p, f)) {
+        const [x, y] = systemPoint(v, n)
+        assert.equal(pickSystem(s, v, 0, f.id, x + v.k * 2, y + v.k * 2), 'fly:' + n.id)
+      }
+      const [x, y] = systemPoint(v, map.planets[0])
+      assert.equal(pickSystem(s, v, 0, f.id, x, y), 'planet:0:map')
+    }
   }
 })
 

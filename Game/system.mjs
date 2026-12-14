@@ -1,5 +1,6 @@
 import { shipClasses } from './content.mjs'
-import { pitch } from './sectors.mjs'
+import { pitch, systemRadius } from './sectors.mjs'
+import { surfaceTilt } from './art.mjs'
 import { atPeace } from './diplomacy.mjs'
 // A system is a real movement graph. Map art, touch targets and commands all
 // use the same projected coordinates, including the portrait orientation.
@@ -39,7 +40,8 @@ const tau = Math.PI * 2
 const gold = '#ffdc7b',
   ready = '#72fce1',
   danger = '#ff7363'
-const suns = ['#ff9a3e', '#55caff', '#ff584f', '#cd71ff', '#ffd862']
+const suns = ['#ffb639', '#55caff', '#ff584f', '#cd71ff', '#ffd862']
+const sunRadius = 35
 const spheres = [
   ['#195bc1', '#61e1f4', '#1d9993', '#b1ed74'],
   ['#b04555', '#ffc67e', '#77334d', '#ff9150'],
@@ -48,20 +50,14 @@ const spheres = [
   ['#356058', '#8cf8c0', '#2d8978', '#d4d863'],
 ]
 
-// Orthographic camera above a tilted orbital plane. Rotate the plane to
-// fit a narrow phone without flattening hulls, lettering or globes.
+// Use the same orthographic view as the surface. Rotate the world 45°
+// before foreshortening it so every orbit stays level at any aspect ratio.
 export function systemView(width, height) {
   const top = height <= 600 || width <= 810 ? 65 : 87
-  const h = Math.max(120, height - top - (height <= 500 ? 108 : width < 601 ? 157 : 177))
-  const portrait = h > width
-  const angle = portrait ? -1.24 : -0.13
-  const cos = Math.cos(angle),
-    sin = Math.sin(angle),
-    tilt = 0.56
-  const k = Math.min(
-    (width - 28) / (1000 * Math.hypot(cos, tilt * sin)),
-    h / (1000 * Math.hypot(sin, tilt * cos)),
-  )
+  const h = Math.max(120, height - top - (height <= 500 ? 108 : 157))
+  // Keep every fleet in frame on narrow screens. In landscape the outer
+  // planet (10.35 sectors plus rounding) fits between the two control bars.
+  const k = Math.min((width / 2 - 15) / systemRadius, h / (22 * pitch * surfaceTilt))
   return {
     width,
     height,
@@ -69,22 +65,18 @@ export function systemView(width, height) {
     y: top + h / 2,
     k,
     base: k,
-    portrait,
-    angle,
-    cos,
-    sin,
-    tilt,
     dest: new Set(),
     victims: new Set(),
   }
 }
 export function systemPoint(v, n) {
-  return [v.x + (n.x * v.cos - n.y * v.tilt * v.sin) * v.k, v.y + (n.x * v.sin + n.y * v.tilt * v.cos) * v.k]
+  const k = v.k * Math.SQRT1_2
+  return [v.x + (n.x - n.y) * k, v.y + (n.x + n.y) * k * surfaceTilt]
 }
 function unproject(v, x, y) {
-  const dx = (x - v.x) / v.k,
-    dy = (y - v.y) / v.k
-  return { x: dx * v.cos + dy * v.sin, y: (dy * v.cos - dx * v.sin) / v.tilt }
+  const dx = ((x - v.x) * Math.SQRT1_2) / v.k
+  const dy = ((y - v.y) * Math.SQRT1_2) / (v.k * surfaceTilt)
+  return { x: dx + dy, y: dy - dx }
 }
 
 function disc(c, x, y, r, fill, edge, width = 1) {
@@ -159,12 +151,16 @@ function skyDust(c, v, seed) {
     paint.putImageData(img, 0, 0)
     dust = { seed, el }
   }
-  c.drawImage(dust.el, 0, 0, v.width, v.height)
+  // Crop the dust cloud to the frame so a tall display keeps its texture.
+  const scale = Math.max(v.width / dust.el.width, v.height / dust.el.height)
+  const w = dust.el.width * scale,
+    h = dust.el.height * scale
+  c.drawImage(dust.el, (v.width - w) / 2, (v.height - h) / 2, w, h)
   const rng = random(3184 + seed)
-  for (let i = 0; i < 260; i++) {
+  for (let i = 0; i < (v.width * v.height) / 3450; i++) {
     const x = rng() * v.width,
       y = rng() * v.height
-    if (i % 11 === 0) aura(c, x, y, 6, i % 2 ? '#9fedffab' : '#ffe3b38d')
+    if (i % 11 === 0) aura(c, x, y, 4, i % 2 ? '#9fedff73' : '#ffe3b369')
     disc(c, x, y, 0.3 + rng() * 0.7, i % 3 ? '#f8f9ff99' : '#8fd0ffaa')
   }
 }
@@ -175,17 +171,17 @@ function ellipse(c, r, w, start, end, color, stroke) {
   c.lineWidth = stroke
   c.stroke()
 }
-function orbitalTracks(c, v, map, sites, seed) {
+function orbitalTracks(c, v, bodies, sites, seed) {
   c.save()
   c.translate(v.x, v.y)
-  c.rotate(v.angle)
-  c.scale(v.k, v.k * v.tilt)
+  c.scale(v.k, v.k * surfaceTilt)
+  c.rotate(Math.PI / 4)
   const rng = random(seed * 143 + 982)
   const radii = new Set()
-  for (const body of [...map.planets, sites.find((s) => s.kind === 'mine')]) {
+  for (const body of [...bodies, sites.find((s) => s.kind === 'mine')]) {
     if (!body) continue
     const r = body.radius
-    if (!radii.has(r)) ellipse(c, r, r, 0, tau, '#8bceec52', 1.2 / v.k)
+    if (!radii.has(r)) ellipse(c, r, r, 0, tau, '#8bceec3d', 1 / v.k)
     radii.add(r)
     const a = Math.atan2(body.y, body.x)
     for (let i = 0; i < 14; i++)
@@ -199,14 +195,14 @@ function orbitalTracks(c, v, map, sites, seed) {
         2 / v.k,
       )
   }
-  ellipse(c, 13.55 * pitch, 13.55 * pitch, 0, tau, '#78caee40', 1 / v.k)
+  ellipse(c, 13.55 * pitch, 13.55 * pitch, 0, tau, '#78caee30', 1 / v.k)
   const tones = ['#cfbea4b0', '#ffc87f83', '#c9c2b389', '#aeb6c274', '#fff2c8ce']
-  for (let i = 0; i < 940; i++) {
+  for (let i = 0; i < 1360; i++) {
     const angle = rng() * tau
-    const j = (rng() + rng() + rng() - 1.5) * 26
+    const j = (rng() + rng() + rng() - 1.5) * 21
     const x = Math.cos(angle) * (452 + j),
       y = Math.sin(angle) * (452 + j)
-    const r = 0.6 + Math.pow(rng(), 6) * 3
+    const r = 0.75 + Math.pow(rng(), 7) * 2.5
     if (i % 15 === 0) {
       shape(c, '#b5aa92bf', [x - r * 2, y], [x, y - r], [x + r, y + r * 1.5], [x - r, y + r])
       shape(c, '#615548', [x - r, y + r], [x + r, y + r * 1.5], [x + r * 2, y], [x, y - r])
@@ -610,12 +606,12 @@ export function paintHull(canvas, p, kind) {
   )
 }
 const hullSize = (v) => Math.max(7, Math.min(28, 13 * v.k))
-const heading = (f) => (f.owner ? Math.PI : 0) - 0.28
+const heading = (f) => (f.owner ? Math.PI : 0) - Math.atan(surfaceTilt)
 export function paintFlight(c, s, v, f, x, y, facing = heading(f)) {
   shipToken(c, x, y, hullSize(v), f, s.players[f.owner], false, false, false, facing)
 }
 // Keep names clear of fleets and touchable destinations. The rendered
-// rectangles double as hit regions even when the orbits rotate on a phone.
+// rectangles double as hit regions as the planets move along their orbits.
 function placeNames(c, v, entries, obstacles) {
   v.labels = []
   for (const { x, y, r, name, color, font, order } of entries) {
@@ -689,7 +685,7 @@ export function paintSystem(c, s, v, starId, shipId, planetId, enemyId, siteId =
   if (hole) {
     singularity(c, sx, sy, size * 0.78)
     label(c, sx, sy + 69 * size, s.stars[starId].name, '#ffdaba', 12)
-  } else orbitalTracks(c, v, map, sites, starId)
+  } else orbitalTracks(c, v, bodies, sites, starId)
   const names = [],
     obstacles = []
   for (const body of bodies) {
@@ -697,9 +693,8 @@ export function paintSystem(c, s, v, starId, shipId, planetId, enemyId, siteId =
     aura(c, x, y, 115 * size, (body.id % 2 ? '#503074' : '#1a6374') + '95')
     c.save()
     c.translate(x, y)
-    c.rotate(v.angle)
     const r = pitch * v.k
-    ellipse(c, r, r * v.tilt, 0, tau, body.id === planetId ? gold : '#b6edff9c', 1)
+    ellipse(c, r, r * surfaceTilt, 0, tau, body.id === planetId ? gold : '#b6edff63', 1)
     c.restore()
   }
   if (active && !active.moved && !active.spent) {
@@ -731,12 +726,12 @@ export function paintSystem(c, s, v, starId, shipId, planetId, enemyId, siteId =
       }
     }
   }
-  if (!hole) starCore(c, sx, sy, 31 * size, suns[starId % suns.length])
+  if (!hole) starCore(c, sx, sy, sunRadius * size, suns[starId % suns.length])
   for (const site of sites) {
     const [x, y] = systemPoint(v, site)
     const focus = site.id === siteId
     const solar = site.kind === 'solar'
-    const r = (solar ? 31 : site.kind === 'relic' ? 19 : site.kind === 'mine' ? 18 : 16) * size
+    const r = (solar ? sunRadius : site.kind === 'relic' ? 19 : site.kind === 'mine' ? 18 : 16) * size
     siteArt(c, site, x, y, r, focus, sx, sy)
     if (solar && site.owner != null) {
       c.save()
@@ -829,8 +824,7 @@ export function paintSystem(c, s, v, starId, shipId, planetId, enemyId, siteId =
   c.restore()
 }
 
-// Hit testing in the unprojected plane makes the entire colored area
-// actionable, even at the very shallow viewing angle of a small screen.
+// Hit test in the orbital plane so every sector matches the shaded area.
 function sectorAt(v, map, x, y) {
   const point = unproject(v, x, y)
   let best,
@@ -860,7 +854,7 @@ export function pickSystem(s, v, starId, shipId, x, y) {
     consider(map.nodes[f.node], Math.max(15, hullSize(v) * 1.1), (f.owner ? 'contact:' : 'fleet:') + f.id)
   for (const body of map.planets) consider(body, Math.max(16, 20 * size), 'planet:' + body.id + ':map')
   for (const site of orbitSites(s, starId))
-    consider(site, Math.max(15, (site.id ? 18 : 32) * size), 'site:' + site.id)
+    consider(site, Math.max(15, (site.id ? 18 : sunRadius) * size), 'site:' + site.id)
   if (closest && closest.d < Math.min(9, 10 * v.k)) return closest.order
   const canFly = active && node && orbitMoves(s, human(s), active).includes(node)
   const label = v.labels?.find((q) => Math.abs(q.x - x) < q.half && Math.abs(q.y - y) < 8)
