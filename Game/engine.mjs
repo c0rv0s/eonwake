@@ -98,10 +98,12 @@ const espionage = createEspionage({
   costsTo,
   moves,
   move,
+  survey,
 })
 export const canSeeUnit = espionage.canSeeUnit
 export const visibleUnitAt = espionage.visibleUnitAt
 const native = createCultures({
+  syncTrade,
   around,
   distance,
   influence,
@@ -119,6 +121,14 @@ export const mission = espionage.mission
 export const missionBlock = espionage.missionBlock
 export const spyTargets = espionage.spyTargets
 export const raid = espionage.raid
+// Claims belong to a city tile and follow it through conquest. Village
+// centers are reserved for their own future city.
+function claimRing(w, seat, radius) {
+  for (const t of sightTiles(w, seat, radius)) {
+    if (t.site === 'village' || (t !== seat && (t.city || w.tiles[t.claim]?.city))) continue
+    t.claim = seat.i
+  }
+}
 export function capital(w, p, t, name, level = 1, home = false) {
   delete t.road
   delete t.bridge
@@ -130,6 +140,8 @@ export function capital(w, p, t, name, level = 1, home = false) {
     site: null,
     city: { owner: p.id, name, level, pop: 0, home, offline: 0, bonuses: [] },
   })
+  if (home) t.city.founder = p.id
+  claimRing(w, t, 1)
 }
 export function recruit(s, w, p, t, type, ready = false) {
   if (!t || unitAt(w, t)) return
@@ -163,8 +175,11 @@ export const forms = {
 export const diameters = [10, 16, 20, 24, 32, 40]
 export const openingSight = 2
 export const maxRivals = 15
-export const campaignPopulation = (size, locals) =>
-  size === 'hearth' ? locals : size === 'cluster' ? Math.max(16, locals + 8) : 100
+export function campaignPopulation(size, locals, systems = settings[size]?.systems ?? 6) {
+  if (size === 'hearth' || systems === 1) return locals
+  if (systems === 32) return 100
+  return Math.min(100, Math.max(Math.round(systems * 2.7), locals + Math.ceil((systems - 1) * 1.6)))
+}
 export const climateNames = [
   'Orchard hills',
   'Spore heath',
@@ -421,9 +436,70 @@ function seedWheat(w, seed) {
     }
   for (const t of w.tiles) if (vacant(t) && !open.has(t.i) && rng() < 0.21) t.res = 'wheat'
 }
+// Keep a guaranteed inhabited neighbor and an open home moon. Six-star
+// blocks average two worlds per system, including black holes.
+function planetCounts(count, rng) {
+  if (count === 1) return [2]
+  const tail = [[], [2], [3, 0], [3, 3, 0], [2, 3, 3, 0], [1, 3, 3, 3, 0]]
+  const rest = count - 1
+  const pool = Array(Math.floor(rest / 6))
+    .fill([0, 1, 2, 3, 3, 3])
+    .flat()
+  return [2, ...shuffle([...pool, ...tail[rest % 6]], rng)]
+}
+function chartStars(stars, seed) {
+  // Sample separated points, then build a minimum spanning tree and
+  // a few local shortcuts. The home system is an ordinary sample.
+  const rng = random(seed ^ 0x36c21)
+  const width = Math.sqrt(stars.length) * 3.35
+  const placed = []
+  for (const a of stars) {
+    do {
+      a.x = (rng() - 0.5) * width
+      a.y = (rng() - 0.5) * width * 0.8
+    } while (placed.some((b) => distStar(a, b) < 1.9))
+    placed.push(a)
+  }
+  // A broad gap between regions creates occasional multi-turn crossings.
+  // Build the links after moving the stars so distances match the chart.
+  if (stars.length >= 7 && rng() < 0.75) {
+    const axis = rng() < 0.5 ? 'x' : 'y'
+    const sorted = placed.slice().sort((a, b) => a[axis] - b[axis])
+    const split = Math.floor(stars.length * (0.3 + rng() * 0.4))
+    const gap = 6.5 + rng() * 2
+    const shift = gap - (sorted[split][axis] - sorted[split - 1][axis])
+    for (const star of sorted.slice(split)) star[axis] += Math.max(0, shift)
+  }
+  const link = (a, b) => {
+    a.links.push(b.id)
+    b.links.push(a.id)
+  }
+  const reached = new Set([stars[0]])
+  while (reached.size < stars.length) {
+    let from,
+      to,
+      length = Infinity
+    for (const a of reached)
+      for (const b of stars)
+        if (!reached.has(b) && distStar(a, b) < length) {
+          length = distStar(a, b)
+          from = a
+          to = b
+        }
+    link(from, to)
+    reached.add(to)
+  }
+  for (const a of stars) {
+    const near = stars
+      .filter((b) => a !== b && !a.links.includes(b.id))
+      .sort((b, c) => distStar(a, b) - distStar(a, c))[0]
+    if (near && stars.length > 3 && a.links.length < 3 && distStar(a, near) < 5 && rng() < 0.47) link(a, near)
+  }
+}
 export function newGame({
   seed = 9347,
-  size = 'cluster',
+  size,
+  systems,
   tribe = 0,
   era = 'dawn',
   difficulty = 1,
@@ -431,10 +507,15 @@ export function newGame({
   land = 'mixed',
   locals = 4,
 } = {}) {
-  let rng = random(seed),
-    cfg = settings[size]
+  const rng = random(seed)
+  if (!size || size === 'cluster') {
+    size = 'galaxy'
+    systems ??= 6
+  }
+  systems =
+    size === 'hearth' ? 1 : Math.max(1, Math.min(32, Math.trunc(systems ?? settings[size].systems) || 1))
   locals = Math.max(2, Math.min(locals, maxRivals + 1))
-  const total = campaignPopulation(size, locals)
+  const total = campaignPopulation(size, locals, systems)
   let pool = shuffle(
     tribes.map((v) => v.id).filter((i) => i !== tribe),
     rng,
@@ -448,11 +529,12 @@ export function newGame({
   if (seed === 9347 && tribe === 0 && locals === 4) pool = [...new Set([10, 86, 54, 63, 39, ...pool])]
   const s = {
     version: 2,
-    rules: 3,
+    rules: 5,
     turn: 1,
     next: 1,
     seed,
     size,
+    systems,
     locals,
     land,
     diameter,
@@ -484,12 +566,13 @@ export function newGame({
     const p = {
       id,
       tribe: k,
-      gold: (era === 'orbit' ? 50 : 12) + (family.trait === 2 ? 5 : 0),
+      gold:
+        (era === 'orbit' && size !== 'hearth' ? 100 : era === 'orbit' ? 50 : 12) +
+        (family.trait === 2 ? 5 : 0),
       rate: id === 0 ? 1 : (0.56 + rng() * 0.53) * [0.62, 1, 1.22][difficulty],
       tech: [],
       age: 0,
       power: 0,
-      hack: 0,
       home: 0,
       met: id === 0,
       alive: true,
@@ -508,49 +591,48 @@ export function newGame({
       for (const t of treeFor(p))
         if (
           t.id !== 'security' &&
-          (t.age < advanced || (t.age === advanced && t.age < 8) || (t.id === 'orbit' && advanced >= 8))
+          (t.age < advanced ||
+            (t.age === advanced && t.age < 8) ||
+            (t.id === 'orbit' && advanced >= 8 && size !== 'hearth'))
         )
           grant(t.id)
+    p.fuel = has(p, 'orbit') ? 3 : 0
     s.players.push(p)
   }
   let order = shuffle(s.players.slice(locals), rng)
   // Preserve each campaign's total planet budget. Only the home system is
   // fixed. Keep the nearest neighbor landable for a first expedition.
   const distribution = random(seed ^ 0x662add)
-  const sizes =
-    size === 'hearth'
-      ? [1]
-      : [
-          2,
-          ...shuffle(
-            size === 'cluster' ? [1, 3, 3, 3, 0] : [2, ...Array(5).fill([0, 1, 2, 3, 3, 3]).flat()],
-            distribution,
-          ),
-        ]
-  if (sizes[1] === 0) {
-    const j = sizes.findIndex((n, i) => i > 1 && n > 0)
-    ;[sizes[1], sizes[j]] = [sizes[j], sizes[1]]
+  const sizes = size === 'hearth' ? [1] : planetCounts(systems, distribution)
+  const stars = Array.from({ length: systems }, (_, id) => ({
+    id,
+    name: starNames[id],
+    links: [],
+    worlds: [],
+    known: !id,
+  }))
+  chartStars(stars, seed)
+  // Put a landable star at the first link, regardless of its bearing.
+  const first = stars[0].links[0]
+  if (sizes[first] === 0) {
+    const j = sizes.findIndex((n, i) => i && n > 0)
+    ;[sizes[first], sizes[j]] = [sizes[j], sizes[first]]
   }
   const remote = sizes.flatMap((count, i) => (i && count ? [i] : []))
-  const empty = new Set(shuffle(remote.slice(), distribution).slice(0, Math.ceil(remote.length / 6)))
+  const empty = new Set(
+    shuffle(
+      remote.filter((id) => id !== first),
+      distribution,
+    ).slice(0, Math.ceil(remote.length / 6)),
+  )
   // Some systems are pristine, some are crowded, and others have open moons.
   const populations = sizes.map((n, i) =>
     !i ? 1 : empty.has(i) || !n ? 0 : n === 3 && distribution() < 0.45 ? 2 : n,
   )
   let remaining = populations.reduce((sum, n) => sum + n, 0) - 1
-  for (let j = 0; j < cfg.systems; j++) {
-    let theta = 2.4 * j,
-      rad = Math.sqrt(j) * 1.52
-    let star = {
-      id: j,
-      name: starNames[j],
-      kind: sizes[j] ? 'star' : 'blackhole',
-      x: rad * Math.cos(theta),
-      y: rad * Math.sin(theta) * 0.82,
-      links: [],
-      worlds: [],
-      known: !j,
-    }
+  for (const star of stars) {
+    const j = star.id
+    star.kind = sizes[j] ? 'star' : 'blackhole'
     s.stars.push(star)
     for (let slot = 0; slot < sizes[j]; slot++) {
       const n = s.worlds.length
@@ -571,17 +653,7 @@ export function newGame({
         }
     }
   }
-  for (let star of s.stars) {
-    let close = s.stars.filter((a) => a !== star).sort((a, b) => distStar(a, star) - distStar(b, star))
-    const add = (a) => {
-      if (a && !star.links.includes(a.id)) {
-        star.links.push(a.id)
-        a.links.push(star.id)
-      }
-    }
-    close.slice(0, 3).forEach(add)
-    add(close.find((a) => a.id < star.id))
-  }
+  findContacts(s)
   return s
 }
 
@@ -604,6 +676,8 @@ const healthIncrease = {
 export function restore(data) {
   const s = typeof data === 'string' ? JSON.parse(data) : data
   s.rewards ??= []
+  s.systems ??= s.stars.length
+  if (s.size === 'cluster') s.size = 'galaxy'
   // Normalize pre-expansion saves by discovery id. The new Medieval age
   // shifts later ages, but earned technology and all existing orders survive.
   for (const p of s.players) {
@@ -621,6 +695,8 @@ export function restore(data) {
           ),
         ),
       ]
+    p.fuel ??= has(p, 'orbit') ? 3 : 0
+    delete p.hack
     const innate = cultureOf(p)?.path[0].id
     if (innate && !has(p, innate)) p.tech.push(innate)
     p.age = Math.max(0, ...p.tech.map((k) => techById[k]?.age ?? 0))
@@ -636,7 +712,9 @@ export function restore(data) {
         u.max = max
       }
       if (u.type === 'spy') delete u.cooldown
-      if (!u.owner) survey(s, w, w.tiles[u.tile], sight(u, w.tiles[u.tile]))
+      u.kills ??= 0
+      if ((s.rules || 0) < 5 && u.kills >= 3 && regularTroop(u)) u.promotion ??= 'ready'
+      if (!u.owner) survey(s, w, w.tiles[u.tile], sight(u, w.tiles[u.tile]), false)
       if (u.facing !== 1 && u.facing !== 3) {
         // Older saves stored all eight compass directions.
         u.facing = [3, 4, 5].includes(u.facing) ? 3 : [0, 1, 7].includes(u.facing) ? 1 : u.owner ? 3 : 1
@@ -644,9 +722,19 @@ export function restore(data) {
     }
     // Older saves granted the outer ring at level three. Keep that territory.
     for (const { city } of w.tiles) if (city) city.bonuses ??= city.level >= 3 ? ['borders'] : []
+    if ((s.rules || 0) < 4) {
+      const seats = w.tiles.filter((v) => v.city)
+      for (const t of w.tiles) {
+        if (t.city?.home)
+          t.city.founder ??= s.players.find((p) => p.home === w.id && p.tribe === t.zone)?.id ?? t.city.owner
+        const home = w.tiles[t.parent] || influence(w, t, seats)
+        if (home) t.claim = home.i
+      }
+      syncTrade(s, w)
+    }
   }
-  s.rules = 3
   orbits.restoreOrbit(s)
+  s.rules = 5
   return s
 }
 export function logEvent(s, msg, world = null, star = null) {
@@ -661,9 +749,38 @@ export function sightTiles(w, t, radius) {
       tiles.push(at(w, q, r))
   return tiles
 }
-export function survey(s, w, t, r) {
+// City points already reflect territory, growth, gardens and temples.
+export function contactReward(s, discoverer, rival) {
+  const own = cityPoints(s, discoverer)
+  const lead = Math.max(0, cityPoints(s, rival) - own)
+  return 3 + Math.min(9, Math.floor((4 * lead) / Math.max(100, own)))
+}
+function meet(s, p, w, star) {
+  if (!p || !p.id || p.met || !p.alive) return
+  p.met = true
+  const bonus = contactReward(s, human(s), p)
+  human(s).gold += bonus
+  logEvent(s, 'First contact with ' + faction(p).name + ' · +' + bonus + ' crowns.', w?.id ?? null, star)
+  s.events[0].contactBonus = bonus
+}
+function findContacts(s, worlds = s.worlds) {
+  for (const w of worlds) {
+    if (!w.known) continue
+    for (const t of w.tiles) if (t.seen && t.city) meet(s, s.players[t.city.owner], w)
+    for (const u of w.units)
+      if (w.tiles[u.tile].seen && canSeeUnit(w, human(s), u)) meet(s, s.players[u.owner], w)
+  }
+  for (const f of s.fleets) if (!f.transit && s.stars[f.star].known) meet(s, s.players[f.owner], null, f.star)
+}
+export function survey(s, w, t, r, contact = true) {
   w.known = true
-  for (const a of sightTiles(w, t, r)) a.seen = true
+  for (const a of sightTiles(w, t, r)) {
+    a.seen = true
+    if (!contact || s.worlds[w.id] !== w) continue
+    const u = visibleUnitAt(w, human(s), a)
+    if (u) meet(s, s.players[u.owner], w)
+    if (a.city) meet(s, s.players[a.city.owner], w)
+  }
 }
 export function seeStar(s, id) {
   s.stars[id].known = true
@@ -672,8 +789,17 @@ export function seeStar(s, id) {
     w.known = true
     for (let t of w.tiles) t.seen = true
   }
+  findContacts(
+    s,
+    s.stars[id].worlds.map((i) => s.worlds[i]),
+  )
 }
 export function influence(w, t, seats = w.tiles) {
+  if (t.city) return t
+  if (t.site === 'village') return null
+  const seat = w.tiles[t.claim]
+  if (seat?.city) return seat
+  // Reconstruct previously unsaved borders on import.
   let owner = null,
     best = 99
   for (let a of seats) {
@@ -733,6 +859,8 @@ export function research(s, p, key) {
   const t = techById[key]
   if (
     !t ||
+    (s.size === 'hearth' && t.age >= 8) ||
+    (t.age === 10 && !p.quantum) ||
     (t.lineage != null && t.lineage !== faction(p).f) ||
     has(p, key) ||
     researchPrice(s, p, t) > p.gold ||
@@ -749,6 +877,7 @@ function unlock(s, p, t) {
   if (!p.id && key === 'satellite')
     for (const w of s.worlds) for (const c of cities(w, p.id)) survey(s, w, c, 4)
   if (!p.id && key === 'beacon') for (let star of s.stars) seeStar(s, star.id)
+  if (key === 'orbit') p.fuel += 3
   if (!p.id && key === 'orbit') for (let w of s.worlds) if (cities(w, 0).length) seeStar(s, w.star)
   return true
 }
@@ -832,10 +961,14 @@ function expedition(s, w, p, origin) {
     route.push(here.i)
     for (const t of scoutSight(w, here)) t.seen = true
   }
+  findContacts(s, [w])
   return route
 }
 function canExpand(w, t) {
-  return !t.city.bonuses.includes('borders') && w.tiles.some((a) => distance(a, t) === 2 && !influence(w, a))
+  return (
+    !t.city.bonuses.includes('borders') &&
+    w.tiles.some((a) => distance(a, t) === 2 && a.site !== 'village' && !influence(w, a))
+  )
 }
 function spawnTile(w, p, t) {
   if (!unitAt(w, t)) return t
@@ -860,6 +993,8 @@ function award(s, w, t, key) {
       p.gold += 5
       break
     case 'borders':
+      claimRing(w, t, 2)
+      syncTrade(s, w)
       if (!p.id) survey(s, w, t, 2)
       break
     case 'population':
@@ -912,6 +1047,7 @@ export function buildRoad(s, w, p, t) {
   p.gold -= roadPrice
   t.road = true
   t.builder = p.id
+  syncTrade(s, w)
   return true
 }
 // Cities connect for free. Check both endpoints against current borders so
@@ -922,11 +1058,61 @@ export function roadAccess(w, p, t, seats) {
   const holder = influence(w, t, seats)
   return !holder || holder.city.owner === p.id
 }
-function travelCost(w, p, u) {
-  if (airborne(u)) return () => 1
+// A road can carry a unit onto the first hostile road or city. A final
+// half-step can also leave the network for any legal destination.
+function travelCost(w, p) {
   const access = []
-  const connected = (v) => (access[v.i] ??= roadAccess(w, p, v))
-  return (from, to) => (connected(from) && connected(to) ? 0.5 : 1)
+  return (from, to, lastHalf = false) => {
+    const connected = (access[from.i] ??= roadAccess(w, p, from))
+    return connected && (lastHalf || to.road || to.city) ? 0.5 : 1
+  }
+}
+
+// Walk roads and cities, switching to water only through owned harbors.
+// Keep a net grant per city so loops and reconnecting never farm rewards.
+export function syncTrade(s, w) {
+  const seats = w.tiles.filter((t) => t.city)
+  const grants = new Map()
+  for (const capital of seats) {
+    const c = capital.city
+    if (!c.home || c.owner !== c.founder) continue
+    const p = s.players[c.owner]
+    if (!seats.some((t) => t !== capital && t.city.owner === p.id)) continue
+    const harbor = (t) => t.work === 'port' && w.tiles[t.parent]?.city?.owner === p.id
+    const sea = (t) => t.type === 'water' || t.bridge || t.type === 'ice'
+    const network = new Set([capital])
+    const water = new Set()
+    for (const tile of network) {
+      if (tile.city && tile !== capital) {
+        grants.set(tile, 1)
+        grants.set(capital, (grants.get(capital) || 0) + 1)
+      }
+      // A city's own harbor serves it even in its expanded ring.
+      if (tile.city)
+        for (const v of sightTiles(w, tile, 2)) {
+          if (harbor(v) && v.parent === tile.i) network.add(v)
+        }
+      if (harbor(tile)) network.add(w.tiles[tile.parent])
+      if (harbor(tile) && !water.has(tile)) {
+        const basin = new Set([tile])
+        for (const a of basin) {
+          water.add(a)
+          if (harbor(a)) network.add(a)
+          for (const v of around(w, a)) if (sea(v) && !water.has(v)) basin.add(v)
+        }
+      }
+      for (const v of around(w, tile)) if (roadAccess(w, p, v, seats) || harbor(v)) network.add(v)
+    }
+  }
+  for (const t of seats) {
+    const amount = grants.get(t) || 0
+    const delta = amount - (t.city.trade || 0)
+    if (!delta) continue
+    t.city.trade = amount
+    grow(s, w, t, delta)
+    if (delta > 0 && !t.city.owner)
+      logEvent(s, t.city.name + ' · Trade route +' + delta + ' population.', w.id)
+  }
 }
 export const harvestPrice = () => 2
 export const workPrice = (p, k) =>
@@ -941,7 +1127,7 @@ export const workPrice = (p, k) =>
       )
 export const workFits = tileFits
 function unlockedWork(w, p, t, key, home) {
-  if (home?.city.owner !== p.id || (!p.id && !t.seen) || !fitsHere(w, p, t, key)) return false
+  if (home?.city.owner !== p.id || (!p.id && !t.seen) || !fitsHere(w, p, t, key, home)) return false
   return key === 'gather' || has(p, works[key][2])
 }
 export function canDevelop(w, p, t, key, home = influence(w, t)) {
@@ -988,6 +1174,7 @@ export function buildBridge(s, w, p, t) {
   if (!axis) return false
   p.gold -= bridgePrice
   Object.assign(t, { bridge: axis, type: 'bridge', road: true, builder: p.id })
+  syncTrade(s, w)
   return true
 }
 export function shape(s, w, p, t, key) {
@@ -1011,6 +1198,7 @@ export function demolish(s, w, p, t) {
     delete t.bridge
     delete t.road
     delete t.builder
+    syncTrade(s, w)
     return true
   }
   grow(s, w, w.tiles[t.parent], -(t.grant ?? works[t.work][4]))
@@ -1018,6 +1206,7 @@ export function demolish(s, w, p, t) {
   if (t.work === 'farm') t.res = 'wheat'
   for (const k of ['work', 'parent', 'templeLevel', 'templeTurns', 'grant']) delete t[k]
   syncProcessors(s, w, grow)
+  syncTrade(s, w)
   return true
 }
 export function develop(s, w, p, t, key) {
@@ -1037,6 +1226,7 @@ export function develop(s, w, p, t, key) {
     t.grant = workPopulation(w, t, key, p.id)
     if (t.grant) grow(s, w, a, t.grant)
     syncProcessors(s, w, grow)
+    if (key === 'port') syncTrade(s, w)
   }
   return true
 }
@@ -1058,11 +1248,27 @@ export function train(s, w, p, t, type) {
   )
     return false
   p.gold -= recruitPrice(p, type)
-  recruit(s, w, p, t, type)
+  recruit(s, w, p, t, type).cost = recruitPrice(p, type)
+  return true
+}
+export function refund(u) {
+  return Math.floor(((u.cost ?? troops[u.type][1] ?? 0) + (boats[u.boat]?.cost || 0)) / 2)
+}
+export function disband(s, w, p, u) {
+  if (
+    !u ||
+    u.owner !== p.id ||
+    !w.units.includes(u) ||
+    !has(p, 'logistics') ||
+    !validOrder(s, w, p, w.tiles[u.tile])
+  )
+    return false
+  p.gold += refund(u)
+  w.units.splice(w.units.indexOf(u), 1)
   return true
 }
 export const role = (u) => (u.boat ? 'ship' : troops[u.type][8])
-export const stationary = (u) => role(u) === 'siege' || u.boat === 'battleship'
+export const stationary = (u) => ['siege', 'support'].includes(role(u)) || u.boat === 'battleship'
 export function mobile(p, u) {
   if (u.boat)
     return (
@@ -1080,8 +1286,9 @@ export function mobile(p, u) {
   )
 }
 export const range = (u) => (u.boat ? boats[u.boat].range : troops[u.type][5])
-// At sea the current hull determines sight.
+// Spies keep their scouting ability when traveling by raft.
 export function sight(u, t) {
+  if (u.type === 'spy') return 2
   if (u.boat) return u.boat === 'skiff' ? 2 : 1
   return t?.type === 'peak' || airborne(u) || ['scout', 'wasp', 'sprite'].includes(u.type) ? 2 : 1
 }
@@ -1106,7 +1313,7 @@ export function upgradeBoat(s, w, p, u, key) {
   u.hp = Math.max(1, Math.round((u.hp * max) / u.max))
   u.max = max
   u.boat = key
-  u.acted = u.moved = true
+  u.moved = false
   if (!p.id) survey(s, w, w.tiles[u.tile], sight(u, w.tiles[u.tile]))
   return true
 }
@@ -1127,7 +1334,7 @@ export function enters(p, u, t, w, from) {
   if (atPeace(p, t.city?.owner)) return false
   if (airborne(u)) return true
   if (t.type !== 'water')
-    return t.type !== 'peak' || ['robot', 'golem', 'titan'].includes(u.type) || has(p, 'mining')
+    return t.type !== 'peak' || ['robot', 'paradox', 'golem', 'titan'].includes(u.type) || has(p, 'mining')
   if (from?.type === 'water') return true
   if (!from || t.work !== 'port' || !has(p, 'sailing')) return false
   const city = w.tiles[t.parent]?.city
@@ -1141,7 +1348,19 @@ export function moves(w, p, u, previous) {
   // beats a direct cross-country path. Only settle each square once.
   const start = w.tiles[u.tile],
     budget = 2 * mobile(p, u),
-    cost = travelCost(w, p, u)
+    cost = travelCost(w, p)
+  // A hostile force stops movement on entry to any neighboring tile.
+  // Scouts in disguise and airborne units can slip through. Hidden units
+  // never reveal their position by changing the visible movement area.
+  const blocked = new Set()
+  if (u.type !== 'spy' && !airborne(u)) {
+    for (const enemy of w.units) {
+      if (!hostile(p, enemy.owner) || enemy.frozen || enemy.type === 'spy' || airborne(enemy)) continue
+      const tile = w.tiles[enemy.tile]
+      if (!p.id && !tile.seen) continue
+      for (const i of tile.n) blocked.add(i)
+    }
+  }
   const queue = Array.from({ length: budget + 1 }, () => [])
   const best = new Map([[start, 0]]),
     dest = []
@@ -1152,6 +1371,7 @@ export function moves(w, p, u, previous) {
       if (t !== start) {
         const other = visibleUnitAt(w, p, t)
         if (!other) dest.push(t)
+        if (blocked.has(t.i)) continue
         if (
           !airborne(u) &&
           ((other && other.owner !== p.id) ||
@@ -1167,7 +1387,7 @@ export function moves(w, p, u, previous) {
         const v = w.tiles[i]
         if ((!p.id && !v.seen) || !enters(p, u, v, w, t)) continue
         if (u.type === 'spy' && (v.site === 'village' || (v.city && v.city.owner !== p.id))) continue
-        const total = spent + 2 * cost(t, v)
+        const total = spent + 2 * cost(t, v, spent === budget - 1)
         if (total > budget || total >= (best.get(v) ?? Infinity)) continue
         best.set(v, total)
         previous?.set(v, t)
@@ -1215,6 +1435,7 @@ export function move(s, w, p, u, t, journeys) {
   const hidden = unitAt(w, t)
   if (hidden) {
     hidden.exposed = 2
+    if (!p.id || !hidden.owner) meet(s, p.id ? p : s.players[hidden.owner], w)
     u.moved = true
     if (!p.id || !hidden.owner)
       logEvent(s, p.id ? 'Your spy was discovered.' : 'A hidden spy blocked the move.', w.id)
@@ -1343,11 +1564,12 @@ export function capture(s, w, p, u) {
     }
   }
   syncProcessors(s, w, grow)
+  syncTrade(s, w)
   checkEnd(s)
   return true
 }
 export function attackValue(p, u) {
-  if (!range(u)) return 0
+  if (!range(u) || role(u) === 'support') return 0
   if (u.boat)
     return (
       boats[u.boat].attack +
@@ -1398,7 +1620,7 @@ export function matchup(a, b) {
   return 0
 }
 export function damage(s, w, a, b) {
-  if (!range(a)) return 0
+  if (!range(a) || role(a) === 'support') return 0
   const attacker = s.players[a.owner],
     defender = s.players[b.owner]
   const t = w.tiles[b.tile]
@@ -1411,16 +1633,36 @@ export function damage(s, w, a, b) {
   const power = attackValue(attacker, a) + matchup(a, b)
   return Math.max(1, Math.round(power * (0.58 + (0.42 * a.hp) / a.max)) - armor)
 }
+function regularTroop(u) {
+  return !['elite', 'air', 'spy', 'support'].includes(troops[u.type][8])
+}
+export const earnsVeterancy = (u) => !!u && !u.boat && regularTroop(u)
+export function canPromote(w, p, u) {
+  return (
+    earnsVeterancy(u) &&
+    u.owner === p.id &&
+    w.units.includes(u) &&
+    !u.veteran &&
+    u.kills >= 3 &&
+    u.promotion === 'ready'
+  )
+}
+export function promote(s, w, p, u) {
+  if (s.outcome || s.worlds[w.id] !== w || s.players[p.id] !== p || !canPromote(w, p, u)) return false
+  u.veteran = true
+  delete u.promotion
+  u.max += 5
+  u.hp = u.max
+  if (!p.id) logEvent(s, unitName(u) + ' promoted to Veteran. +5 maximum health.', w.id)
+  return true
+}
 function wound(s, w, a, b, n) {
   b.hp -= n
   if (b.hp > 0) return false
   w.units.splice(w.units.indexOf(b), 1)
-  a.kills++
-  if (a.kills % 2 === 0 && a.rank < 3) {
-    a.rank++
-    a.max += 2
-    a.hp = a.max
-  }
+  // Counterattacks also count. The owner's next turn is the only point
+  // at which an earned promotion becomes available, even for chain kills.
+  if (earnsVeterancy(a) && ++a.kills === 3 && !a.veteran) a.promotion = 'pending'
   if (!b.owner)
     logEvent(s, 'Lost a ' + unitName(b) + ' to the ' + faction(s.players[a.owner]).name + '.', w.id)
   return true
@@ -1429,6 +1671,7 @@ function wound(s, w, a, b, n) {
 // share one calculation so armor, range and freezing always agree.
 export function combatPreview(s, w, p, u, enemy) {
   if (!targets(w, p, u).includes(enemy)) return null
+  if (role(u) === 'support') return { convert: true, dealt: 0, taken: 0, freezes: false }
   const dealt = Math.min(enemy.hp, damage(s, w, u, enemy))
   const remaining = enemy.hp - dealt
   const freezes = remaining > 0 && !u.boat && ['frostling', 'wyrm'].includes(u.type)
@@ -1439,7 +1682,19 @@ export function combatPreview(s, w, p, u, enemy) {
     !stationary(enemy) &&
     distance(w.tiles[u.tile], w.tiles[enemy.tile]) <= range(enemy)
   const taken = counters ? Math.min(u.hp, damage(s, w, { ...enemy, hp: remaining }, u)) : 0
-  return { dealt, taken, freezes }
+  const result = { dealt, taken, freezes }
+  if (u.boat === 'battleship') {
+    result.splash = w.units
+      .filter(
+        (b) =>
+          b !== enemy &&
+          hostile(p, b.owner) &&
+          canSeeUnit(w, p, b) &&
+          distance(w.tiles[enemy.tile], w.tiles[b.tile]) === 1,
+      )
+      .map((b) => ({ unit: b, dealt: Math.min(3, b.hp) }))
+  }
+  return result
 }
 export function fight(s, w, p, u, enemy) {
   const result = combatPreview(s, w, p, u, enemy)
@@ -1453,7 +1708,16 @@ export function fight(s, w, p, u, enemy) {
   delete u.captureTile
   delete u.followUp
   u.acted = u.moved = true
+  if (result.convert) {
+    if (!p.id || !enemy.owner) logEvent(s, faction(p).name + ' converted a ' + unitName(enemy) + '.', w.id)
+    enemy.owner = p.id
+    spendTurn(enemy)
+    delete enemy.followUp
+    if (!p.id) survey(s, w, to, sight(enemy, to))
+    return true
+  }
   const killed = wound(s, w, u, enemy, result.dealt)
+  for (const { unit, dealt } of result.splash || []) wound(s, w, u, unit, dealt)
   if (result.freezes) enemy.frozen = 2
   if (result.taken && wound(s, w, enemy, u, result.taken)) return true
   // An attacking melee unit takes the ground, but never bypasses a harbor,
@@ -1568,6 +1832,9 @@ const orbits = createOrbits({
   faction,
   logEvent,
   seeStar,
+  meet,
+  influence,
+  syncTrade,
   around,
   unitAt,
   visibleUnitAt,
@@ -1578,6 +1845,11 @@ const orbits = createOrbits({
   distStar,
 })
 export const orbitalMap = orbits.orbitalMap
+export const fuelIncome = orbits.fuelIncome
+export const jumpCost = orbits.jumpCost
+export const interceptionZones = orbits.interceptionZones
+export const flightPath = orbits.flightPath
+export const approachSector = orbits.approachSector
 export const orbitDistance = orbits.orbitDistance
 export const orbitSites = orbits.orbitSites
 export const buildStation = orbits.buildStation
@@ -1611,18 +1883,28 @@ export const canResupply = orbits.canResupply
 export const resupply = orbits.resupply
 export const launch = orbits.launch
 export const jump = orbits.jump
+export const jumpTurns = orbits.jumpTurns
+export const jumpBlock = orbits.jumpBlock
+export const jumpGroup = orbits.jumpGroup
+export const strikeDamage = orbits.strikeDamage
 export const fleetPrice = orbits.fleetPrice
 export const fleetAt = orbits.fleetAt
 export const shipPower = orbits.shipPower
+export const hullHealth = orbits.hullHealth
 
 function begin(s, p, journeys) {
   if (!p.alive) return
   p.power = Math.max(0, p.power - 1)
-  p.hack = Math.max(0, p.hack - 1)
+  delete p.operations
   for (let w of s.worlds) {
     for (let u of w.units)
       if (u.owner === p.id) {
         let t = w.tiles[u.tile]
+        if (u.promotion === 'pending') {
+          u.promotion = 'ready'
+          if (!p.id) logEvent(s, unitName(u) + ' can become a Veteran on ' + w.name + '.', w.id)
+        }
+        if (p.id && canPromote(w, p, u) && promote(s, w, p, u)) journeys?.action?.(w, 'promote', t, u)
         if (!u.acted && !u.moved && !u.frozen && u.hp < u.max) rest(s, w, p, u)
         if (has(p, 'cloning')) u.hp = Math.min(u.max, u.hp + 2)
         if (u.type === 'ancient' && !u.boat)
@@ -1643,6 +1925,7 @@ function begin(s, p, journeys) {
   orbits.refresh(s, p, journeys)
   let budget = income(s, p)
   p.gold += budget.gold
+  p.fuel += fuelIncome(s, p)
 }
 function choose(xs, score) {
   let best = -Infinity,
@@ -1660,7 +1943,7 @@ function choose(xs, score) {
 // Path selection and the actual order share passability rules.
 function costsTo(w, p, u, goal) {
   const d = new Float32Array(w.tiles.length),
-    cost = travelCost(w, p, u)
+    cost = travelCost(w, p)
   d.fill(999)
   d[goal.i] = 0
   let queue = [goal.i]
@@ -1697,7 +1980,6 @@ function deploy(s, w, p, u, opening = false, journeys) {
       heavy || p.style === 'raider' ? ['rammer', 'battleship', 'skiff'] : ['battleship', 'skiff', 'rammer']
     if (preference.some((k) => upgradeBoat(s, w, p, u, k))) {
       journeys?.action?.(w, 'upgrade', w.tiles[u.tile], u)
-      return
     }
   }
   if (u.type === 'spy' && (!u.boat || u.boat === 'raft')) return espionage.deploySpy(s, w, p, u, journeys)
@@ -1737,6 +2019,7 @@ function deploy(s, w, p, u, opening = false, journeys) {
     const tile = w.tiles[b.tile],
       d = distance(v, tile)
     if (d > range(u) || (stationary(u) && v !== t)) return -Infinity
+    if (role(u) === 'support') return 55 + b.hp + attackValue(s.players[b.owner], b)
     const harm = damage(s, w, u, b),
       lethal = harm >= b.hp
     const counter = lethal || b.frozen || stationary(b) || range(b) < d ? 0 : damage(s, w, b, u)
@@ -1847,6 +2130,14 @@ function trainingChoice(p, army, enemies, foreign, exposed, rng) {
   )
   const deployed = (k) => army.some((u) => u.type === k)
   if (
+    army.length > 1 &&
+    enemies.length &&
+    available.includes('mindbender') &&
+    !deployed('mindbender') &&
+    rng() < 0.2
+  )
+    return 'mindbender'
+  if (
     !exposed &&
     foreign.length &&
     army.length >= 2 &&
@@ -1899,6 +2190,7 @@ function think(s, p, journeys) {
   let rng = random(s.seed + p.id * 17411 + s.turn * 271)
   let style = p.style || ['raider', 'builder', 'scholar', 'warden'][p.tribe % 4]
   let path = [...strategies[style].split(' '), ...critical]
+  if (p.quantum) path.unshift('phase', 'entangle', 'paradox', 'tesseract', 'nova')
   const lineage = cultureOf(p)
   if (lineage) {
     const ids = lineage.path.slice(1).map((t) => t.id)
@@ -1950,7 +2242,7 @@ function think(s, p, journeys) {
     }
     if (![5, 9].includes(kind)) pulse()
     const targetsForCyber = foreign.filter((t) => t.city.owner || p.met)
-    if (targetsForCyber.length && has(p, 'cyber') && !p.hack && rng() < 0.32)
+    if (targetsForCyber.length && has(p, 'cyber') && rng() < 0.32)
       espionage.autoMission(
         s,
         w,
@@ -2018,6 +2310,7 @@ export function checkEnd(s) {
 export function endTurn(s, journeys) {
   if (s.outcome || s.rewards.length) return
   s.turn++
+  orbits.advanceOrbits(s, journeys)
   for (let p of s.players.slice(1)) {
     if (!p.alive) continue
     // Observers record actions in initiative order, including repeat moves.
@@ -2027,14 +2320,6 @@ export function endTurn(s, journeys) {
   }
   journeys?.start?.(human(s))
   begin(s, human(s), journeys)
-  for (let w of s.worlds)
-    if (w.known) {
-      for (let u of w.units)
-        if (u.owner && w.tiles[u.tile].seen && canSeeUnit(w, human(s), u) && !s.players[u.owner].met) {
-          let p = s.players[u.owner]
-          p.met = true
-          logEvent(s, 'First contact with ' + faction(p).name + ' on ' + w.name + '.', w.id)
-        }
-    }
+  findContacts(s)
   checkEnd(s)
 }

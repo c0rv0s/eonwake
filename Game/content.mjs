@@ -180,15 +180,16 @@ export const ages = [
   'Synthetic',
   'Orbital',
   'Interstellar',
+  'Quantum',
 ]
-export const techs = [
+const discoveries = [
   [
     'forestry',
     'Forestry',
     0,
     4,
     '',
-    'Build lumber mills on cleared forest resources for 1 population.',
+    'Chop a bare forest for 1 crown or build a lumber mill for 1 population.',
     'tree',
   ],
   ['mining', 'Mining', 0, 5, '', 'Cross mountains for 2 tiles of sight. Mine Crystal deposits.', 'peak'],
@@ -205,7 +206,7 @@ export const techs = [
     1,
     7,
     'cultivation',
-    'Build roads for double movement. Horsemen can move after attacking.',
+    'Build roads for double movement and capital trade. Horsemen move after attacking.',
     'horse',
   ],
   ['masonry', 'Masonry', 1, 8, 'mining', 'Cities grant +2 defense. Bridge a one-tile water gap.', 'castle'],
@@ -227,7 +228,7 @@ export const techs = [
     1,
     8,
     'forestry',
-    'Recruit spellbinders and build temples that grow in value.',
+    'Recruit Spellbinders and Mindbenders. Build temples that grow in value.',
     'spark',
   ],
   ['pikes', 'Pike drill', 1, 7, 'riding', 'Recruit spearmen to counter fast attackers.', 'shield'],
@@ -304,7 +305,15 @@ export const techs = [
   ['rifles', 'Infantry drill', 4, 17, 'powder', 'Recruit infantry to hold the front line.', 'shield'],
   ['rail', 'Railways', 4, 18, 'steam', 'Gain 1 movement on land except for giants and siege.', 'route'],
   ['telegraph', 'Telegraph', 4, 18, 'electric', 'Shipyards earn 1 crown per adjacent harbor.', 'signal'],
-  ['logistics', 'Logistics', 4, 20, 'industry', 'Recruits cost 1 less crown.', 'fleet'],
+  [
+    'logistics',
+    'Logistics',
+    4,
+    20,
+    'industry',
+    'Recruits cost 1 less. Disband units for half their cost.',
+    'fleet',
+  ],
   ['artillery', 'Artillery', 4, 20, 'cannon', 'Build artillery with four tiles of reach.', 'burst'],
 
   ['flight', 'Flight', 5, 26, 'steam electric', 'Recruit wings that fly over terrain.', 'plane'],
@@ -353,7 +362,7 @@ export const techs = [
     6,
     36,
     'computing',
-    'Run spy missions remotely in any discovered rival city.',
+    'Run one mission per discovered city each turn. Each extra mission costs 4 more.',
     'hack',
   ],
 
@@ -374,7 +383,15 @@ export const techs = [
   ['levitation', 'Maglev', 7, 48, 'weaving', 'Mounted units gain 1 movement.', 'route'],
   ['fabrication', 'Fabrication', 7, 50, 'ai', 'AI cohorts cost 5 fewer crowns.', 'bot'],
 
-  ['orbit', 'Spaceflight', 8, 65, 'fusion ai', 'Launch fleets, colonize worlds and invade.', 'rocket'],
+  [
+    'orbit',
+    'Spaceflight',
+    8,
+    65,
+    'fusion ai',
+    'Launch fleets, gain 3 fuel and produce fuel on inhabited worlds.',
+    'rocket',
+  ],
   ['vacuum', 'Vacuum foundries', 8, 55, 'fusion', 'Forges earn 1 crown per adjacent mine.', 'factory'],
   [
     'sentries',
@@ -386,7 +403,15 @@ export const techs = [
     'bot',
   ],
   ['startrade', 'Star commerce', 8, 54, 'fusion banking', 'Embassies earn 2 extra crowns per turn.', 'gold'],
-  ['shields', 'Force fields', 8, 58, 'orbit', 'Fleets take 3 less damage in space duels.', 'shield'],
+  [
+    'shields',
+    'Force fields',
+    8,
+    58,
+    'orbit',
+    'Fleets absorb 3 duel damage. Build city shields against strikes.',
+    'shield',
+  ],
   [
     'carapace',
     'Ceramic hulls',
@@ -399,7 +424,7 @@ export const techs = [
   ['lances', 'Sky lances', 8, 65, 'sentries', 'Install city batteries to hit enemy ships in orbit.', 'bolt'],
   ['beacon', 'Observatories', 8, 54, 'orbit', 'Reveal every system and its occupants.', 'eye'],
 
-  ['warp', 'Warp drives', 9, 84, 'orbit', 'Jump between any two stars in a turn.', 'galaxy'],
+  ['warp', 'Warp drives', 9, 84, 'orbit', 'Bypass links and travel twice as far per turn.', 'galaxy'],
   ['plasma', 'Star cruisers', 9, 86, 'orbit', 'Fleets gain 6 attack. AI cohorts gain 8 attack.', 'fleet'],
   [
     'mirrors',
@@ -423,6 +448,46 @@ export const techs = [
   ],
   ['gravity', 'Gravity wells', 9, 92, 'mirrors', 'Space fleets gain 3 more attack.', 'planet'],
   ['docks', 'Orbital docks', 9, 90, 'matter', 'Space fleets cost 10 fewer crowns.', 'rocket'],
+  [
+    'phase',
+    'Phase drives',
+    10,
+    100,
+    'warp',
+    'Double interstellar speed and fly one extra sector in systems.',
+    'galaxy',
+  ],
+  ['entangle', 'Entanglement', 10, 100, 'plasma', 'Add 8 attack to every fleet.', 'bolt'],
+  [
+    'fold',
+    'Folded armor',
+    10,
+    105,
+    'phase',
+    'Unlock the Hexeract and absorb 2 more damage in fleet duels.',
+    'shield',
+  ],
+  [
+    'paradox',
+    'Paradox infantry',
+    10,
+    115,
+    'entangle',
+    'Train the Paradox Guard. New landings also deploy them.',
+    'flag',
+  ],
+  ['nova', 'Nova beam', 10, 112, 'entangle', 'Orbital strikes deal 50% more damage.', 'sun'],
+  ['tesseract', 'Tesseract', 10, 150, 'phase entangle', 'Fold any distance into a one-turn jump.', 'portal'],
+  ['synthesis', 'Reconstruction', 10, 120, 'fold', 'New fleets gain 16 hull points.', 'fleet'],
+  [
+    'continuum',
+    'Continuum',
+    10,
+    165,
+    'tesseract paradox',
+    'Load fleet cargo for free, even away from friendly worlds.',
+    'spark',
+  ],
 ].map(([id, name, age, cost, pre, desc, icon]) => ({
   id,
   lineage: null,
@@ -433,10 +498,44 @@ export const techs = [
   desc,
   icon,
 }))
-export const treeFor = (p) => (cultureOf(p) ? techs.concat(cultureOf(p).path) : techs)
+export const techs = discoveries.filter((t) => t.age < 10)
+export const quantum = discoveries.filter((t) => t.age === 10)
+export function treeFor(p) {
+  const common = p.quantum ? discoveries : techs
+  return cultureOf(p) ? common.concat(cultureOf(p).path) : common
+}
 export const techById = Object.fromEntries(
-  [...techs, ...Object.values(cultures).flatMap((c) => c.path)].map((t) => [t.id, t]),
+  [...discoveries, ...Object.values(cultures).flatMap((c) => c.path)].map((t) => [t.id, t]),
 )
+export const shipClasses = {
+  lander: {
+    name: 'Swift lander',
+    cost: 45,
+    hp: 20,
+    attack: 6,
+    move: 6,
+    strike: 0,
+    desc: 'Delivers one troop. Evades two out of three planetary shots on average. No orbital strike.',
+  },
+  cruiser: {
+    name: 'Star cruiser',
+    cost: 100,
+    hp: 48,
+    attack: 16,
+    move: 4,
+    strike: 16,
+    desc: 'Armored warship. Strike a surface target or land one troop.',
+  },
+  hexeract: {
+    name: 'Hexeract',
+    cost: 200,
+    hp: 96,
+    attack: 32,
+    move: 5,
+    strike: 32,
+    desc: 'Six-dimensional dreadnought. Jumps anywhere in one turn, absorbs 4 duel damage and carries one troop.',
+  },
+}
 export const boats = {
   raft: {
     name: 'Raft',
@@ -479,7 +578,7 @@ export const boats = {
     attack: 11,
     armor: 4,
     hp: 12,
-    desc: '+4 attack against Scout ships. Stay still to fire.',
+    desc: 'Stay still to fire. +4 vs Scouts. Deals 3 splash damage to adjacent enemies.',
   },
 }
 export const troops = {
@@ -512,6 +611,18 @@ export const troops = {
     7,
   ],
   spear: ['Spearman', 6, 12, 5, 1, 1, 'pikes', 'Bonus against cavalry. Vulnerable to swordsmen.', 'guard', 5],
+  mindbender: [
+    'Mindbender',
+    10,
+    9,
+    0,
+    1,
+    1,
+    'lore',
+    'Stay still to convert one adjacent enemy. The convert acts next turn.',
+    'support',
+    1,
+  ],
   mage: ['Spellbinder', 9, 10, 6, 2, 2, 'lore', 'Ignores armor and terrain.', 'ranged', 1],
   sword: ['Swordsman', 10, 17, 8, 1, 1, 'steel', 'Balanced heavy foot soldier. Counters guards.', 'line', 7],
   longbow: ['Longbow', 10, 9, 6, 1, 3, 'longbow', 'Three-tile reach, light protection.', 'ranged', 1],
@@ -547,7 +658,7 @@ export const troops = {
     2,
     0,
     'espionage',
-    'Hidden until bumped. Raid a city once for crowns and dissidents.',
+    'Sees two rings and slips past enemy control. Hidden until bumped. Raid once for crowns and dissidents.',
     'spy',
     1,
   ],
@@ -594,6 +705,18 @@ export const troops = {
   plane: ['Skywing', 20, 23, 25, 5, 3, 'flight', 'Flies over obstacles. Cannot claim settlements.', 'air', 9],
   drone: ['Drone', 17, 19, 33, 4, 2, 'drone', 'Fast aircraft. Cannot capture settlements.', 'air', 11],
   robot: ['AI cohort', 22, 44, 40, 3, 2, 'ai', 'Crosses mountains, boards at a harbor.', 'line', 31],
+  paradox: [
+    'Paradox Guard',
+    34,
+    64,
+    62,
+    4,
+    2,
+    'paradox',
+    'Quantum infantry. Crosses mountains and boards at harbors.',
+    'line',
+    42,
+  ],
   beetle: ['Broodling', null, 8, 5, 2, 1, null, 'Hatched at a brood nest.', 'fast', 1],
   stag: ['Enchanted stag', null, 15, 8, 3, 1, null, 'Enchanted from wildlife.', 'fast', 2],
   wasp: ['Needle wasp', 10, 9, 6, 3, 2, 'wings', 'Swift ranged attacker.', 'ranged', 1],
@@ -690,6 +813,5 @@ export const resources = {
 }
 export const settings = {
   hearth: { name: 'Homeworld', desc: 'Unite a single planet.', systems: 1, players: 3 },
-  cluster: { name: 'Frontier', desc: 'Six systems and twelve worlds.', systems: 6, players: 16 },
-  galaxy: { name: 'Galaxy', desc: 'Thirty-two systems and sixty-four worlds.', systems: 32, players: 100 },
+  galaxy: { name: 'Galaxy', desc: 'Choose from 1 to 32 star systems.', systems: 32, players: 100 },
 }

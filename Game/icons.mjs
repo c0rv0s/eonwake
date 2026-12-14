@@ -1,4 +1,5 @@
 const symbols = {
+  fuel: 'M12 2C10 6 5 10 5 15A7 7 0 0 0 19 15C19 10 14 6 12 2ZM8 15Q8 19 12 19',
   menu: 'M4 6H20M4 12H20M4 18H20',
   close: 'M5 5L19 19M19 5L5 19',
   plus: 'M5 12H19M12 5V19',
@@ -77,6 +78,8 @@ export function icon(k, size = 20) {
 
 // Miniatures for the research constellations. Shapes use a shared 48-unit artboard.
 const miniatures = {
+  tesseract:
+    '<g stroke-width="2" fill="none"><path stroke="#a98dff" d="M3 12L30 3L45 14V37L18 45L3 34ZM3 12L18 23L45 14M18 23V45M30 3V26L3 34M30 26L45 37"/><path stroke="#83fff1" d="M14 18L27 14L34 20V31L21 35L14 29ZM14 18L21 24L34 20M21 24V35M27 14V25L14 29M27 25L34 31"/></g>',
   forage:
     '<path fill="#93ed71" d="M19 25L6 17L3 3L18 6L25 18L32 5L46 3L43 16L29 24Z"/><path fill="#328739" d="M22 22L7 8L18 24ZM26 22L42 8L31 25Z"/><circle cx="15" cy="26" r="11" fill="#ff7971"/><circle cx="33" cy="26" r="11" fill="#dc4156"/><circle cx="24" cy="35" r="11" fill="#a3294f"/><path d="M9 23L14 20M27 23L32 20M19 34L24 31" stroke="#fff1be" stroke-width="3"/>',
   irrigation:

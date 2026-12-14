@@ -22,6 +22,7 @@ let js = [
   'diplomacy',
   'economy',
   'espionage',
+  'sectors',
   'orbit',
   'engine',
   'playback',

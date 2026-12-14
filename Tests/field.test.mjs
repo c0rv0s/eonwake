@@ -50,7 +50,7 @@ test('roads coexist with improvements, respect borders and survive reload', () =
   assert(E.moves(copy.worlds[0], copy.players[0], copy.worlds[0].units[0]).some((t) => t.i === at(2).i))
   E.capital(w, rival, at(3), 'Outpost')
   assert(!E.roadAccess(w, p, at(2)))
-  assert(!E.moves(w, p, u).includes(at(2)))
+  assert(E.moves(w, p, u).includes(at(2)))
   assert(E.roadAccess(w, rival, at(2)))
   assert(!E.buildRoad(s, w, p, at(4)))
   at(3).city.owner = p.id
@@ -75,7 +75,7 @@ test('mixed road routes take the cheapest path, with legal turns and no skipped 
   assert(options.includes(at(5)))
   assert(!options.includes(at(6)))
   assert(options.includes(at(4, 1)))
-  assert(!options.includes(at(5, 1)))
+  assert(options.includes(at(5, 1)))
   assert.equal(previous.get(at(3)), at(2, 1))
   const blocker = foe(1, 2)
   assert(!E.moves(w, p, u).includes(at(5)))
@@ -87,16 +87,16 @@ test('mixed road routes take the cheapest path, with legal turns and no skipped 
   assert.deepEqual(paths.get(u).slice(1), trail)
 })
 
-test('an uninterrupted road doubles movement but never accelerates air travel or hostile crossings', () => {
+test('all units can leave a friendly road at double speed but cannot chain hostile roads', () => {
   const { w, u, at, p, rival } = board('rider')
   for (let i = 1; i <= 8; i++) at(i).road = true
   assert(E.moves(w, p, u).includes(at(6)))
   assert(!E.moves(w, p, u).includes(at(7)))
   u.type = 'plane'
-  assert(!E.moves(w, p, u).includes(at(6)))
+  assert(E.moves(w, p, u).includes(at(6)))
   u.type = 'guard'
   E.capital(w, rival, at(2, 1), 'Enemy')
-  assert(!E.moves(w, p, u).includes(at(2)))
+  assert(E.moves(w, p, u).includes(at(2)))
   u.tile = at(3).i
   assert(!E.moves(w, p, u).includes(at(5)))
 })
@@ -311,4 +311,106 @@ test('a half-hidden enemy territory has open ends at the fog and keeps its real 
     ).get(1).edges.length,
     12,
   )
+})
+
+test('entering hostile control stops a road march, without trapping a withdrawing unit', () => {
+  const { w, p, u, at, foe, rival } = board('rider')
+  for (let i = 1; i <= 6; i++) at(i).road = true
+  const guard = foe(2, 1)
+  const options = E.moves(w, p, u)
+  assert(options.includes(at(1)))
+  assert(!options.includes(at(4)))
+  assert(!options.includes(at(6)))
+  u.tile = at(1).i
+  assert(E.moves(w, p, u).includes(at(-1)))
+  u.tile = at(0).i
+  p.peace = [rival.id]
+  assert(E.moves(w, p, u).includes(at(6)))
+  delete p.peace
+  guard.frozen = 1
+  assert(E.moves(w, p, u).includes(at(6)))
+})
+
+test('aircraft and spies ignore zones and hidden spies never give away their location', () => {
+  const { w, p, u, at, foe } = board('spy')
+  const blocker = foe(1, 1)
+  const unseen = foe(2, -1, 1, 'spy')
+  assert(E.moves(w, p, u).includes(at(2)))
+  u.type = 'plane'
+  assert(E.moves(w, p, u).includes(at(2)))
+  u.type = 'rider'
+  for (let i = 1; i <= 6; i++) at(i).road = true
+  assert(!E.moves(w, p, u).includes(at(6)))
+  blocker.type = 'spy'
+  assert(E.moves(w, p, u).includes(at(6)))
+  assert(!unseen.exposed)
+})
+
+test('the third ground kill unlocks one free Veteran action on the next owner turn', () => {
+  const { s, w, p, u, foe, rival } = board('knight')
+  const army = Array.from({ length: 4 }, (_, i) => foe(i + 1))
+  u.hp = 8
+  const max = u.max
+  for (const [i, enemy] of army.entries()) {
+    assert(E.fight(s, w, p, u, enemy))
+    assert.equal(u.kills, i + 1)
+    assert.equal(u.hp, 8)
+    assert.equal(u.max, max)
+    assert(!E.promote(s, w, p, u))
+    assert.equal(u.promotion, i < 2 ? undefined : 'pending')
+  }
+  rival.alive = false
+  const copy = E.restore(E.serialize(s))
+  const a = copy.worlds[0],
+    q = copy.players[0],
+    knight = a.units.find((v) => v.id === u.id)
+  assert(!E.canPromote(a, q, knight))
+  E.endTurn(copy)
+  assert(E.canPromote(a, q, knight))
+  const fresh = E.restore(E.serialize(copy))
+  const k = fresh.worlds[0].units.find((v) => v.id === u.id)
+  assert(E.promote(fresh, fresh.worlds[0], fresh.players[0], k))
+  assert(!k.acted && !k.moved)
+  assert(E.move(copy, a, q, knight, E.at(a, 5, 0)))
+  const victim = E.recruit(copy, a, copy.players[1], E.at(a, 6, 0), 'guard', true)
+  victim.hp = 1
+  assert(E.fight(copy, a, q, knight, victim))
+  assert(knight.moved && knight.acted)
+  assert(E.promote(copy, a, q, knight))
+  assert.equal(knight.max, max + 5)
+  assert.equal(knight.hp, max + 5)
+  assert(knight.acted && knight.moved && knight.veteran)
+  assert(!E.promote(copy, a, q, knight))
+  E.endTurn(copy)
+  assert(!E.canPromote(a, q, knight))
+})
+test('elite guardians, aircraft, spies and embarked units are excluded even with prior kills', () => {
+  for (const type of [
+    'plane',
+    'drone',
+    'spy',
+    'colossus',
+    'wyrm',
+    'leviathan',
+    'titan',
+    'queen',
+    'ancient',
+    'guard',
+  ]) {
+    const { s, w, p, u } = board(type)
+    if (type === 'guard') u.boat = 'rammer'
+    Object.assign(u, { kills: 3, promotion: 'ready' })
+    assert(!E.promote(s, w, p, u), type)
+  }
+})
+test('a defensive kill queues promotion until the defending tribe next acts', () => {
+  const { s, w, p, u, foe } = board('sword')
+  u.kills = 2
+  const attacker = foe(1)
+  assert(E.fight(s, w, s.players[1], attacker, u))
+  assert.equal(u.kills, 3)
+  assert.equal(u.promotion, 'pending')
+  assert(!E.promote(s, w, p, u))
+  E.endTurn(s)
+  assert(E.canPromote(w, p, u))
 })

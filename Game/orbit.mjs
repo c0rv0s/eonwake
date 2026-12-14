@@ -1,112 +1,14 @@
+import { shipClasses } from './content.mjs'
 import { hostile as isRival, atPeace } from './diplomacy.mjs'
-// Fleet positions are slots, not pixels. The view and both players use the
-// same graph. The geometry is derived, never written into a campaign save.
-const maps = new WeakMap()
-// Reflect planets, sites and their fleet positions together without changing
-// the node IDs used by saved fleets or the distances used by the AI.
-function orient(id, point) {
-  if (id & 1) point.x = 800 - point.x
-  if (id & 2) point.y = 500 - point.y
-  return point
-}
-function orbitalMap(s, starId) {
-  const star = s.stars[starId]
-  if (maps.has(star)) return maps.get(star)
-  const planets = [],
-    nodes = []
-  const add = (x, y, world = null, gate = true) =>
-    nodes.push({ id: nodes.length, x, y, world, gate, links: [] })
-  const link = (a, b) => {
-    nodes[a].links.push(b)
-    nodes[b].links.push(a)
-  }
-  const ring = (id, x, y, radius, ry = radius, gate = false) => {
-    const first = nodes.length
-    if (id != null) planets.push({ id, x, y, radius })
-    for (let j = 0; j < 8; j++) {
-      const angle = (j * Math.PI) / 4
-      add(Math.round(x + radius * Math.cos(angle)), Math.round(y + ry * Math.sin(angle)), id, gate)
-      if (j) link(first + j - 1, first + j)
-    }
-    link(first + 7, first)
-  }
-  if (star.kind === 'blackhole') {
-    ring(null, 400, 250, 220, 145, true)
-  } else {
-    ring(star.worlds[0], 152, 289, 106)
-    // A single habitable planet shares its system with a mining orbit.
-    // This ring permits maneuvers but never a landing or a jump arrival.
-    ring(star.worlds[1] ?? null, 659, 157, 106)
-    if (star.worlds.length === 3) {
-      ring(star.worlds[2], 395, 118, 76)
-      link(7, 20)
-      link(0, 19)
-      link(13, 16)
-      link(12, 17)
-    }
-    for (const side of planets.length === 3 ? [1] : [-1, 1]) {
-      const i = nodes.length
-      // Route around the sun and the sites while keeping the same slots
-      // and link distances for current campaigns.
-      if (side === 1) {
-        add(319, 297)
-        add(413, 414)
-        add(509, planets.length === 3 ? 286 : 344)
-      } else {
-        add(303, 187)
-        add(396, 98)
-        add(470, 208)
-      }
-      link(i, i + 1)
-      link(i + 1, i + 2)
-      link(i, 0)
-      link(i, side < 0 ? 7 : 1)
-      link(i + 2, 12)
-      link(i + 2, side < 0 ? 13 : 11)
-    }
-  }
-  // Pre-slot campaigns could stack unlimited fleets. Put any excess in
-  // high orbit, one link outside each ring. Keep this layout after departures.
-  if (star.extraBerths) {
-    const anchors = planets.length ? planets : [{ x: 400, y: 250 }]
-    for (const [side, planet] of anchors.entries()) {
-      const count = Math.ceil((star.extraBerths - side) / anchors.length)
-      for (let j = 0; j < count; j++) {
-        const arc = Math.PI * ((j + 1) / (count + 1) - 0.5)
-        const angle = side ? arc : Math.PI - arc
-        const i = nodes.length
-        add(planet.x + Math.round(152 * Math.cos(angle)), planet.y + Math.round(188 * Math.sin(angle)))
-        link(i, side * 8 + ((Math.round((angle * 4) / Math.PI) + 8) % 8))
-      }
-    }
-  }
-  for (const item of [...planets, ...nodes]) orient(starId, item)
-  const distances = nodes.map((n) => {
-    const steps = Array(nodes.length).fill(Infinity),
-      queue = [n.id]
-    steps[n.id] = 0
-    for (const id of queue)
-      for (const k of nodes[id].links)
-        if (steps[k] === Infinity) {
-          steps[k] = steps[id] + 1
-          queue.push(k)
-        }
-    return steps
-  })
-  const layout = { width: 800, height: 500, nodes, planets, sun: { x: 400, y: 250 }, distances }
-  maps.set(star, layout)
-  return layout
-}
+import { orbitalMap, sectorDistance, advanceOrbits } from './sectors.mjs'
 
-// Site coordinates are decorative. The access node is the actual destination
-// for an extraction or takeover, preserving all existing fleet slot IDs.
 const sites = [
-  { kind: 'solar', name: 'Solar array', x: 400, y: 250, node: 0, price: 14 },
-  { kind: 'battery', name: 'Gate bastion', x: 320, y: 71, node: 18, price: 18 },
-  { kind: 'mine', x: 307, y: 377, node: 19, price: 12 },
-  { kind: 'belt', name: 'Aster', x: 132, y: 83, node: 6, price: 0, remaining: 3 },
-  { kind: 'belt', name: 'Bryn', x: 661, y: 420, node: 10, price: 0, remaining: 3 },
-  { kind: 'relic', name: 'Axiom Gate', x: 490, y: 143, node: 12, price: 0, remaining: 1 },
+  { kind: 'solar', name: 'Dyson sphere', price: 14 },
+  { kind: 'battery', name: 'Gate bastion', price: 18 },
+  { kind: 'mine', price: 12 },
+  { kind: 'belt', name: 'Aster', price: 0, remaining: 3 },
+  { kind: 'belt', name: 'Bryn', price: 0, remaining: 3 },
+  { kind: 'relic', name: 'Axiom Gate', price: 0, remaining: 1 },
 ]
 const ruins = ['Axiom Gate', 'Echo Vault', 'Halo Forge', 'Prism Array']
 const barren = 'Nix Ersa Ceto Rhea Eris Pallas Oberon Dione Sinope Callan Sora Neve'.split(' ')
@@ -118,6 +20,9 @@ export function createOrbits({
   faction,
   logEvent,
   seeStar,
+  meet,
+  influence,
+  syncTrade,
   around,
   unitAt,
   visibleUnitAt,
@@ -128,25 +33,31 @@ export function createOrbits({
   distStar,
 }) {
   const stripDiscount = (s, p, starId) => (s?.stars[starId]?.salvage?.[p.id] ? 8 : 0)
-  const fleetPrice = (p, s, starId) =>
-    (trait(p, 6) ? 20 : 28) - (has(p, 'docks') ? 10 : 0) - stripDiscount(s, p, starId)
-  const fleetAt = (s, id) => s.fleets.filter((f) => f.star === id)
-  const shipPower = (p) => 10 + (has(p, 'plasma') ? 6 : 0) + (has(p, 'gravity') ? 3 : 0)
-  const shield = (p) => (has(p, 'shields') ? 3 : 0)
-  const defensePrice = (key) => (key === 'sentries' ? 10 : key === 'lances' ? 14 : Infinity)
+  const hull = (f) => shipClasses[f?.kind ?? 'cruiser']
+  const fleetPrice = (p, s, starId, kind = 'cruiser') =>
+    shipClasses[kind].cost - (trait(p, 6) ? 8 : 0) - (has(p, 'docks') ? 10 : 0) - stripDiscount(s, p, starId)
+  const fleetAt = (s, id) => s.fleets.filter((f) => !f.transit && f.star === id)
+  const shipPower = (p, f) =>
+    hull(f).attack + (has(p, 'plasma') ? 6 : 0) + (has(p, 'gravity') ? 3 : 0) + (has(p, 'entangle') ? 8 : 0)
+  const shield = (p, f) =>
+    (f.kind === 'hexeract' ? 4 : 0) + (has(p, 'shields') ? 3 : 0) + (has(p, 'fold') ? 2 : 0)
+  const defensePrice = (key) =>
+    key === 'sentries' ? 10 : key === 'lances' ? 14 : key === 'shields' ? 20 : Infinity
   const onWorld = (s, w, t) => !!w && s.worlds[w.id] === w && !!t && w.tiles[t.i] === t
-  const active = (s, p, f) => !!f && f.owner === p.id && !f.spent && f.hp > 0 && s.fleets.includes(f)
+  const active = (s, p, f) =>
+    !!f && !f.transit && f.owner === p.id && !f.spent && f.hp > 0 && s.fleets.includes(f)
   const base = (w, p) => w.tiles.some((t) => t.city?.owner === p.id && !t.city.offline)
   const nodeOf = (s, f) => orbitalMap(s, f.star).nodes[f.node]
   const close = (s, f, w) =>
-    !!w && !!f && w.star === f.star && s.worlds[w.id] === w && nodeOf(s, f)?.world === w.id
+    !!w && !!f && !f.transit && w.star === f.star && s.worlds[w.id] === w && nodeOf(s, f)?.world === w.id
   const orbitDistance = (s, a, b) =>
-    a.star !== b.star ? Infinity : (orbitalMap(s, a.star).distances[a.node]?.[b.node] ?? Infinity)
+    a.transit || b.transit || a.star !== b.star ? Infinity : sectorDistance(nodeOf(s, a), nodeOf(s, b))
   const danger = (s, f) =>
     s.fleets.some((b) => isRival(s.players[f.owner], b.owner) && orbitDistance(s, f, b) <= 1)
   const free = (s, star) => {
     const occupied = new Set(fleetAt(s, star).map((f) => f.node))
-    return orbitalMap(s, star).nodes.filter((n) => !occupied.has(n.id))
+    for (const f of s.fleets) if (f.transit?.to === star) occupied.add(f.transit.node)
+    return orbitalMap(s, star).nodes.filter((n) => !n.solid && !occupied.has(n.id))
   }
 
   function stationOwner(s, star, kind) {
@@ -163,22 +74,20 @@ export function createOrbits({
           ? 1 + (Math.abs((s.seed ?? 0) + starId * 7 + id * 3) % 5)
           : site.remaining
       const variant = starId % ruins.length
-      return orient(starId, {
+      return {
         ...site,
+        ...orbitalMap(s, starId).anchors[id],
         id,
-        ...(site.kind === 'mine' && star.worlds.length === 1 ? { x: 659, y: 157, node: 8 } : {}),
-        ...(site.kind === 'mine' && star.worlds.length === 3 ? { node: 24 } : {}),
-        ...(site.kind === 'battery' && star.worlds.length === 3 ? { x: 523, y: 71, node: 13 } : {}),
-        ...(site.kind === 'relic' && star.worlds.length === 3 ? { x: 503, y: 378 } : {}),
         name: site.kind === 'relic' ? ruins[variant] : (site.name ?? barren[starId % barren.length]),
         owner: stationOwner(s, star, site.kind),
         variant,
         capacity,
         remaining: star.deposits?.[id] ?? capacity,
-      })
+      }
     })
   }
-  const orbitSpeed = (s, p, starId) => (stationOwner(s, s.stars[starId], 'solar') === p.id ? 3 : 2)
+  const orbitSpeed = (s, p, starId, f) =>
+    hull(f).move + Number(stationOwner(s, s.stars[starId], 'solar') === p.id) + Number(has(p, 'phase'))
   function planetMineOwner(s, w) {
     return s.players[w?.mineOwner]?.alive && !w.tiles.some((t) => t.city) ? w.mineOwner : null
   }
@@ -188,6 +97,20 @@ export function createOrbits({
     for (const w of s.worlds) if (planetMineOwner(s, w) === p.id) income += 3
     return income
   }
+  // A shared reserve lets a remote expedition refuel from its home economy.
+  function fuelIncome(s, p) {
+    if (s.size === 'hearth' || !p.alive || !has(p, 'orbit')) return 0
+    let total = 0
+    for (const w of s.worlds) {
+      if (base(w, p)) total++
+      else if (planetMineOwner(s, w) === p.id) total += 2
+    }
+    for (const star of s.stars) {
+      if (stationOwner(s, star, 'solar') === p.id) total += 3
+      if (stationOwner(s, star, 'mine') === p.id) total += 2
+    }
+    return total
+  }
   function stationAccess(s, p, starId) {
     if (s.outcome || !p?.alive || s.players[p.id] !== p || s.size === 'hearth' || !s.stars[starId])
       return 'Unavailable'
@@ -196,10 +119,15 @@ export function createOrbits({
     if (!p.id && !s.stars[starId].known) return 'Survey this system'
     return ''
   }
-  const builder = (s, p, starId, node) =>
+  const builder = (s, p, starId, site) =>
     s.fleets.find(
       (f) =>
-        f.star === starId && (node == null || node === f.node) && f.owner === p.id && !f.spent && f.hp > 0,
+        !f.transit &&
+        f.star === starId &&
+        (!site || site.access.includes(f.node)) &&
+        f.owner === p.id &&
+        !f.spent &&
+        f.hp > 0,
     )
   const localBase = (s, p, starId) => s.stars[starId].worlds.some((id) => base(s.worlds[id], p))
   function stationBlock(s, p, starId, siteId) {
@@ -209,7 +137,7 @@ export function createOrbits({
     if (!site?.price) return 'Choose a station'
     if (atPeace(p, site.owner)) return 'Peace treaty'
     if (site.owner === p.id) return 'Already built'
-    if (site.owner != null) return builder(s, p, starId, site.node) ? '' : 'Approach with a ready fleet'
+    if (site.owner != null) return builder(s, p, starId, site) ? '' : 'Approach with a ready fleet'
     if (!localBase(s, p, starId) && !builder(s, p, starId)) return 'Needs a base or ready fleet'
     return p.gold < site.price ? 'Need ' + site.price + ' crowns' : ''
   }
@@ -218,7 +146,7 @@ export function createOrbits({
     const star = s.stars[starId],
       site = orbitSites(s, starId)[siteId]
     const capture = site.owner != null
-    if (capture) builder(s, p, starId, site.node).spent = true
+    if (capture) builder(s, p, starId, site).spent = true
     else {
       if (!localBase(s, p, starId)) builder(s, p, starId).spent = true
       p.gold -= site.price
@@ -265,13 +193,12 @@ export function createOrbits({
     const site = orbitSites(s, f.star)[siteId]
     if (site?.kind !== kind) return 'Choose a site'
     if (!site.remaining) return kind === 'belt' ? 'Depleted' : 'Salvaged'
-    const steps = orbitalMap(s, f.star).distances[f.node]?.[site.node] ?? Infinity
+    const within = site.access.includes(f.node)
     if (kind === 'relic') {
-      if (steps !== 0) return 'Approach the ruins'
+      if (!within) return 'Approach the ruins'
       if (f.moved) return 'Salvage next turn'
     } else {
-      if (steps > 1) return 'Move within one link'
-      if (f.hp >= f.max && stripDiscount(s, p, f.star)) return 'Launch discount already active'
+      if (!within) return 'Move within one sector'
     }
     return ''
   }
@@ -289,11 +216,17 @@ export function createOrbits({
     if (stripBlock(s, p, f, siteId)) return false
     const star = s.stars[f.star]
     const site = extract(s, f, siteId)
+    p.fuel += 4
     f.hp = Math.min(f.hp + 10, f.max)
     star.salvage ??= {}
     star.salvage[p.id] = true
     if (!p.id)
-      logEvent(s, site.name + ' mined. Next launch in ' + star.name + ' costs 8 fewer crowns.', null, f.star)
+      logEvent(
+        s,
+        site.name + ' mined. +4 fuel. Next launch in ' + star.name + ' costs 8 fewer crowns.',
+        null,
+        f.star,
+      )
     return true
   }
   function salvageSite(s, p, f, siteId) {
@@ -305,48 +238,67 @@ export function createOrbits({
     return true
   }
 
-  // Lift legacy fleets into distinct local slots. Leave valid positions,
-  // spent actions and empty transports intact on every subsequent restore.
+  // Legacy IDs 0–7, 8–15 and 16–23 were planetary parking rings.
+  // Migrate each ring once, spilling crowded orbits into nearby open space.
   function restoreOrbit(s) {
     const used = new Map()
-    for (const id of new Set(s.fleets.map((f) => f.star))) {
-      const star = s.stars[id]
-      const extra = fleetAt(s, star.id).length - orbitalMap(s, star.id).nodes.length
-      if (extra > 0) {
-        star.extraBerths = (star.extraBerths || 0) + extra
-        maps.delete(star)
-      }
-    }
     for (const f of s.fleets) {
+      f.kind ??= 'cruiser'
       f.cargo ??= 1
       f.moved ??= false
-      const map = orbitalMap(s, f.star)
-      if (!used.has(f.star)) used.set(f.star, new Set())
-      const occupied = used.get(f.star)
-      if (!map.nodes[f.node] || occupied.has(f.node)) {
-        const safe = (n) => n.world !== null && base(s.worlds[n.world], s.players[f.owner])
-        f.node = (
-          map.nodes.find((n) => !occupied.has(n.id) && safe(n)) || map.nodes.find((n) => !occupied.has(n.id))
-        ).id
+      const id = f.transit?.to ?? f.star
+      const piece = f.transit ?? f
+      const map = orbitalMap(s, id)
+      if (!used.has(id)) used.set(id, new Set())
+      const occupied = used.get(id)
+      const open = (n) =>
+        n && !n.solid && !occupied.has(n.id) && (!f.transit || (n.world == null && !n.barren))
+      if ((s.rules || 0) < 5 || !open(map.nodes[piece.node])) {
+        const old = piece.node
+        const body =
+          !f.transit &&
+          (old == null
+            ? map.planets.find((b) => base(s.worlds[b.id], s.players[f.owner]))
+            : map.planets[Math.floor(old / 8)])
+        const options = map.nodes.filter(open)
+        const target = body
+          ? choose(options, (n) => -sectorDistance(n, body))
+          : options.find((n) => n.world == null) || options[0]
+        piece.node = target.id
       }
-      occupied.add(f.node)
+      occupied.add(piece.node)
     }
   }
 
-  function launch(s, p, star, gift = false, worldId) {
-    const price = fleetPrice(p, s, star)
+  function hullHealth(p, kind = 'cruiser') {
+    return (
+      (shipClasses[kind].hp + (trait(p, 6) ? 4 : 0) + (has(p, 'carapace') ? 10 : 0)) *
+        (has(p, 'ascend') ? 2 : 1) +
+      (has(p, 'synthesis') ? 16 : 0)
+    )
+  }
+  function launch(s, p, star, gift = false, worldId, kind = 'cruiser', journeys) {
+    if (!Object.hasOwn(shipClasses, kind) || (kind === 'hexeract' && (!p.quantum || !has(p, 'fold'))))
+      return false
+    const price = fleetPrice(p, s, star, kind)
     if (!s.stars[star] || s.size === 'hearth' || !has(p, 'orbit') || (!gift && p.gold < price)) return false
     const open = free(s, star).filter(
       (n) => n.world !== null && (worldId == null || worldId === n.world) && base(s.worlds[n.world], p),
     )
     if (!open.length) return false
-    const node = open[0].id
+    // Start on the outer side of the globe, then fill adjacent sectors.
+    const body = orbitalMap(s, star).planets.find((n) => n.id === open[0].world)
+    const node = body.links
+      .slice(3)
+      .concat(body.links.slice(0, 3))
+      .find((i) => open.some((n) => n.id === i))
     if (!gift) {
       p.gold -= price
       if (stripDiscount(s, p, star)) delete s.stars[star].salvage[p.id]
     }
-    const max = (24 + (trait(p, 6) ? 4 : 0) + (has(p, 'carapace') ? 10 : 0)) * (has(p, 'ascend') ? 2 : 1)
-    s.fleets.push({
+    const max = hullHealth(p, kind)
+    const fleet = {
+      kind,
       id: s.next++,
       owner: p.id,
       star,
@@ -356,30 +308,93 @@ export function createOrbits({
       cargo: 1,
       moved: false,
       spent: !gift,
-    })
+    }
+    s.fleets.push(fleet)
     if (!p.id) seeStar(s, star)
+    journeys?.orbit?.('launch', fleet)
+    onEntry(s, fleet, journeys)
     return true
   }
 
-  function jump(s, p, f, id) {
+  const dimensional = (group) => group?.length && group.every((f) => f.kind === 'hexeract')
+  function jumpTurns(s, p, from, to, group) {
+    if (has(p, 'tesseract') || dimensional(group)) return 1
+    const speed =
+      3.1 *
+      (group?.length && group.every((f) => f.kind !== 'cruiser') ? 1.5 : 1) *
+      (has(p, 'warp') ? 2 : 1) *
+      (has(p, 'phase') ? 2 : 1)
+    return Math.max(1, Math.ceil(distStar(s.stars[from], s.stars[to]) / speed))
+  }
+  function jumpCost(s, p, group, id) {
+    return group.length ? jumpTurns(s, p, group[0].star, id, group) * group.length : 0
+  }
+  function jumpBlock(s, p, group, id) {
+    const from = group[0]?.star
     if (
-      !active(s, p, f) ||
-      f.moved ||
+      s.outcome ||
+      !p.alive ||
+      s.players[p.id] !== p ||
       !s.stars[id] ||
-      f.star === id ||
-      (!has(p, 'warp') && !s.stars[f.star].links.includes(id))
+      id === from ||
+      !group.length ||
+      new Set(group).size !== group.length ||
+      group.some((f) => !active(s, p, f) || f.moved || f.star !== from)
     )
-      return false
-    const open = free(s, id)
-    if (!open.length) return false
-    // Prefer the middle of each corridor. A standard flight can then reach
-    // either inner orbit, and the arrival itself is outside landing range.
-    const gates = open.filter((n) => n.gate)
-    const middle = gates.filter((n) => n.links.length === 2)
-    const arrivals = middle.length ? middle : gates.length ? gates : open
-    f.node = arrivals[(f.id + s.turn) % arrivals.length].id
-    f.star = id
+      return 'Select ready fleets'
+    if (!dimensional(group) && !has(p, 'warp') && !s.stars[from].links.includes(id)) return 'No direct route'
+    const cost = jumpCost(s, p, group, id)
+    if (p.fuel < cost) return 'Need ' + cost + ' fuel · Have ' + p.fuel
+    if (free(s, id).filter((n) => n.world == null && !n.barren).length < group.length)
+      return 'No arrival space'
+    return ''
+  }
+  function jumpGroup(s, p, group, id) {
+    if (jumpBlock(s, p, group, id)) return false
+    const turns = jumpTurns(s, p, group[0].star, id, group)
+    p.fuel -= jumpCost(s, p, group, id)
+    for (const f of group) depart(s, p, f, id, turns)
+    if (!p.id && turns > 1)
+      logEvent(
+        s,
+        group.length +
+          (group.length === 1 ? ' fleet' : ' fleets') +
+          ' bound for ' +
+          s.stars[id].name +
+          ' · ' +
+          turns +
+          ' turns.',
+        null,
+        id,
+      )
+    return true
+  }
+  function jump(s, p, f, id) {
+    return jumpGroup(s, p, [f], id)
+  }
+  function depart(s, p, f, id, turns) {
+    // Enter in open space near the inner world. Reserve a separate sector
+    // for every fleet even when several convoys arrive on the same turn.
+    const map = orbitalMap(s, id)
+    const dest = map.planets[0] ?? map.sun
+    const open = free(s, id).filter((n) => n.world == null && !n.barren)
+    const target = choose(
+      open,
+      (n) => -Math.abs(3 - sectorDistance(n, dest)) * 10 - Math.abs(n.r - dest.r) - (n.q > dest.q ? 1 : 0),
+    )
+    const node = target.id
     f.spent = true
+    // A one-turn jump uses today's order. Each additional turn is
+    // spent in transit with its berth reserved at the destination.
+    if (turns === 1) arrive(s, p, f, id, node)
+    else f.transit = { to: id, node, remaining: turns - 1, turns }
+  }
+  function arrive(s, p, f, id, node) {
+    delete f.transit
+    f.node = node
+    f.star = id
+    const discovered = s.stars[id].kind === 'blackhole' && !p.quantum
+    if (discovered) p.quantum = true
     if (!p.id) {
       seeStar(s, id)
       logEvent(
@@ -390,15 +405,16 @@ export function createOrbits({
         null,
         id,
       )
+      if (discovered) logEvent(s, 'Beyond the horizon · Quantum research unlocked.', null, id)
     } else if (s.stars[id].worlds.some((w) => cities(s.worlds[w], 0).length)) {
-      p.met = true
+      meet(s, p, null, id)
       logEvent(s, 'Incoming ' + faction(p).name + ' fleet at ' + s.stars[id].name + '!', null, id)
     }
     const owner = stationOwner(s, s.stars[id], 'battery')
     if (isRival(p, owner)) {
       hit(s, f, 8)
       if (!p.id || !owner) {
-        p.met = s.players[owner].met = true
+        meet(s, p.id ? p : s.players[owner], null, id)
         logEvent(
           s,
           'Gate bastion at ' +
@@ -412,31 +428,72 @@ export function createOrbits({
     return true
   }
 
-  function orbitMoves(s, p, f) {
+  // The first sector inside enemy control is a legal destination, never
+  // a shortcut. Combat and bombardment are still available after stopping.
+  function interceptionZones(s, p, id) {
+    const map = orbitalMap(s, id)
+    const stop = new Set()
+    function cover(n, range) {
+      stop.add(n.id)
+      if (range) for (const j of n.links) cover(map.nodes[j], range - 1)
+    }
+    for (const b of fleetAt(s, id)) if (isRival(p, b.owner)) cover(map.nodes[b.node], 1)
+    for (const body of map.planets) {
+      let reach = 0
+      for (const t of s.worlds[body.id].tiles) {
+        if (!hostileCity(p, t)) continue
+        if (t.city.lances) {
+          reach = 2
+          break
+        }
+        if (t.city.sentries) reach = 1
+      }
+      if (reach) cover(map.nodes[body.center], reach)
+    }
+    if (isRival(p, stationOwner(s, s.stars[id], 'battery')))
+      for (const i of map.anchors[1].access) stop.add(i)
+    return stop
+  }
+  function orbitMoves(s, p, f, previous, zones) {
     if (!active(s, p, f) || f.moved) return []
     const { nodes } = orbitalMap(s, f.star)
-    const seen = new Set(fleetAt(s, f.star).map((a) => a.node)),
-      out = []
+    const stop = zones ?? interceptionZones(s, p, f.star)
+    const seen = new Set(fleetAt(s, f.star).map((a) => a.node))
+    for (const a of s.fleets) if (a.transit?.to === f.star) seen.add(a.transit.node)
+    const out = []
     let frontier = [f.node]
-    const speed = orbitSpeed(s, p, f.star)
+    const speed = orbitSpeed(s, p, f.star, f)
     for (let step = 0; step < speed; step++) {
       const next = []
       for (const i of frontier)
         for (const j of nodes[i].links) {
-          if (seen.has(j)) continue
+          if (seen.has(j) || nodes[j].solid) continue
           seen.add(j)
+          previous?.set(j, i)
           out.push(nodes[j])
-          // Entering an interception zone ends the flight but allows combat.
-          if (!danger(s, { ...f, node: j })) next.push(j)
+          if (!stop.has(j)) next.push(j)
         }
       frontier = next
     }
     return out
   }
-  function fly(s, p, f, nodeId) {
-    if (!orbitMoves(s, p, f).some((n) => n.id === nodeId)) return false
+  function flightPath(s, p, f, id) {
+    const previous = new Map()
+    orbitMoves(s, p, f, previous)
+    if (!previous.has(id)) return []
+    const route = []
+    const { nodes } = orbitalMap(s, f.star)
+    for (let k = id; k != null; k = previous.get(k)) route.unshift(nodes[k])
+    return route
+  }
+  function fly(s, p, f, nodeId, journeys) {
+    const route = flightPath(s, p, f, nodeId)
+    if (!route.length) return false
+    const oldWorld = nodeOf(s, f).world
     f.node = nodeId
     f.moved = true
+    journeys?.orbit?.('fly', f, route)
+    if (nodeOf(s, f).world !== oldWorld) onEntry(s, f, journeys)
     return true
   }
   function hit(s, f, amount) {
@@ -451,11 +508,12 @@ export function createOrbits({
   function duel(s, p, f, b) {
     if (!canDuel(s, p, f, b)) return false
     const other = s.players[b.owner]
-    hit(s, b, shipPower(p) - shield(other))
-    if (b.hp && orbitDistance(s, f, b) === 1) hit(s, f, Math.ceil(shipPower(other) * 0.65) - shield(p))
+    hit(s, b, Math.max(1, shipPower(p, f) - shield(other, b)))
+    if (b.hp && orbitDistance(s, f, b) === 1)
+      hit(s, f, Math.max(1, Math.ceil(shipPower(other, b) * 0.65) - shield(p, f)))
     f.spent = true
     if (!p.id || !other.id) {
-      p.met = other.met = true
+      meet(s, p.id ? p : other, null, f.star)
       logEvent(
         s,
         'Orbital battle at ' + s.stars[f.star].name + (!b.hp || !f.hp ? ' destroyed a fleet.' : '.'),
@@ -469,9 +527,14 @@ export function createOrbits({
   function dropSites(w, p) {
     // Favor an open plain. A dense world must remain conquerable, so use a
     // platform on an empty water tile if there is no land left.
-    const options = w.tiles.filter(
+    const founding = p && !cities(w, p.id).length
+    const vacant = w.tiles.filter(
       (t) => !t.city && !t.site && !t.work && !(p ? visibleUnitAt(w, p, t) : unitAt(w, t)),
     )
+    // On a fully claimed planet a landing deploys infantry without
+    // establishing a base. The player must capture a city instead.
+    const empty = founding ? vacant.filter((t) => !influence(w, t)) : vacant
+    const options = empty.length ? empty : vacant.filter((t) => t.type !== 'water')
     const open = options.filter((t) => !around(w, t).some((a) => a.city))
     const dry = open.filter((t) => t.type === 'plain')
     if (dry.length) return dry
@@ -490,29 +553,32 @@ export function createOrbits({
         logEvent(s, 'Spy revealed on ' + w.name + '. Cargo retained. Choose another landing site.', w.id)
       return true
     }
-    if (!cities(w, p.id).length) {
+    if (!cities(w, p.id).length && !influence(w, t)) {
       delete w.mineOwner
       capital(w, p, t, w.name + ' Base')
+      syncTrade(s, w)
     } else if (t.type === 'water') Object.assign(t, { type: 'plain', res: null })
-    recruit(s, w, p, t, 'robot')
+    recruit(s, w, p, t, has(p, 'paradox') ? 'paradox' : 'robot')
     f.cargo = 0
     f.spent = true
     if (!p.id) seeStar(s, w.star)
     if (!p.id || cities(w, 0).length) {
-      p.met = true
+      meet(s, p, w)
       logEvent(s, (p.id ? faction(p).name : 'Your fleet') + ' landed on ' + w.name + '.', w.id)
     }
     return true
   }
   function canResupply(s, p, f, w) {
-    if (!active(s, p, f) || f.cargo !== 0 || p.gold < 8) return false
+    if (!active(s, p, f) || f.cargo !== 0) return false
+    if (has(p, 'continuum')) return true
+    if (p.gold < 8) return false
     if (has(p, 'gates')) return true
     const planet = w ?? s.worlds[nodeOf(s, f)?.world]
     return close(s, f, planet) && base(planet, p)
   }
   function resupply(s, p, f, w) {
     if (!canResupply(s, p, f, w)) return false
-    p.gold -= 8
+    if (!has(p, 'continuum')) p.gold -= 8
     f.cargo = 1
     f.spent = true
     return true
@@ -525,28 +591,44 @@ export function createOrbits({
   }
   const target = (w, p, t) => (p.id || t.seen) && !!(hostileCity(p, t) || hostileUnit(w, p, t))
   function canStrike(s, p, f, w, t) {
-    if (!active(s, p, f) || !close(s, f, w)) return false
+    if (!active(s, p, f) || !hull(f).strike || !close(s, f, w)) return false
     return t === undefined ? w.tiles.some((v) => target(w, p, v)) : onWorld(s, w, t) && target(w, p, t)
+  }
+  function protectedTile(w, p, t) {
+    const city = influence(w, t)?.city
+    const unit = hostileUnit(w, p, t)
+    return !!(
+      city?.shields &&
+      !city.offline &&
+      isRival(p, city.owner) &&
+      (!unit || unit.owner === city.owner)
+    )
+  }
+  function strikeDamage(p, f, w, t) {
+    const base = hull(f).strike * (has(p, 'nova') ? 1.5 : 1)
+    return w && t && protectedTile(w, p, t) ? base / 2 : base
   }
   function strike(s, p, f, w, t) {
     if (!t || !canStrike(s, p, f, w, t)) return false
     const u = hostileUnit(w, p, t)
     const city = hostileCity(p, t)
-    if (city) t.city.offline = 2
+    const damage = strikeDamage(p, f, w, t)
+    const shielded = city && t.city.shields
+    if (city) t.city.offline = shielded ? 2 : 3
     if (u) {
-      u.hp = Math.max(0, u.hp - 8)
+      u.hp = Math.max(0, u.hp - damage)
       if (!u.hp) w.units.splice(w.units.indexOf(u), 1)
     }
     f.spent = true
     if (!p.id || u?.owner === 0 || (city && t.city.owner === 0)) {
-      p.met = true
+      meet(s, p, w)
       logEvent(
         s,
         'Orbital strike on ' +
           w.name +
           '. ' +
-          (city ? t.city.name + ' disabled for one turn. ' : '') +
-          (u ? (u.hp ? 'Ground unit hit.' : 'Ground unit lost.') : ''),
+          (city ? t.city.name + (shielded ? ' disabled for one turn. ' : ' disabled for two turns. ') : '') +
+          (u ? (u.hp ? 'Ground unit hit for ' + damage + '.' : 'Ground unit lost.') : ''),
         w.id,
       )
     }
@@ -571,7 +653,8 @@ export function createOrbits({
     return true
   }
   function defenseRange(s, w, f, key) {
-    if (!f || !w || f.star !== w.star || !Number.isFinite(defensePrice(key))) return false
+    if (!f || f.transit || !w || f.star !== w.star || !Number.isFinite(defensePrice(key))) return false
+    if (key === 'shields') return false
     if (close(s, f, w)) return true
     if (key !== 'lances') return false
     const { nodes } = orbitalMap(s, w.star)
@@ -590,11 +673,43 @@ export function createOrbits({
       defenseRange(s, w, f, 'lances')
     )
   }
+  // Resolve evasion deterministically for a particular shot. Undo and save
+  // reloads cannot reroll the result. A missed shot still uses the defense.
+  function evades(s, w, t, f, key) {
+    if (f.kind !== 'lander') return false
+    let seed =
+      s.seed ^
+      Math.imul(f.id, 73856093) ^
+      Math.imul(t.i, 19349663) ^
+      Math.imul(s.turn, 83492791) ^
+      (w.id << 8) ^
+      key.length
+    seed = Math.imul(seed ^ (seed >>> 16), 0x45d9f3b)
+    return ((seed ^ (seed >>> 16)) >>> 0) % 3 !== 0
+  }
+  function onEntry(s, f, journeys) {
+    const w = s.worlds[nodeOf(s, f).world]
+    if (!w) return
+    for (const t of w.tiles) {
+      if (!f.hp) break
+      const c = t.city
+      if (!c?.sentries || c.offline || c.droneTurn === s.turn || !isRival(s.players[f.owner], c.owner))
+        continue
+      respond(s, s.players[c.owner], w, t, f, 'sentries')
+      journeys?.orbit?.('defense', f, w)
+    }
+  }
   function respond(s, p, w, t, f, key) {
+    if (key === 'sentries') t.city.droneTurn = s.turn
+    if (evades(s, w, t, f, key)) {
+      if (!p.id || !f.owner)
+        logEvent(s, 'Swift lander #' + f.id + ' evaded ' + t.city.name + ' defenses.', w.id)
+      return
+    }
     const amount = key === 'sentries' ? 4 : 8
     hit(s, f, amount)
     if (!p.id || !f.owner) {
-      s.players[f.owner].met = p.met = true
+      meet(s, p.id ? p : s.players[f.owner], w)
       logEvent(
         s,
         t.city.name +
@@ -612,8 +727,16 @@ export function createOrbits({
   }
   function refresh(s, p, journeys) {
     if (!s.fleets.length) return
-    for (const f of s.fleets)
+    for (const f of s.fleets.slice())
       if (f.owner === p.id) {
+        if (f.transit) {
+          if (--f.transit.remaining === 0) {
+            const from = s.stars[f.star]
+            arrive(s, p, f, f.transit.to, f.transit.node)
+            journeys?.orbit?.('jump', f, from)
+          }
+          continue
+        }
         if (!f.spent && !f.moved) {
           const dock = s.worlds[nodeOf(s, f).world]
           f.hp = Math.min(f.max, f.hp + (dock && base(dock, p) ? 5 : 2))
@@ -629,7 +752,7 @@ export function createOrbits({
         const w = s.worlds[id]
         for (const t of w.tiles) {
           if (t.city?.owner !== p.id || t.city.offline) continue
-          if (t.city.sentries) {
+          if (t.city.sentries && t.city.droneTurn !== s.turn) {
             const b = choose(
               s.fleets.filter((f) => isRival(p, f.owner) && close(s, f, w)),
               (f) => -f.hp,
@@ -655,7 +778,7 @@ export function createOrbits({
   function intercept(s, p, f, enemies, journeys) {
     const rank = (from, b) => {
       const d = orbitDistance(s, from, b)
-      const kill = shipPower(p) - shield(s.players[b.owner]) >= b.hp
+      const kill = shipPower(p, f) - shield(s.players[b.owner], b) >= b.hp
       return (
         (d <= 2 ? 40 : 0) +
         (kill ? 10 : 0) +
@@ -671,30 +794,39 @@ export function createOrbits({
       const from = { ...f, node: n.id }
       return rank(from, target(from)) - (n === current ? 0 : 0.2)
     })
-    if (best !== current && fly(s, p, f, best.id)) journeys?.orbit?.('fly', f)
+    if (best !== current) fly(s, p, f, best.id, journeys)
     const b = target(f)
     if (!duel(s, p, f, b)) return false
     journeys?.orbit?.('duel', b, f)
     return true
   }
-  function approach(s, p, f, w, journeys) {
-    if (close(s, f, w)) return
-    const map = orbitalMap(s, w.star)
-    const destinations = map.nodes.filter((n) => n.world === w.id)
-    const best = choose(
-      orbitMoves(s, p, f),
+  // Both the Approach action and the AI choose a reachable waypoint.
+  function approachSector(s, p, f, dest) {
+    if (!f || !dest) return
+    const from = nodeOf(s, f)
+    const access = dest.access ?? dest.links
+    if (access.includes(from.id)) return
+    const zones = interceptionZones(s, p, f.star)
+    return choose(
+      orbitMoves(s, p, f, null, zones),
       (n) =>
-        -Math.min(...destinations.map((t) => map.distances[n.id][t.id])) -
-        (danger(s, { ...f, node: n.id }) ? 0.4 : 0),
+        (access.includes(n.id) ? 100 : 0) -
+        sectorDistance(n, dest) * 10 -
+        Number(zones.has(n.id)) * 2 -
+        Math.hypot(n.x - dest.x, n.y - dest.y) / 100,
     )
-    if (best && fly(s, p, f, best.id)) journeys?.orbit?.('fly', f)
+  }
+  function approach(s, p, f, w, journeys) {
+    const body = orbitalMap(s, w.star).planets.find((n) => n.id === w.id)
+    const best = approachSector(s, p, f, body)
+    if (best) fly(s, p, f, best.id, journeys)
   }
   function support(s, p, f, w, journeys) {
-    if (!close(s, f, w)) return false
+    if (!f.hp || !hull(f).strike || !close(s, f, w)) return false
     const candidates = w.tiles.filter((t) => target(w, p, t))
     const tile = choose(candidates, (t) => {
       const u = hostileUnit(w, p, t)
-      let score = u ? (u.hp <= 8 ? 12 : 8) : 0
+      let score = u ? (u.hp <= strikeDamage(p, f, w, t) ? 16 : 8) : 0
       if (hostileCity(p, t)) score += t.city.sentries || t.city.lances ? 15 : 1
       return score
     })
@@ -722,23 +854,33 @@ export function createOrbits({
     const mine = s.fleets.filter((f) => f.owner === p.id)
     const bases = s.stars.filter((a) => a.worlds.some((i) => base(s.worlds[i], p)))
     const hostile = (a) => fleetAt(s, a.id).filter((f) => isRival(p, f.owner))
-    const docks = bases.filter((a) => p.gold >= fleetPrice(p, s, a.id))
+    const docks = bases.filter((a) => p.gold >= fleetPrice(p, s, a.id, 'lander'))
     if (docks.length && mine.length < Math.min(7, bases.length + 1) && rng() < 0.33 + s.difficulty * 0.1) {
       const home = choose(docks, (b) => hostile(b).length * 3 + rng())
-      if (home && launch(s, p, home.id)) journeys?.orbit?.('launch', s.fleets.at(-1))
+      if (home) {
+        const kind =
+          p.quantum && has(p, 'fold') && p.gold >= fleetPrice(p, s, home.id, 'hexeract')
+            ? 'hexeract'
+            : p.gold >= fleetPrice(p, s, home.id)
+              ? 'cruiser'
+              : 'lander'
+        launch(s, p, home.id, false, undefined, kind, journeys)
+      }
     }
-    if (has(p, 'sentries') || has(p, 'lances')) {
+    if (has(p, 'sentries') || has(p, 'lances') || has(p, 'shields')) {
       for (const a of bases)
         for (const id of a.worlds) {
           const w = s.worlds[id],
             underAttack = hostile(a).length > 0
           if (!underAttack && rng() > 0.08) continue
           const city = choose(
-            cities(w, p.id).filter((t) => !t.city.offline && (!t.city.sentries || !t.city.lances)),
+            cities(w, p.id).filter(
+              (t) => !t.city.offline && (!t.city.sentries || !t.city.lances || !t.city.shields),
+            ),
             (t) => t.city.level,
           )
           if (!city) continue
-          for (const key of ['lances', 'sentries'])
+          for (const key of ['lances', 'sentries', 'shields'])
             if (installDefense(s, p, w, city, key)) {
               if (key === 'lances') {
                 const b = choose(
@@ -753,7 +895,7 @@ export function createOrbits({
     }
     // Invest surplus crowns after launch and defense needs are covered.
     if (s.turn > 4 && mine.length && p.gold >= fleetPrice(p) + 12) {
-      const local = bases.find((a) => mine.some((f) => f.star === a.id) && !hostile(a).length)
+      const local = bases.find((a) => mine.some((f) => !f.transit && f.star === a.id) && !hostile(a).length)
       if (local) {
         const site = orbitSites(s, local.id).find(
           (site) => site.price && site.owner == null && p.gold >= fleetPrice(p) + site.price,
@@ -775,12 +917,14 @@ export function createOrbits({
         continue
       }
       const nearby = orbitSites(s, f.star)
-      const takeover = nearby.find((site) => site.node === f.node && isRival(p, site.owner))
+      const takeover = nearby.find((site) => site.access.includes(f.node) && isRival(p, site.owner))
       if (takeover && buildStation(s, p, f.star, takeover.id)) {
         journeys?.orbit?.('station', f, takeover)
         continue
       }
-      const relic = nearby.find((site) => site.kind === 'relic' && site.remaining && site.node === f.node)
+      const relic = nearby.find(
+        (site) => site.kind === 'relic' && site.remaining && site.access.includes(f.node),
+      )
       if (relic && salvageSite(s, p, f, relic.id)) {
         journeys?.orbit?.('explore', f, relic)
         continue
@@ -824,16 +968,21 @@ export function createOrbits({
         if (!f.cargo && resupply(s, p, f, objective)) continue
       }
       if (!f.cargo && resupply(s, p, f)) continue
-      const potential = s.stars.filter((b) => b !== star && (has(p, 'warp') || star.links.includes(b.id)))
+      const potential = s.stars.filter(
+        (b) =>
+          b !== star && (has(p, 'warp') || star.links.includes(b.id)) && jumpCost(s, p, [f], b.id) <= p.fuel,
+      )
       const option = choose(potential, (b) => {
         const priority =
-          bases.includes(b) && hostile(b).length
-            ? 8
-            : !f.cargo && bases.includes(b)
-              ? 7
-              : b.worlds.some((i) => !cities(s.worlds[i], p.id).length)
-                ? 5
-                : 0
+          b.kind === 'blackhole' && !p.quantum
+            ? 6
+            : bases.includes(b) && hostile(b).length
+              ? 8
+              : !f.cargo && bases.includes(b)
+                ? 7
+                : b.worlds.some((i) => !cities(s.worlds[i], p.id).length)
+                  ? 5
+                  : 0
         return priority + rng() * 2 - distStar(b, star) * 0.21 - (b.id === 0 && s.turn < 22 ? 1 : 0)
       })
       if (option && jump(s, p, f, option.id)) journeys?.orbit?.('jump', f, star)
@@ -841,6 +990,13 @@ export function createOrbits({
   }
   return {
     orbitSites,
+    hullHealth,
+    advanceOrbits,
+    fuelIncome,
+    jumpCost,
+    interceptionZones,
+    approachSector,
+    flightPath,
     orbitIncome,
     orbitSpeed,
     stationBlock,
@@ -874,6 +1030,10 @@ export function createOrbits({
     resupply,
     launch,
     jump,
+    jumpTurns,
+    jumpBlock,
+    jumpGroup,
+    strikeDamage,
     fleetPrice,
     fleetAt,
     shipPower,

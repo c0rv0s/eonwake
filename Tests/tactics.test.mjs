@@ -4,6 +4,7 @@ import * as E from '../Game/engine.mjs'
 import {
   ages,
   techs,
+  quantum,
   techById,
   boats,
   unitName,
@@ -46,13 +47,14 @@ function embark(type = 'guard') {
   return board
 }
 
-test('10 ages have eight shared discoveries each, all reachable without a magical lineage', () => {
-  assert.equal(ages.length, 10)
+test('ten public ages and one hidden age have eight discoveries each', () => {
+  assert.equal(ages.length, 11)
   assert.equal(ages[2], 'Medieval')
   assert.equal(techs.length, 80)
-  assert.equal(Object.keys(techById).length, 120)
-  for (const i of ages.keys()) assert.equal(techs.filter((t) => t.age === i).length, 8)
-  const { s, p } = coast()
+  assert.equal(Object.keys(techById).length, 128)
+  for (const i of ages.keys()) assert.equal(techs.concat(quantum).filter((t) => t.age === i).length, 8)
+  const s = E.newGame({ size: 'galaxy', systems: 6 }),
+    p = s.players[0]
   p.gold = 20000
   for (const t of techs) if (!E.has(p, t.id)) assert(E.research(s, p, t.id))
   assert.equal(p.tech.length, 80)
@@ -100,38 +102,40 @@ test('a raft carries its passenger but cannot fight or keep moving on boarding',
   assert(!E.upgradeBoat(s, w, p, u, 'skiff'))
 })
 for (const k of ['skiff', 'rammer', 'battleship']) {
-  test(boats[k].name + ' requires research, payment and an action, then lands the original passenger', () => {
-    const { s, w, p, u, point } = embark('sword')
-    const hull = boats[k],
-      max = u.max
-    u.rank = 2
-    assert(!E.upgradeBoat(s, w, p, u, k))
-    p.tech.push(hull.tech)
-    p.gold = hull.cost - 1
-    assert(!E.upgradeBoat(s, w, p, u, k))
-    p.gold = hull.cost
-    assert(E.upgradeBoat(s, w, p, u, k))
-    assert.equal(p.gold, 0)
-    assert.equal(u.boat, k)
-    assert.equal(u.max, max + hull.hp)
-    assert.equal(E.range(u), hull.range)
-    assert.equal(E.mobile(p, u), hull.move)
-    assert.equal(E.attackValue(p, u), hull.attack + 2)
-    assert(u.acted && u.moved)
-    const restored = E.restore(E.serialize(s))
-    assert.equal(restored.worlds[0].units[0].boat, k)
-    u.acted = u.moved = false
-    p.gold = 80
-    assert(!E.upgradeBoat(s, w, p, u, k))
-    u.hp = Math.ceil(u.max / 2)
-    assert(E.move(s, w, p, u, point(-1)))
-    assert(!u.boat)
-    assert.equal(u.type, 'sword')
-    assert.equal(u.rank, 2)
-    assert.equal(u.max, max)
-    assert(Math.abs(u.hp - u.max / 2) <= 1)
-    assert.deepEqual(E.moves(w, p, u), [])
-  })
+  test(
+    boats[k].name + ' requires research and payment, then can immediately land the original passenger',
+    () => {
+      const { s, w, p, u, point } = embark('sword')
+      const hull = boats[k],
+        max = u.max
+      u.rank = 2
+      assert(!E.upgradeBoat(s, w, p, u, k))
+      p.tech.push(hull.tech)
+      p.gold = hull.cost - 1
+      assert(!E.upgradeBoat(s, w, p, u, k))
+      p.gold = hull.cost
+      assert(E.upgradeBoat(s, w, p, u, k))
+      assert.equal(p.gold, 0)
+      assert.equal(u.boat, k)
+      assert.equal(u.max, max + hull.hp)
+      assert.equal(E.range(u), hull.range)
+      assert.equal(E.mobile(p, u), hull.move)
+      assert.equal(E.attackValue(p, u), hull.attack + 2)
+      assert(!u.acted && !u.moved)
+      const restored = E.restore(E.serialize(s))
+      assert.equal(restored.worlds[0].units[0].boat, k)
+      p.gold = 80
+      assert(!E.upgradeBoat(s, w, p, u, k))
+      u.hp = Math.ceil(u.max / 2)
+      assert(E.move(s, w, p, u, point(-1)))
+      assert(!u.boat)
+      assert.equal(u.type, 'sword')
+      assert.equal(u.rank, 2)
+      assert.equal(u.max, max)
+      assert(Math.abs(u.hp - u.max / 2) <= 1)
+      assert.deepEqual(E.moves(w, p, u), [])
+    },
+  )
 }
 test('a loaded old campaign places swimmers aboard rafts but leaves aircraft alone', () => {
   const { s, w, u, port, point, p } = coast()
@@ -247,6 +251,6 @@ test('Spaceflight gives access to espionage and leaves encryption an optional co
   target.seen = true
   assert(E.mission(s, w, p, target, 'steal'))
   assert(E.research(s, rival, 'security'))
-  p.hack = 0
+  delete p.operations
   assert(!E.mission(s, w, p, target, 'sabotage'))
 })

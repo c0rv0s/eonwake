@@ -111,12 +111,13 @@ test('harvest, farm, level up, train and respect resource gates', () => {
   assert(E.unitAt(w, c).acted)
   valid(s)
 })
-test('all ages and units are reachable through research with prerequisites', () => {
+test('all standard ages and units are reachable through research with prerequisites', () => {
   let [s, w, p] = setup()
   p.gold = 10000
   assert(!E.research(s, p, 'orbit'))
   for (let t of techs) if (!E.has(p, t.id)) assert(E.research(s, p, t.id), t.name)
-  for (let data of Object.values(troops)) if (!techById[data[6]]?.lineage) assert(E.has(p, data[6]))
+  for (let data of Object.values(troops))
+    if (!techById[data[6]]?.lineage && techById[data[6]]?.age !== 10) assert(E.has(p, data[6]))
   for (let data of Object.values(works)) if (!techById[data[2]]?.lineage) assert(E.has(p, data[2]))
   assert.equal(p.age, 9)
   assert(s.worlds.every((w) => w.tiles.every((t) => t.seen)))
@@ -185,7 +186,8 @@ test('network raids disrupt production and encryption blocks the next one', () =
   assert(E.sabotage(s, w, p, city))
   assert(p.gold === old - 8 && city.city.offline > 0)
   p.gold = 100
-  p.hack = city.city.offline = 0
+  delete p.operations
+  city.city.offline = 0
   s.players[1].tech.push('security')
   assert(!E.sabotage(s, w, p, city))
 })
@@ -237,9 +239,13 @@ test('a developed planet always retains a viable drop site', () => {
   const f = s.fleets[0]
   w = s.worlds[1]
   for (let t of w.tiles) if (!t.site) t.type = 'water'
-  assert(E.fly(s, p, f, 17))
   assert(!E.canLand(s, p, f, w))
-  E.endTurn(s)
+  for (const bot of s.players.slice(1)) bot.alive = false
+  for (let i = 0; i < 10 && !E.orbitMoves(s, p, f).some((n) => n.world === w.id); i++) {
+    const next = E.approachSector(s, p, f, E.orbitalMap(s, 0).planets[1])
+    assert(next && E.fly(s, p, f, next.id))
+    E.endTurn(s)
+  }
   const approach = E.orbitMoves(s, p, f).find((n) => n.world === w.id)
   assert(approach && E.fly(s, p, f, approach.id))
   let site = E.dropSites(w, p)[0]
@@ -379,7 +385,7 @@ test('research uses the same crown balance and legacy insight is credited exactl
   assert(!E.research(reloaded, player, 'mining'))
 })
 
-test('new galaxies vary from transit-only black holes to three-world systems with empty frontiers', () => {
+test('new galaxies vary from black holes to three-world systems with empty frontiers', () => {
   for (const size of ['cluster', 'galaxy'])
     for (const seed of [42, 97, 804, 9347]) {
       const [s] = setup({ size, seed })

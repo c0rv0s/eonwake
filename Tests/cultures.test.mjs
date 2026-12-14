@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import * as E from '../Game/engine.mjs'
-import { eliteOf, treeFor, troops, techs, techById } from '../Game/content.mjs'
+import { eliteOf, treeFor, troops, techs, quantum, techById } from '../Game/content.mjs'
 import { cultures, cultureOf, createCultures } from '../Game/cultures.mjs'
 
 function setup(tribe) {
@@ -20,7 +20,10 @@ function setup(tribe) {
 }
 
 test('each path starts unlocked, has a unique unit and can only be learned by its lineage', () => {
-  const all = techs.concat(Object.values(cultures).flatMap((c) => c.path))
+  const all = techs.concat(
+    quantum,
+    Object.values(cultures).flatMap((c) => c.path),
+  )
   assert.equal(Object.keys(techById).length, all.length)
   for (const [lineage, culture] of Object.entries(cultures)) {
     const { s, w, p, c, options, learn } = setup(Number(lineage) * 10)

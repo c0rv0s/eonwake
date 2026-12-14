@@ -11,6 +11,7 @@ export function createEspionage({
   costsTo,
   moves,
   move,
+  survey,
 }) {
   function canSeeUnit(w, p, u) {
     return !!u && (u.type !== 'spy' || p.id === u.owner || u.exposed > 0)
@@ -78,9 +79,9 @@ export function createEspionage({
     return true
   }
 
-  // The optional operations and their shared cooldown belong to Cyber Warfare.
+  // The target limit is local, the surcharge applies across the empire.
   function missionBlock(s, w, p, t, kind) {
-    if (!['sabotage', 'steal', 'dissidents'].includes(kind)) return 'Unknown mission.'
+    if (!Object.keys(missionCosts).includes(kind)) return 'Unknown mission.'
     if (
       s.outcome ||
       !p.alive ||
@@ -95,21 +96,34 @@ export function createEspionage({
     const enemy = s.players[t.city.owner]
     if (!has(p, 'cyber')) return 'Research Cyber Warfare.'
     if (has(enemy, 'security')) return 'Encryption blocks remote missions.'
-    if (p.hack) return 'Remote missions ready in ' + missionTurns(p.hack) + '.'
-    if (p.gold < remoteFee(kind)) return 'Need ' + remoteFee(kind) + ' crowns.'
+    if (targeted(p, w, t)) return 'Already targeted this turn.'
+    if (p.gold < remoteFee(kind, p)) return 'Need ' + remoteFee(kind, p) + ' crowns.'
+    if (kind === 'scan' && !w.tiles.some((v) => !v.seen && distance(t, v) <= 5)) return 'Area already mapped.'
+    if (kind === 'jam' && !guards(w, t).length) return 'No active defenders in range.'
     if (kind === 'sabotage' && t.city.offline) return 'City already disrupted.'
     if (kind === 'steal' && enemy.gold < 1) return 'The treasury is empty.'
     if (kind === 'dissidents' && !rallyTiles(w, t, p).length) return 'No free land beside the city.'
     return ''
   }
 
+  function guards(w, t) {
+    return w.units.filter(
+      (u) => u.owner === t.city.owner && !u.frozen && u.type !== 'spy' && distance(t, w.tiles[u.tile]) <= 1,
+    )
+  }
   function mission(s, w, p, t, kind) {
     if (missionBlock(s, w, p, t, kind)) return false
     const enemy = s.players[t.city.owner]
-    p.gold -= remoteFee(kind)
-    p.hack = 4
+    p.gold -= remoteFee(kind, p)
+    ;(p.operations ??= []).push(w.id + '/' + t.i)
     let report
-    if (kind === 'sabotage') {
+    if (kind === 'scan') {
+      survey(s, w, t, 5)
+      report = 'Mapped the region around ' + t.city.name + '.'
+    } else if (kind === 'jam') {
+      for (const u of guards(w, t)) u.frozen = 2
+      report = 'Defenders around ' + t.city.name + ' disabled for one turn.'
+    } else if (kind === 'sabotage') {
       t.city.offline = 3
       report = t.city.name + ' disrupted for 2 turns.'
     } else if (kind === 'steal') {
@@ -151,5 +165,6 @@ export function createEspionage({
   return { canSeeUnit, visibleUnitAt, spyTargets, raid, missionBlock, mission, autoMission, deploySpy }
 }
 
-export const remoteFee = (kind) => (kind === 'steal' ? 0 : 8)
-export const missionTurns = (n) => n + (n === 1 ? ' turn' : ' turns')
+const missionCosts = { steal: 0, sabotage: 8, dissidents: 8, scan: 4, jam: 12 }
+export const targeted = (p, w, t) => !!p.operations?.includes(w.id + '/' + t.i)
+export const remoteFee = (kind, p) => missionCosts[kind] + 4 * (p?.operations?.length || 0)

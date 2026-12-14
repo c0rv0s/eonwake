@@ -83,7 +83,7 @@ test('no orders can be sent as an opposing, frozen or absent spy', () => {
   agent.frozen = 0
   assert(!E.mission(s, w, p, target, 'steal'))
   assert.equal(p.gold, treasury)
-  assert(!p.hack && !agent.acted)
+  assert(!p.operations && !agent.acted)
 })
 
 test('a spy can move and raid a defended city in one turn, even against Encryption', () => {
@@ -102,7 +102,7 @@ test('a spy can move and raid a defended city in one turn, even against Encrypti
   assert(E.raid(s, w, p, spy, target))
   assert.equal(rival.gold, 0)
   assert.equal(p.gold, treasury + 11)
-  assert.equal(p.hack, 0)
+  assert(!p.operations)
   assert(!w.units.includes(spy))
   assert(!E.raid(s, w, p, spy, target))
   assert.equal(target.city.owner, rival.id)
@@ -140,7 +140,7 @@ test('spy raids on empty treasuries reveal the dissidents’ surroundings, with 
   const money = p.gold
   assert(E.raid(s, w, p, spy, target))
   assert.equal(p.gold, money)
-  assert.equal(p.hack, 0)
+  assert(!p.operations)
   assert.equal(w.units.length, 2)
   assert(at(4).seen)
   for (const a of w.units) {
@@ -159,7 +159,7 @@ test('sabotage remains a remote option and disables income for two rival turns',
   }
 })
 
-test('Cyber Warfare needs discovery, respects encryption and shares one cooldown across worlds', () => {
+test('Cyber Warfare needs discovery, respects encryption and charges escalating fees across worlds', () => {
   const s = E.newGame({ size: 'cluster', locals: 2, diameter: 10, seed: 321 })
   const p = s.players[0],
     w = s.worlds[2],
@@ -171,6 +171,7 @@ test('Cyber Warfare needs discovery, respects encryption and shares one cooldown
   rival.gold = 50
   assert(!E.mission(s, w, p, target, 'steal'))
   E.survey(s, w, target, 1)
+  p.gold = 0
   assert(!E.mission(s, w, p, target, 'sabotage'))
   rival.tech.push('security')
   for (const kind of ['steal', 'dissidents', 'sabotage']) assert(!E.mission(s, w, p, target, kind))
@@ -178,11 +179,18 @@ test('Cyber Warfare needs discovery, respects encryption and shares one cooldown
   assert(E.mission(s, w, p, target, 'steal'))
   assert.equal(p.gold, 18)
   assert.equal(rival.gold, 32)
-  assert.equal(p.hack, 4)
+  assert.equal(p.operations.length, 1)
+  assert(!E.mission(s, w, p, target, 'sabotage'))
   const local = E.cities(s.worlds[0], 1)[0]
   E.survey(s, s.worlds[0], local, 1)
-  assert(!E.sabotage(s, s.worlds[0], p, local))
-  p.hack = 0
+  const balance = p.gold
+  assert(E.sabotage(s, s.worlds[0], p, local))
+  assert.equal(p.gold, balance - 12)
+  const copy = E.restore(E.serialize(s))
+  assert(!E.mission(copy, copy.worlds[w.id], copy.players[0], copy.worlds[w.id].tiles[target.i], 'steal'))
+  E.endTurn(s)
+  assert(!p.operations)
+  p.gold = 18
   for (const t of E.around(w, target)) Object.assign(t, { type: 'plain', site: null })
   assert(E.mission(s, w, p, target, 'dissidents'))
   assert.equal(p.gold, 10)

@@ -49,8 +49,10 @@ export function workFits(t, key) {
   if (key === 'temple') return !t.res
   return !t.res && works[key]?.[3] === t.type
 }
-export function fitsHere(w, p, t, key) {
-  return workFits(t, key) && (!(inputs[key] || key === 'market') || workLevel(w, t, key, p.id) > 0)
+export function fitsHere(w, p, t, key, home = w.tiles[t.claim]) {
+  if (!workFits(t, key)) return false
+  if (!inputs[key] && key !== 'market') return true
+  return workLevel(w, t, key, p.id) > 0 && !w.tiles.some((v) => v.parent === home?.i && v.work === key)
 }
 
 // A harvested resource is gone. A demolished improvement releases its
@@ -86,6 +88,7 @@ export function matureTemples(s, w, p, logEvent) {
 }
 export const landscape = {
   plant: ['Grow forest', 3, 'forage', 'tree'],
+  chop: ['Chop forest', -1, 'forestry', 'tree'],
   burn: ['Burn forest', 2, 'steel', 'burst'],
 }
 export function canShape(p, t, home, key) {

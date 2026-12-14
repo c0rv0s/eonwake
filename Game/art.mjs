@@ -21,6 +21,7 @@ import {
   capacity,
   developmentHint,
   awaitingMove,
+  occupation,
 } from './engine.mjs'
 import { miniature } from './miniatures.mjs'
 import { tribes, boats, airborne, troops } from './content.mjs'
@@ -3139,6 +3140,19 @@ function model(f, u) {
         2,
       )
     seal(-17, -16, 8.5, f)
+  } else if (u.type === 'mindbender') {
+    disk(0, eyeLine - 14, 23, 7, null, '#a3ffff', 2.5)
+    line(
+      [
+        [20, -2],
+        [24, -45],
+      ],
+      '#ffde97',
+      3,
+    )
+    disk(24, -46, 10, 8, '#692b97', '#ffce85', 2)
+    disk(24, -46, 7, 4, '#aeffff')
+    disk(24, -46, 2, 4, night)
   } else if (u.type === 'mage') {
     line(
       [
@@ -3194,6 +3208,20 @@ function model(f, u) {
       trim,
       5,
     )
+  } else if (u.type === 'paradox') {
+    pair(() => facet(21, -20, 10, 18, '#9348df', 6))
+    facet(0, -20, 11, 11, '#413691', 4)
+    facet(0, -20, 6, 6, '#8bfff9', 4)
+    line(
+      [
+        [-16, eyeLine],
+        [0, eyeLine + 4],
+        [16, eyeLine],
+      ],
+      '#96ffff',
+      4,
+    )
+    disk(0, eyeLine - 13, 24, 6, null, '#fa97ff', 2)
   } else if (u.type === 'robot') {
     pair(() => box(20, -4, 14, 21, 15, '#667998', a))
     box(0, -4, 24, 14, 14, '#596480', trim)
@@ -3653,6 +3681,47 @@ function drawRoads(w, visible) {
   }
   c.restore()
 }
+function flames(x, y, time) {
+  group(x, y, 1, () => {
+    glow(0, -8, 28, '#ff5722cb')
+    for (let i = -1; i <= 1; i++) {
+      const height = 24 - Math.abs(i) * 8 + Math.sin(time * 9 + i * 4) * 4
+      const x = i * 8,
+        tip = x + 3 * Math.cos(time * 6 + i)
+      poly(
+        [
+          [x - 7, -6],
+          [tip, -height],
+          [x + 7, -5],
+          [x, 2],
+        ],
+        '#ff5317',
+        '#912826',
+        1.4,
+      )
+      poly(
+        [
+          [x - 5, -5],
+          [tip, -height * 0.68],
+          [x + 4, -4],
+          [x, 0],
+        ],
+        '#ffda44',
+      )
+      disk(x, -4, 2.5, 4, '#fffbc3')
+      const spark = (time * 19 + (i + 1) * 8) % 24
+      disk(tip + spark * 0.3, -15 - spark, 1.6, 2, '#ffe57c')
+    }
+  })
+}
+export function paintFires(ctx, view, time) {
+  c = ctx
+  c.save()
+  c.translate(view.x, view.y)
+  c.scale(view.k, view.k)
+  for (const { x, y, seed } of view.fires) flames(x, y, time / 1000 + seed)
+  c.restore()
+}
 export function paintBoard(ctx, s, w, view) {
   c = ctx
   const { x, y, k, selected, dest, victims, dropping, moving } = view
@@ -3729,6 +3798,17 @@ export function paintBoard(ctx, s, w, view) {
       })
   }
   drawBorders(visible, w, dom, view.plan)
+  const seat = w.tiles[selected]
+  if (seat?.seen && seat.city) {
+    const focus = { owner: 'selectedCity', color: '#ffde75', dark: '#985523' }
+    drawBorders(
+      visible,
+      w,
+      territory.map((t) => (t === seat ? focus : null)),
+      true,
+    )
+  }
+  view.fires = []
   for (let row = -2 * w.radius; row <= 2 * w.radius; row++) {
     for (let t of visible)
       if (t.r + t.q === row) {
@@ -3738,6 +3818,9 @@ export function paintBoard(ctx, s, w, view) {
         if (t.city && t.seen) {
           let p = s.players[t.city.owner]
           const occupied = visibleUnitAt(w, human(s), t)
+          if (occupation(t, occupied, s.players[occupied?.owner])) {
+            view.fires.push({ x: u - 24, y: v - elevation(t) - 12, seed: t.i })
+          }
           group(u - (occupied ? 10 : 0), v - elevation(t), occupied ? 0.87 : 1, () => {
             if (view.bounce?.tile === t.i) {
               const lift = view.bounce.lift
@@ -3752,6 +3835,8 @@ export function paintBoard(ctx, s, w, view) {
               }
             }
           })
+          if (view.reduced && occupation(t, occupied, s.players[occupied?.owner]))
+            flames(u - 24, v - elevation(t) - 12, 0)
         } else if (t.seen) {
           const harvestable = t.res && developmentHint(s, w, human(s), t, territory[t.i] || null)
           feature(t, pal, random(s.seed + 73 * t.i), harvestable)
@@ -4012,6 +4097,8 @@ const unitMarks = {
   rider: 'M4 14L6 9L2 8L6 4L6 1L10 3Q15 5 13 14ZM7 6H8',
   defender: 'M2 4L8 1L14 4V8Q13 12 8 15Q3 12 2 8ZM8 4V11',
   spear: 'M2 14L12 4M8 5L14 2L11 8ZM2 10L6 14',
+  mindbender: 'M1 8Q8 -2 15 8Q8 18 1 8ZM8 5V11M4 2L8 1L12 2',
+  paradox: 'M8 1L15 5V11L8 15L1 11V5ZM1 5L8 9L15 5M8 9V15',
   mage: 'M2 14L9 7M11 1V9M7 5H15M2 2V5M1 3H4',
   sword: 'M2 14L6 10L6 7L12 1H15L14 5L8 11H5M2 7L9 14',
   longbow: 'M4 1Q16 8 4 15ZM1 8H15M12 5L15 8L12 11',
@@ -4197,6 +4284,34 @@ export function paintGalaxy(ctx, s, v) {
       }
   }
   c.setLineDash([])
+  const routes = new Map()
+  for (const f of s.fleets)
+    if (!f.owner && f.transit) {
+      const key = [f.star, f.transit.to, f.transit.remaining].join('/')
+      if (!routes.has(key)) routes.set(key, { f, count: 0 })
+      routes.get(key).count++
+    }
+  for (const { f, count } of routes.values()) {
+    const { to, remaining, turns } = f.transit
+    const [x, y] = pts[f.star],
+      [u, v] = pts[to]
+    const progress = 1 - remaining / turns
+    line(
+      [
+        [x, y],
+        [u, v],
+      ],
+      '#78ffe797',
+      2,
+    )
+    group(x + (u - x) * progress, y + (v - y) * progress, 1, () => {
+      group(0, 0, 0.3, () => {
+        c.rotate(Math.atan2(v - y, u - x))
+        shipShape('#58ffe4', '#906bff', 1)
+      })
+      badge(9, -10, '#8effe8', count)
+    })
+  }
   for (let star of s.stars) {
     let [x, y] = pts[star.id],
       selected = v.star === star.id

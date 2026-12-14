@@ -208,19 +208,20 @@ export function miniature({ poly, line, disk, facet, seal, tint }, f, type, bear
   const dragon = type === 'leviathan' || type === 'wyrm'
   const giant = ['colossus', 'golem', 'titan', 'ancient'].includes(type)
   const spy = type === 'spy'
-  const family = spy
-    ? 7
-    : insect
-      ? 1
-      : type === 'sprite' || type === 'ancient'
-        ? 3
-        : type === 'frostling' || type === 'wyrm'
-          ? 8
-          : type === 'leviathan'
-            ? 5
-            : type === 'robot' || type === 'titan' || type === 'golem'
-              ? 6
-              : f.f
+  const family =
+    spy || type === 'mindbender'
+      ? 7
+      : insect
+        ? 1
+        : type === 'sprite' || type === 'ancient'
+          ? 3
+          : type === 'frostling' || type === 'wyrm'
+            ? 8
+            : type === 'leviathan'
+              ? 5
+              : type === 'robot' || type === 'paradox' || type === 'titan' || type === 'golem'
+                ? 6
+                : f.f
   const frost = family === 8
   const mantle = spy ? '#2e3652' : giant ? '#606682' : a
   // Mounted heads and raised weapons stay upright above the saddle.
@@ -450,6 +451,19 @@ export function miniature({ poly, line, disk, facet, seal, tint }, f, type, bear
       wire(wood, 4, [12, -grip, 9], [16, -grip, 19])
       shard([14, -grip, 16], [24, -grip, 34], 4, snow)
     }
+  } else if (type === 'mindbender') {
+    wire(gold, 4, [10, grip, 3], [17, grip, 57])
+    stone([17, grip, 57], 11, 10, '#bb57ff')
+    dot([17, grip, 57], 8, '#acfaff', 5)
+    dot([17, grip, 57], 2.5, ink, 5)
+    disk(...point([0, 0, crown + 17]), 23, 6, null, '#a6ffff', 3)
+  } else if (type === 'paradox') {
+    for (const d of both) {
+      stone([1, d * 18, 31], 10, 15, '#ab53ff')
+      shard([1, d * 18, 40], [-10, d * 21, 61], 7, '#aeffff')
+    }
+    stone([17, 0, 29], 10, 11, '#622cb7')
+    stone([17, 0, 29], 6, 7, '#92ffff')
   } else if (type === 'archer' || type === 'longbow') {
     const h = type === 'longbow' ? 30 : 21
     const x = type === 'longbow' ? 31 : 26

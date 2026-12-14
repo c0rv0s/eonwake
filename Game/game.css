@@ -1183,7 +1183,7 @@ html,
   gap: 10px;
 }
 .modes {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .mode,
 .prize {
@@ -1196,9 +1196,6 @@ html,
   background: radial-gradient(ellipse at 50% 5%, var(--glow), #152943 62%);
   border-color: var(--glow);
   min-height: 278px;
-}
-.mode.cluster {
-  --glow: #ba5b37;
 }
 .mode.galaxy {
   --glow: #8058c2;
@@ -1224,10 +1221,6 @@ html,
   display: grid;
   place-items: center;
   filter: drop-shadow(0 6px 6px #07132994);
-}
-.mode.cluster .planet-art {
-  color: #fff3c2;
-  transform: rotate(-15deg);
 }
 .tribes {
   grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -1609,7 +1602,7 @@ html,
 }
 .atlas .webZoom {
   position: absolute;
-  grid-row: 2;
+  grid-row: 2 / 3;
   right: 12px;
   bottom: 8px;
   display: flex;

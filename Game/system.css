@@ -47,3 +47,114 @@
     margin: 0;
   }
 }
+.stat.fuel svg {
+  color: #74ebff;
+}
+.flightHint {
+  font-size: 12px;
+  color: #92f8e4;
+  margin-top: 3px;
+}
+.orbitOrders .tileStats {
+  display: block;
+}
+@media (max-width: 375px) {
+  .stats .stat {
+    padding-inline: 4px;
+  }
+  .stats .stat svg {
+    width: 16px;
+    margin: 0;
+  }
+}
+.orbitOrders button.focusFleet {
+  padding: 0;
+  height: 38px;
+  width: 38px;
+  border-radius: 50%;
+  color: #7cf6dc;
+  flex: none;
+}
+@media (max-height: 500px) and (min-width: 550px) {
+  .orders.orbitOrders {
+    width: max-content;
+  }
+  .orders.orbitOrders .headerInfo {
+    min-width: 268px;
+    flex-shrink: 0;
+  }
+  .orders.orbitOrders .headerInfo .grow {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: 242px;
+  }
+  .orders.orbitOrders .row {
+    flex: 1;
+    min-width: 0;
+  }
+  .orders.orbitOrders .row button {
+    flex: 1 1 auto;
+  }
+  .orbitOrders .flightHint {
+    display: none;
+  }
+}
+#hud > .orbitalBar {
+  position: absolute;
+  top: calc(var(--top) + 66px);
+  right: var(--r);
+  border-radius: 14px;
+  background: #102440eb;
+  padding: 4px;
+  gap: 5px;
+}
+.orbitalBar button {
+  font-size: 13px;
+  min-height: 39px;
+  padding: 7px 11px;
+}
+.targeting small {
+  display: block;
+  margin-top: 4px;
+}
+.targeting .orbitalBar {
+  margin-top: 8px;
+}
+.targeting .orbitalBar button {
+  flex: 1;
+}
+.shipChoice {
+  width: 100%;
+  text-align: left;
+  white-space: normal;
+}
+.shipChoice p {
+  font-weight: 450;
+  margin: 5px 0 0;
+  line-height: 1.35;
+  font-size: 13px;
+}
+.shipChoice canvas {
+  width: 78px;
+  flex: none;
+  border-radius: 10px;
+  background: radial-gradient(#204361, #0a152a);
+}
+.shipChoice .split {
+  margin-bottom: 5px;
+  flex-wrap: wrap;
+}
+@media (max-width: 600px), (max-height: 500px) {
+  #hud > .orbitalBar {
+    top: calc(var(--top) + 53px);
+  }
+  .shipChoice canvas {
+    width: 56px;
+  }
+  .shipChoice h3 {
+    font-size: 14px;
+  }
+  .shipChoice small {
+    font-size: 11px;
+  }
+}

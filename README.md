@@ -1,4 +1,4 @@
-# Eonwake 0.3.0
+# Eonwake 0.5.0
 
 An offline, single-player strategy game. Begin with one Warrior on your capital. You control a 3×3 area and see one tile beyond it in every direction. Explore, grow cities, choose a research path and fight for control of planets and their orbits.
 
@@ -17,22 +17,21 @@ Choose **New game**, a mode, a tribe and world settings. Scroll the settings ver
 | Campaign | Systems | Planets | Tribes | Goal |
 | --- | ---: | ---: | ---: | --- |
 | Homeworld | 1 | 1 | 2–16 | Hold every city |
-| Frontier | 6 | 12 | 16–24 | Control all inhabited systems |
-| Galaxy | 32 | 64 | 100 | Control all inhabited systems |
+| Galaxy | 1–32 | Up to 64 | 2–100 | Control all inhabited systems |
 
 A system is yours when you hold at least one city there and no rival has a city in the system. You can leave empty systems and planets unsettled. Losing your last city ends the game.
 
-Earlier saves keep their original planets and orbits. Each point of saved insight becomes one crown on import. Start a fresh Frontier or Galaxy campaign for the new mix of inhabited worlds, empty systems and black holes.
+Choose your star count during Galaxy setup. A one-system Galaxy still has a second planet and orbital play. Black holes appear in galaxies with at least three systems. Older Frontier saves reopen as Galaxy with their original systems, links and orbits. Homeworld disables space travel and ends the research tree at Synthetic.
 
 ## Try the new systems
 
-- **For an orbital battle**, choose Frontier and Spaceflight. Open System, select your planet and choose Launch. Tap empty space to close the card. End the turn to ready your fleet. Tap your ship, then a lit point to fly or an enemy ship to attack. Select Galaxy and a linked star to jump.
+- **For an orbital battle**, choose Galaxy with six systems and Spaceflight. Open System, select your planet and choose Launch. Tap empty space to close the card. End the turn to ready your fleet. Select the ship, then tap anywhere in its shaded range to fly. Tap an enemy ship to attack. To send a group, open Galaxy, tap additional ready fleets or **Select all**, and choose a linked star. Check fuel and travel time before sending.
 - **For sorcery**, choose the Sylvans in the Dawn age. Select Wildlife near your capital and enchant it into a stag. The starred branch in Research lets you grow woodland, learn new spells and unlock Sprites.
 - **For a naval campaign**, choose the Tidecallers on an Archipelago. Harvest any fish on a coastal tile in your territory, build a Harbor and move a ground unit onto it. Select Upgrade raft to see the three hulls. A locked hull links to the technology it needs.
 
 ## Read the board
 
-Units slide between tiles facing down-left or down-right. Most reveal the eight neighboring tiles. Skywings, Drones, Needle wasps, Sprites and Scout ships see two tiles away. Rafts, Rammers and Battleships see one. Explored tiles stay visible. Optics adds three steps to city scouting expeditions. Standing on a mountain gives two rings of sight. Radar adds two attack for aircraft and Scout ships. New units reveal the terrain around them immediately.
+Units slide between tiles facing down-left or down-right. Most reveal the eight neighboring tiles. Skywings, Drones, Needle wasps, Sprites, Spies and Scout ships see two tiles away. Rafts, Rammers and Battleships see one unless carrying a Spy. Explored tiles stay visible. Optics adds three steps to city scouting expeditions. Standing on a mountain gives two rings of sight. Radar adds two attack for aircraft and Scout ships. New units reveal the terrain around them immediately.
 
 Ready units have a pale outline. Gray units have moved or waited. A moved unit can still attack a red target if its class allows it. Hold a target to see damage on each side. A skull means the unit will fall. Release without attacking, or tap to strike.
 
@@ -55,7 +54,7 @@ A soft outline marks usable resources even when you have zero crowns. Mines requ
 | 4 | Three population | Claim free tiles in the second ring |
 | 5 and higher | Garden gives one crown per turn and 250 points | Giant or a lineage guardian |
 
-An active city earns its level in crowns each turn. Capitals, Workshops and Gardens add one each. Harvesting fruit, fish or wildlife costs 2 crowns for 1 population. Harvesters gain an extra population. Grow a forest on an empty meadow with Foraging. Steel lets you burn a bare forest into wheat.
+An active city earns its level in crowns each turn. Capitals, Workshops and Gardens add one each. Harvesting fruit, fish or wildlife costs 2 crowns for 1 population. Harvesters gain an extra population. Grow a forest on an empty meadow with Foraging. With Forestry, chop a bare forest for 1 crown. Steel lets you burn one into wheat.
 
 | Improvement | Where to build | Yield |
 | --- | --- | --- |
@@ -68,9 +67,11 @@ An active city earns its level in crowns each turn. Capitals, Workshops and Gard
 | Market | Meadow beside processing buildings | 1 crown per adjacent processing level each turn |
 | Temple | Meadow, mountain, forest or ocean | Costs 20 crowns, grants 1 population and 100 points, then gains 100 points every 3 active turns up to 500 |
 
-All eight neighbors count. A level-two sawmill and level-three forge give an adjacent market 5 crowns per turn. Removing a building adjusts nearby yields, and restores wheat or ore underneath. Lost population must be replaced before the city can grow again. Earned level rewards remain.
+All eight neighbors count. Each city can have one of each processing building and one market. Select a city to outline its working area in gold. Cities claim free tiles only. Capture transfers the entire territory intact. Flames mark a city under occupation.
 
-Research, construction, units and fleets spend the same crowns. Each additional city adds 25% of the base research price, rounded up. Prices stop rising at 12 cities. Research has eight discoveries in each of ten ages, from Dawn to Interstellar. Pan the connected web, tap an age to jump there or select **Fit all** to see every branch. Green indicates learned discoveries, gold indicates available choices, purple means you need more crowns, and gray indicates missing prerequisites. Select a locked discovery to follow its dependencies. Research stays open after a purchase.
+Connect a city to your original capital by roads or friendly harbors on connected water. Both cities gain 1 population per route, once per connected city. Disconnecting removes the bonus until the route is restored. A level-two sawmill and level-three forge give an adjacent market 5 crowns per turn. Removing a building adjusts nearby yields, and restores wheat or ore underneath. Lost population must be replaced before the city can grow again. Earned level rewards remain.
+
+Research, construction, units and fleets spend the same crowns. Each additional city adds 25% of the base research price, rounded up. Prices stop rising at 12 cities. Galaxy starts with ten ages of eight discoveries each. Homeworld has eight ages. The research map remembers the last selection, position and zoom. Pan the connected web, tap an age to jump there or select **Fit all** to see every branch. Green indicates learned discoveries, gold indicates available choices, purple means you need more crowns, and gray indicates missing prerequisites. Select a locked discovery to follow its dependencies. Research stays open after a purchase.
 
 Each of the 100 tribes has a lineage, a traditional bonus and a visual identity. Five lineages have eight more discoveries each. Select terrain to use the special actions.
 
@@ -84,50 +85,72 @@ Each of the 100 tribes has a lineage, a traditional bonus and a visual identity.
 
 ## Battles and espionage
 
-Riding unlocks roads on friendly or neutral land for 2 crowns per tile. Cities connect automatically. Each step between connected tiles costs half a movement point. The bonus stops at enemy borders. Masonry lets you span one water tile with a bridge for 5 crowns.
+Riding unlocks roads on friendly or neutral land for 2 crowns per tile. Cities connect automatically. Each step along roads costs half a movement point for all units, including Giants. The first step into an enemy road or city gets the discount. Use a final half-step to leave the road even on unpaved enemy land. A Warrior starting in a city can move onto an adjacent friendly road and then into any legal neighboring tile. Masonry lets you span one water tile with a bridge for 5 crowns.
 
-A shield around the health number indicates a defensive bonus. After a kill, melee attackers advance if the tile is passable. A Horseman gets one escape move after striking. A Knight can attack again after each kill until a defender survives or there are no adjacent targets.
+Movement dots end when you reach a tile beside a visible enemy force. This applies on roads too. Spies and flying units can slip through. A shield around the health number indicates a defensive bonus. After a kill, melee attackers advance if the tile is passable. A Horseman gets one escape move after striking. A Knight can attack again after each kill until a defender survives or there are no adjacent targets.
 
-Most units can move and attack on the same turn. Surviving enemies in range can counterattack. Guards stop cavalry, cavalry hunts archers and siege units, archers punish line troops, and line troops break guards. Siege units must stay still to fire. Units that rest without moving recover health. Every two kills promote a veteran.
+Most units can move and attack on the same turn. Surviving enemies in range can counterattack. Guards stop cavalry, cavalry hunts archers and siege units, archers punish line troops, and line troops break guards. Siege units must stay still to fire. Units that rest without moving recover health. A third ground kill makes a regular unit eligible for a one-time **Veteran** promotion on its next turn. Select the unit and tap Veteran to fully heal and add 5 maximum health. The promotion is free even after moving or attacking. Kills at sea never count, and a passenger must disembark to promote. Giants, lineage guardians, aircraft, Spies and Mindbenders cannot promote.
 
-Ground units must enter a friendly, active Harbor to embark. Boarding and landing end movement. A fresh raft is unarmed. An upgrade uses the rest of the turn. Landing restores the original passenger with its experience and proportionate damage. The ship is left behind.
+Mysticism unlocks the Mindbender. Stay still to convert an adjacent enemy. Both units finish their turn. Logistics allows disbanding a unit for half its recruitment and current hull cost, rounded down.
+
+Ground units must enter a friendly, active Harbor to embark. Boarding and landing end movement. A fresh raft is unarmed. Upgrading a raft readies its new hull to move immediately. Landing restores the original passenger with its experience and proportionate damage. The ship is left behind.
 
 | Hull | Requires | Crowns | Role |
 | --- | --- | ---: | --- |
 | Scout ship | Seamanship | 5 | Fast, ranged and strong against Rammers |
 | Rammer | Shipwrights | 8 | Close combat and a bonus against Battleships |
-| Battleship | Shipyards | 15 | Heavy armor and long range against Scouts. Stay still to fire |
+| Battleship | Shipyards | 15 | Heavy armor and long range against Scouts. Stay still to fire. Deals 3 damage to other enemies adjacent to the target |
 
-Research Espionage and train a Spy. An enemy sees a hidden spy only by trying to end a move on its square. Move next to a rival city and tap it to raid, even if a defender is inside. This consumes the Spy, steals up to 18 crowns (24 with Signals) and raises up to two dissidents on free land. Cyber Warfare lets you choose sabotage, theft or an uprising in a discovered rival city from anywhere. Encryption blocks remote missions.
+Research Espionage and train a Spy. An enemy sees a hidden spy only by trying to end a move on its square. Move next to a rival city and tap it to raid, even if a defender is inside. This consumes the Spy, steals up to 18 crowns (24 with Signals) and raises up to two dissidents on free land. Cyber Warfare allows one operation per target city each turn. Theft starts free, intercepting maps costs 4, sabotage and raising dissidents cost 8, and jamming defenders costs 12. Each mission adds 4 crowns to later fees empire-wide until next turn. Intercept maps reveals five rings. Jamming freezes troops in and beside the city for one turn. Encryption blocks remote missions.
+
+First contact pays 3 crowns plus 1 for every full 25% the rival leads you by in city points, up to 12 crowns. Meeting a tribe with twice your score earns 7 crowns. Seeing the same tribe again on another world pays nothing.
 
 After researching Diplomacy, open **Empire → Rivals**. A peace treaty prevents attacks and captures for both players. You can change it once per turn. An embassy costs 8 crowns and earns 2 per turn, or 4 during peace. Radio and Star commerce increase embassy income.
 
 ## Planet and orbit
 
-Zoom out from a planet to its system. Pause briefly, then zoom out again to the galaxy. Zoom in over a known system or surveyed planet to return. Each gesture changes one layer. Launching surveys the system. Launches and jumps use the turn.
+Zoom out from a planet to its system. Pause briefly, then zoom out again to the galaxy. Zoom in over a known system or surveyed planet to return. Each gesture changes one layer. A Galaxy campaign starting in Spaceflight gives every tribe a base treasury of 100 crowns. Launching surveys the system. New ships act next turn. The chart shows randomized links. Some destinations require several hops. Jumps take one or more turns based on distance. Warp drives double travel speed and allow direct jumps. Ships in transit cannot fight. Each has its own reserved sector at the destination.
 
-A star has one to three playable planets. Some entire systems are uninhabited. Black holes have no planets or construction sites, but fleets can jump through them and intercept rivals.
+Spaceflight grants 3 fuel. Each planet with at least one of your active cities produces 1 fuel per turn. A jump spends 1 fuel per ship per turn of travel, paid on departure. A mixed group travels at the speed of the slowest ship. Flying within a system is free.
+
+A star has one to three playable planets. Some entire systems are uninhabited. Black holes have no planets or construction sites. Enter one with a fleet to reveal the Quantum age. Surveying the system from afar is insufficient. Phase drives double interstellar speed and add one sector of local movement. Entanglement adds eight fleet attack. Paradox infantry unlocks stronger troops for training and orbital landings. The Tesseract reduces every jump to a single turn.
 
 | Site | Order | Effect |
 | --- | --- | --- |
-| Star | Build a solar array for 14 crowns | Your fleets can fly one extra link per turn here |
+| Star | Build a Dyson sphere for 14 crowns | Gain 3 fuel per turn and fly one extra sector here |
 | Entry gate | Build a bastion for 18 crowns | Each arriving hostile ship takes 8 damage |
-| Barren planet | Build a mine for 12 crowns | Earn 3 crowns each turn |
-| Unsettled playable planet | Use a ready ship in orbit and 12 crowns | Earn 3 crowns each turn until settlement |
-| Asteroid | Strip mine within one link | Repair up to 10 HP and save 8 crowns on the next local launch. Deposits run out |
+| Barren planet | Build a mine for 12 crowns | Earn 3 crowns and 2 fuel each turn |
+| Unsettled playable planet | Use a ready ship in orbit and 12 crowns | Earn 3 crowns and 2 fuel each turn until settlement |
+| Asteroid | Strip mine within one sector | Gain 4 fuel, repair up to 10 HP and save 8 crowns on the next local launch. Deposits run out |
 | Ancient megastructure | Approach the structure, then spend a full turn salvaging | Collect 24 crowns once |
 
 Use a local city or a ready fleet to construct a station. Select a fleet, tap a site, then choose Approach. Once in position, your fleet can capture the station or work the site.
 
-A ready fleet can normally fly up to two links, then take one action. Entering a space beside an enemy ends movement. Attack from two links away to avoid close-range return fire. An adjacent rival blocks landings.
+### Fleets
 
-- **Land** from the target planet’s ring. Choose a green point for one cohort. On a new planet this establishes a base. The fleet stays in orbit. Each ship carries one cohort and can reload for eight crowns at a friendly planet. Star gates allow reloading anywhere.
-- **Strike** from the planet’s ring. Choose a red marker to deal eight damage to a ground unit or interrupt a city for one turn.
-- **Defend** a city or base with orbital drones and Sky lances. Drones automatically hit nearby enemies for four damage. Sky lances target one ship for eight damage and reach one link beyond the ring. Capturing a city transfers its defenses. Disrupting it silences them.
+Select a ship to see its flight range. Use the crosshair to zoom in. Tap any open spot in range to move there, or select a planet and choose **Approach** or **Enter orbit**. Reaching an enemy ship’s patrol area or a defense ends flight. You still have one action. Attack from two sectors away to avoid close-range return fire. An adjacent enemy blocks landings.
+
+Planets orbit the star at different speeds. A ship in one of the six sectors around a planet travels with it at the end of each turn. The following values are for new ships before technologies and discounts.
+
+| Ship | Crowns | Hull | Attack | Sectors | Strike | Specialty |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Swift lander | 45 | 20 | 6 | 6 | — | Faster jumps and a two-thirds chance of evading drones and lances |
+| Star cruiser | 100 | 48 | 16 | 4 | 16 | Can strike or deploy a troop |
+| Hexeract | 200 | 96 | 32 | 5 | 32 | Six-dimensional ship unlocked by Folded armor. Absorbs 4 extra duel damage and jumps to any system in one turn |
+
+### Surface operations
+
+With ready ships in orbit, select **Strike** or **Land** on the surface. Tap successive targets to issue orders without changing views. The counters show the ships eligible for each action. Each ship can carry out one order. Switch modes whenever you like or tap **Done**.
+
+- **Land** on a green marker. The first landing on unclaimed land establishes a base. On fully claimed worlds, land troops and capture a city. Each ship carries one troop and stays in orbit. Reload for 8 crowns at a friendly planet. Star gates allow reloading anywhere.
+- **Strike** a red target to damage a ground unit or interrupt a city for two turns. Nova beam increases damage by 50%.
+- **Defend** with orbital drones, Sky lances and Aegis shields. Each city’s drones automatically fire for 4 damage once per turn, on entry or at an enemy still in orbit. Fire a lance for 8 damage against one ship up to one sector beyond the ring. Force fields unlock the shield, which halves strike damage to friendly troops inside the city’s borders and cuts city disruption to one turn. A disrupted city loses its defenses until it recovers. Capturing it transfers the defenses.
 
 ## Controls
 
-Drag to pan. Pinch or use the mouse wheel to zoom. The campaign menu has map centering, territory highlighting, settings and undo. Undo covers the last twelve orders of the current turn. Empire lists cities, rivals, events, budget and automatic ground orders. Music starts off.
+Drag to pan. Pinch or use the mouse wheel to zoom. The campaign menu has map centering, territory highlighting, settings and undo. Undo covers the last twelve orders of the current turn. Empire lists cities, rivals, events, budget and automatic ground orders.
+
+In Settings, **Sound effects** and **Menu & era themes** work independently. Effects start on. Footsteps, rustling forests, water, combat and spacecraft each have distinct sounds. Music starts off. When enabled, the title theme plays once per menu visit after your first interaction. A short phrase plays when you start a campaign or enter a new age. There is no music loop.
 
 | Key | Action |
 | --- | --- |
@@ -159,7 +182,7 @@ The build generates **Native/Eonwake.html** and the installable edition in **doc
 - Game/engine.mjs handles generation, growth, recruitment, movement, combat, turn resolution and the computer players.
 - Game/playback.mjs records visible orders for turn playback and builds scouting routes from the survey results.
 - Game/content.mjs defines tribes, troops, technology and costs. Game/cultures.mjs and Game/espionage.mjs define lineage powers and covert missions.
-- Game/orbit.mjs implements fleet positions, cargo, surface interaction and strategic decisions. Game/system.mjs renders the system and its orders.
+- Game/sectors.mjs defines the hidden hex grid and planetary motion. Game/orbit.mjs handles flight, fuel, cargo, surface orders and strategic decisions. Game/system.mjs renders the system and its orders.
 - Game/art.mjs, Game/miniatures.mjs, Game/icons.mjs and Game/sound.mjs provide the isometric models, interface art and sound.
 - Game/ui.mjs, Game/game.css and Game/system.css manage the menus and controls. Tools/bundle.mjs packages the offline game.
 - Tests covers the rules, user interface, saves and multi-turn simulations.

@@ -24,6 +24,8 @@ function field(seed = 342) {
 function vault(seed) {
   const result = field(seed)
   const { s, w, p, at } = result
+  // Isolate the vault payout from survey contact bonuses.
+  for (const rival of s.players) rival.met = true
   const t = at(2, 0)
   t.site = 'ruin'
   const u = E.recruit(s, w, p, t, 'guard', true)
@@ -221,7 +223,8 @@ test('labels clear loot beside a unit, rival growth never paints and a slide sta
     {
       canvas: { width: 900, height: 600 },
       measureText: () => ({ width: 55 }),
-      createLinearGradient: () => ({ addColorStop() {} }), createRadialGradient: () => ({ addColorStop() {} }),
+      createLinearGradient: () => ({ addColorStop() {} }),
+      createRadialGradient: () => ({ addColorStop() {} }),
     },
     {
       get: (self, key) => self[key] ?? ((...args) => operations.push([key, ...args])),

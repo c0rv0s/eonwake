@@ -1,3 +1,5 @@
+import { shipClasses } from './content.mjs'
+import { pitch } from './sectors.mjs'
 import { atPeace } from './diplomacy.mjs'
 // A system is a real movement graph. Map art, touch targets and commands all
 // use the same projected coordinates, including the portrait orientation.
@@ -12,16 +14,17 @@ import {
   salvageBlock,
   planetMineBlock,
   orbitMoves,
+  approachSector,
   orbitDistance,
   canLand,
   canStrike,
+  strikeDamage,
   canDuel,
   canResupply,
   canInstallDefense,
   defensePrice,
   defenseRange,
   canFire,
-  fleetPrice,
   fleetAt,
   shipPower,
   cities,
@@ -45,19 +48,20 @@ const spheres = [
   ['#356058', '#8cf8c0', '#2d8978', '#d4d863'],
 ]
 
+// Orthographic camera above a tilted orbital plane. Rotate the plane to
+// fit a narrow phone without flattening hulls, lettering or globes.
 export function systemView(width, height) {
-  // Reserve space for the largest order card even when nothing is selected.
-  // Opening a card should never shift a planet out from under the pointer.
-  const short = height <= 500
-  const top = height <= 600 || width <= 810 ? 65 : 95
-  const foot = short ? 90 : width < 601 ? 143 : 151
-  const w = width - 16,
-    h = Math.max(120, height - top - foot)
-  const portrait = h > w
-  const wide = (portrait ? h : w) / 790,
-    high = (portrait ? w : h) / 466
-  const k = Math.min(wide, high)
-  // Spread orbits into unused space without stretching the objects or labels.
+  const top = height <= 600 || width <= 810 ? 65 : 87
+  const h = Math.max(120, height - top - (height <= 500 ? 108 : width < 601 ? 157 : 177))
+  const portrait = h > width
+  const angle = portrait ? -1.24 : -0.13
+  const cos = Math.cos(angle),
+    sin = Math.sin(angle),
+    tilt = 0.56
+  const k = Math.min(
+    (width - 28) / (1000 * Math.hypot(cos, tilt * sin)),
+    h / (1000 * Math.hypot(sin, tilt * cos)),
+  )
   return {
     width,
     height,
@@ -66,16 +70,21 @@ export function systemView(width, height) {
     k,
     base: k,
     portrait,
-    sx: Math.min(1.42, (portrait ? high : wide) / k),
-    sy: Math.min(1.42, (portrait ? wide : high) / k),
+    angle,
+    cos,
+    sin,
+    tilt,
     dest: new Set(),
     victims: new Set(),
   }
 }
 export function systemPoint(v, n) {
-  const dx = n.x - 400,
-    dy = n.y - 250
-  return [v.x + (v.portrait ? dy : dx) * v.k * v.sx, v.y + (v.portrait ? dx : dy) * v.k * v.sy]
+  return [v.x + (n.x * v.cos - n.y * v.tilt * v.sin) * v.k, v.y + (n.x * v.sin + n.y * v.tilt * v.cos) * v.k]
+}
+function unproject(v, x, y) {
+  const dx = (x - v.x) / v.k,
+    dy = (y - v.y) / v.k
+  return { x: dx * v.cos + dy * v.sin, y: (dy * v.cos - dx * v.sin) / v.tilt }
 }
 
 function disc(c, x, y, r, fill, edge, width = 1) {
@@ -169,34 +178,93 @@ function ellipse(c, r, w, start, end, color, stroke) {
 function orbitalTracks(c, v, map, sites, seed) {
   c.save()
   c.translate(v.x, v.y)
-  const k = v.k,
-    rng = random(seed * 143 + 982)
-  c.scale(v.sx, v.sy)
-  if (v.portrait) c.transform(0, 1, 1, 0, 0, 0)
-  for (const body of [sites.find((s) => s.kind === 'mine'), ...map.planets]) {
+  c.rotate(v.angle)
+  c.scale(v.k, v.k * v.tilt)
+  const rng = random(seed * 143 + 982)
+  const radii = new Set()
+  for (const body of [...map.planets, sites.find((s) => s.kind === 'mine')]) {
     if (!body) continue
-    const radius = Math.hypot(body.x - 400, (body.y - 250) * 1.55) * k
-    ellipse(c, radius, radius / 1.55, 0, tau, '#78dbdf40', 0.94)
+    const r = body.radius
+    if (!radii.has(r)) ellipse(c, r, r, 0, tau, '#8bceec52', 1.2 / v.k)
+    radii.add(r)
+    const a = Math.atan2(body.y, body.x)
+    for (let i = 0; i < 14; i++)
+      ellipse(
+        c,
+        r,
+        r,
+        a - (i + 1) * 0.041,
+        a - i * 0.041,
+        'rgba(133,224,255,' + (0.65 - i * 0.04) + ')',
+        2 / v.k,
+      )
   }
-  for (const r of [106, 446]) ellipse(c, r * k, r * k * 0.646, 0, tau, '#69b2be2b', 0.85)
-  // Small flecks and larger faceted boulders share one tilted orbital belt.
+  ellipse(c, 13.55 * pitch, 13.55 * pitch, 0, tau, '#78caee40', 1 / v.k)
   const tones = ['#cfbea4b0', '#ffc87f83', '#c9c2b389', '#aeb6c274', '#fff2c8ce']
-  for (let i = 0; i < 760; i++) {
+  for (let i = 0; i < 940; i++) {
     const angle = rng() * tau
-    const j = (rng() + rng() + rng() - 1.5) * 33
-    const x = Math.cos(angle) * (365 + j) * k,
-      y = Math.sin(angle) * (243 + j) * k
-    const r = Math.max(0.35, (0.35 + Math.pow(rng(), 5) * 2.4) * Math.min(1.35, k))
-    if (i % 18 === 0) {
+    const j = (rng() + rng() + rng() - 1.5) * 26
+    const x = Math.cos(angle) * (452 + j),
+      y = Math.sin(angle) * (452 + j)
+    const r = 0.6 + Math.pow(rng(), 6) * 3
+    if (i % 15 === 0) {
       shape(c, '#b5aa92bf', [x - r * 2, y], [x, y - r], [x + r, y + r * 1.5], [x - r, y + r])
       shape(c, '#615548', [x - r, y + r], [x + r, y + r * 1.5], [x + r * 2, y], [x, y - r])
     } else {
       c.fillStyle = tones[i % tones.length]
-      c.fillRect(x, y, r * 1.18, r)
+      c.fillRect(x, y, r * 1.18, r * 1.9)
     }
   }
   c.restore()
 }
+
+// Cancel shared edges in integer coordinates. Trace the remaining contours
+// with quadratic curves, including holes. No hexes or parking dots are drawn.
+function patch(c, v, sectors, fill, stroke) {
+  const edges = new Map()
+  const corners = [
+    [1, 1],
+    [0, 2],
+    [-1, 1],
+    [-1, -1],
+    [0, -2],
+    [1, -1],
+  ]
+  for (const n of sectors) {
+    const ids = corners.map(([x, y]) => (2 * n.q + n.r + x + 64) * 128 + 3 * n.r + y + 64)
+    for (let j = 0; j < 6; j++) {
+      const a = ids[j],
+        b = ids[(j + 1) % 6]
+      if (!edges.delete(b * 16384 + a)) edges.set(a * 16384 + b, [a, b])
+    }
+  }
+  const next = new Map(edges.values())
+  const screen = (id) =>
+    systemPoint(v, {
+      x: ((Math.floor(id / 128) - 64) * pitch) / 2,
+      y: (((id % 128) - 64) * pitch) / Math.sqrt(12),
+    })
+  const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
+  c.beginPath()
+  while (next.size) {
+    let i = next.keys().next().value
+    const nextStart = next.get(i)
+    c.moveTo(...mid(screen(i), screen(next.get(i))))
+    while (next.has(i)) {
+      const j = next.get(i)
+      next.delete(i)
+      c.quadraticCurveTo(...screen(j), ...mid(screen(j), screen(next.get(j) ?? nextStart)))
+      i = j
+    }
+    c.closePath()
+  }
+  c.fillStyle = fill
+  c.fill('evenodd')
+  c.strokeStyle = stroke
+  c.lineWidth = 1.45
+  c.stroke()
+}
+
 function starCore(c, x, y, r, color) {
   c.save()
   c.translate(x, y)
@@ -448,49 +516,103 @@ function siteArt(c, site, x, y, r, focus, sx, sy) {
   if (built && site.kind !== 'battery') panel(c, col)
   c.restore()
 }
+// A faceted hull floats above its footprint. The two engine plumes and
+// the keel remain readable against the planet and the nebula at map scale.
 function shipToken(c, x, y, r, f, p, focused, attackable, target, facing) {
   const side = f.owner ? danger : ready
   const { color, dark } = faction(p)
   c.save()
   c.translate(x, y)
-  if (focused || target) aura(c, 0, 0, r * 2, focused ? '#ffdb75a9' : '#ff514b97')
-  if (attackable) {
-    c.setLineDash([r * 0.45, r * 0.25])
-    disc(c, 0, 0, r + 3, null, danger, 2)
+  const ring = focused ? gold : side
+  if (focused || attackable || target) {
+    aura(c, 0, 0, r * 2.1, focused ? '#ffdb7596' : '#ff514b97')
+    if (attackable) c.setLineDash([4, 3])
+    ellipse(c, r * 1.2, r * 0.78, 0, tau, ring, 1.5)
     c.setLineDash([])
   }
-  disc(c, 0, 0, r * 0.96, '#09112a', focused ? gold : side, focused ? 2.8 : 1.6)
   c.save()
   c.rotate(facing)
-  c.scale(r / 22, r / 22)
-  if (f.spent) c.globalAlpha = 0.68
-  shape(c, '#88f5ff', [-12, -5], [-19, 0], [-12, 5])
-  shape(c, dark, [16, 0], [-10, -14], [-6, -4], [-15, 0], [-6, 4], [-10, 14])
-  shape(c, color, [17, 0], [-10, -14], [-3, -1])
-  shape(c, color, [17, 0], [-6, 4], [-10, 14])
-  shape(c, '#c5eeff', [-13, 0], [-7, -6], [17, 0], [-7, 6])
-  shape(c, '#4f77a1', [-7, 6], [17, 0], [-9, 0])
-  shape(c, '#122c53', [7, 0], [0, -3], [-5, 0], [0, 2])
+  c.scale(r / 20, r / 20)
+  if (f.spent) c.globalAlpha = 0.72
+  if (f.kind === 'hexeract') {
+    aura(c, 0, 0, 36, '#982fffcc')
+    // Three projections of a folded hull around a bright central core.
+    for (let i = 0; i < 3; i++) {
+      c.rotate(tau / 3)
+      shape(c, '#49329d', [0, -7], [24, 0], [0, 7], [-8, 0])
+      shape(c, '#b895ff', [0, -7], [24, 0], [-8, 0])
+      shape(c, '#503884', [0, -5], [15, 0], [-7, 0])
+      line(c, 7, 3, 22, 0, '#5dffff', 1.6)
+      ellipse(c, 21, 8, 0, tau, '#bcadffcc', 1)
+    }
+    for (const [radius, col] of [
+      [13, '#7ce9ff'],
+      [10, '#210d60'],
+      [6, '#bc86ff'],
+    ]) {
+      const pts = Array.from({ length: 6 }, (_, i) => [
+        Math.cos((i * tau) / 6) * radius,
+        Math.sin((i * tau) / 6) * radius,
+      ])
+      shape(c, col, ...pts)
+    }
+    disc(c, 0, 0, 3.6, '#fff')
+  } else if (f.kind === 'lander') {
+    for (const d of [-1, 1]) {
+      shape(c, side + 'a0', [-10, 4 * d], [-36, 10 * d], [-12, 12 * d])
+      shape(c, dark, [17, 0], [-17, 14 * d], [-8, 0])
+      shape(c, '#ffc360', [17, 0], [-13, 10 * d], [-6, 0])
+      line(c, -10, 9 * d, -5, 3 * d, '#fff7bb', 2)
+    }
+    shape(c, '#d6efff', [-8, -4], [21, 0], [-8, 4])
+    disc(c, 0, 0, 3.5, dark, side, 1)
+  } else {
+    shape(c, '#040e20d9', [-20, -13], [24, 2], [-16, 14], [-10, 4])
+    for (const sign of [-1, 1]) {
+      c.save()
+      c.scale(1, sign)
+      const trail = f.spent ? 20 : 33
+      shape(c, side + '6f', [-11, 3], [-trail, 7], [-12, 9])
+      shape(c, '#dcffff', [-11, 5], [-trail + 6, 7], [-11, 8])
+      shape(c, dark, [-18, 13], [-8, 1], [12, 0], [2, 6])
+      shape(c, color, [-18, 11], [-9, 1], [13, 0], [-4, 6])
+      shape(c, '#a6e5ff', [-17, 10], [-10, 3], [1, 3])
+      line(c, -13, 6, -16, 10, side, 2)
+      c.restore()
+    }
+    shape(c, '#35507a', [-12, 4], [-9, -6], [23, 0], [-4, 7])
+    shape(c, '#e2f7ff', [-14, -1], [-7, -7], [23, 0], [-8, 2])
+    shape(c, '#88adcd', [-8, 2], [23, 0], [-5, 5])
+    shape(c, dark, [11, 0], [-3, -4], [-8, 0])
+    line(c, -5, -1, 3, -1, side, 1.8)
+  }
   c.restore()
-  line(c, -r * 0.68, r + 3, r * 0.68, r + 3, '#070e22', 4)
-  line(c, -r * 0.68, r + 3, -r * 0.68 + (r * 1.36 * f.hp) / f.max, r + 3, f.hp < 8 ? danger : side, 2.6)
-  if (f.cargo) disc(c, r * 0.7, -r * 0.73, Math.max(3, r * 0.18), gold, '#342338', 1)
+  if (f.max) {
+    line(c, -r * 0.64, r * 0.81, r * 0.64, r * 0.81, '#071129', 4)
+    line(c, -r * 0.64, r * 0.81, r * ((1.28 * f.hp) / f.max - 0.64), r * 0.81, f.hp < 8 ? danger : side, 2)
+  }
+  if (f.cargo) disc(c, r * 0.67, -r * 0.77, Math.max(2.5, r * 0.18), gold, '#342338', 1)
   c.restore()
 }
-export function paintFlight(c, s, v, f, x, y) {
-  const size = Math.max(12, 21 * Math.min(1.28, Math.max(0.39, v.k)))
+export function paintHull(canvas, p, kind) {
+  const r = kind === 'hexeract' ? 48 : 54
   shipToken(
-    c,
-    x,
-    y,
-    size,
-    f,
-    s.players[f.owner],
+    canvas.getContext('2d'),
+    kind === 'hexeract' ? 90 : 103,
+    64,
+    r,
+    { kind, owner: 0 },
+    p,
     false,
     false,
     false,
-    (v.portrait ? Math.PI / 2 : 0) + (f.owner ? Math.PI : 0) - 0.3,
+    -0.34,
   )
+}
+const hullSize = (v) => Math.max(7, Math.min(28, 13 * v.k))
+const heading = (f) => (f.owner ? Math.PI : 0) - 0.28
+export function paintFlight(c, s, v, f, x, y, facing = heading(f)) {
+  shipToken(c, x, y, hullSize(v), f, s.players[f.owner], false, false, false, facing)
 }
 // Keep names clear of fleets and touchable destinations. The rendered
 // rectangles double as hit regions even when the orbits rotate on a phone.
@@ -527,69 +649,105 @@ function label(c, x, y, name, color, size) {
   c.fillText(name, x, y)
 }
 
-export function paintSystem(c, s, v, starId, shipId, planetId, enemyId, siteId = null) {
+// Ease bodies along their orbital arcs, with each escort keeping its offset.
+function arc(a, b, t) {
+  const angle = Math.atan2(a.y, a.x)
+  const delta = Math.atan2(a.x * b.y - a.y * b.x, a.x * b.x + a.y * b.y)
+  const radius = Math.hypot(a.x, a.y) * (1 - t) + Math.hypot(b.x, b.y) * t
+  return { x: radius * Math.cos(angle + delta * t), y: radius * Math.sin(angle + delta * t) }
+}
+
+export function paintSystem(c, s, v, starId, shipId, planetId, enemyId, siteId = null, motion = null) {
   const map = orbitalMap(s, starId),
     p = human(s)
   const fleets = fleetAt(s, starId)
   const active = fleets.find((f) => !f.owner && f.id === shipId)
-  const reachable = new Set(active ? orbitMoves(s, p, active).map((n) => n.id) : [])
-  const points = map.nodes.map((n) => systemPoint(v, n))
   const [sx, sy] = systemPoint(v, map.sun)
-  const scale = v.k
-  const sun = suns[starId % suns.length]
-  const size = Math.min(1.28, Math.max(0.39, scale))
+  const size = Math.min(1.65, Math.max(0.55, v.k))
+  const sites = orbitSites(s, starId)
+  const destinations = motion && orbitalMap(motion.after, starId)
+  const bodies = motion
+    ? map.planets.map((n, i) => ({ ...n, ...arc(n, destinations.planets[i], motion.t) }))
+    : map.planets
+  if (motion && sites[2]) Object.assign(sites[2], arc(sites[2], destinations.anchors[2], motion.t))
+  const pointForFleet = (f) => {
+    const n = map.nodes[f.node]
+    if (!motion) return n
+    if (n.barren) return { x: n.x + sites[2].x - map.anchors[2].x, y: n.y + sites[2].y - map.anchors[2].y }
+    if (n.world != null) {
+      const i = map.planets.findIndex((a) => a.id === n.world)
+      return { x: n.x + bodies[i].x - map.planets[i].x, y: n.y + bodies[i].y - map.planets[i].y }
+    }
+    const to = destinations.nodes[motion.after.fleets.find((q) => q.id === f.id)?.node]
+    return to ? { x: n.x + (to.x - n.x) * motion.t, y: n.y + (to.y - n.y) * motion.t } : n
+  }
   c.save()
   c.lineJoin = 'round'
   c.lineCap = 'round'
-  const sites = orbitSites(s, starId)
   skyDust(c, v, starId)
-  const blackHole = s.stars[starId].kind === 'blackhole'
-  if (blackHole) {
-    singularity(c, sx, sy, size)
-    label(c, sx, sy + 87 * size, s.stars[starId].name, '#ffdaba', 12)
+  const hole = s.stars[starId].kind === 'blackhole'
+  if (hole) {
+    singularity(c, sx, sy, size * 0.78)
+    label(c, sx, sy + 69 * size, s.stars[starId].name, '#ffdaba', 12)
   } else orbitalTracks(c, v, map, sites, starId)
-  const localDefense = new Map(),
-    hostileArrays = []
-  for (const body of map.planets) {
-    const [x, y] = systemPoint(v, body)
-    const w = s.worlds[body.id]
-    const towers = w.tiles.filter((t) => t.seen && t.city && !t.city.offline)
-    const enemy = towers.some((t) => t.city.owner && !atPeace(p, t.city.owner) && t.city.sentries)
-    const own = towers.some((t) => !t.city.owner && !atPeace(p, t.city.owner) && t.city.sentries)
-    const sentries = enemy || own,
-      lances = towers.some((t) => t.city.lances)
-    if (towers.some((t) => t.city.owner && !atPeace(p, t.city.owner) && t.city.lances)) hostileArrays.push(w)
-    localDefense.set(body.id, { sentries, lances, enemy })
-    aura(c, x, y, 194 * scale, (w.id % 2 ? '#503074' : '#1a6374') + '95')
-    if (sentries && active) {
-      c.setLineDash([4, 5])
-      c.save()
-      c.translate(x, y)
-      c.scale(v.sx, v.sy)
-      disc(
-        c,
-        0,
-        0,
-        (body.radius + 15) * scale,
-        enemy ? '#f570570d' : '#34f0c817',
-        enemy ? '#ff74648b' : '#43edcf7e',
-        1.2,
-      )
-      c.restore()
-      c.setLineDash([])
-    }
-  }
-  // Move targets are drawn above the map. Connections remain in the
-  // movement graph so routes never obscure objects or their labels.
-  if (!blackHole) starCore(c, sx, sy, 34 * size, sun)
   const names = [],
     obstacles = []
+  for (const body of bodies) {
+    const [x, y] = systemPoint(v, body)
+    aura(c, x, y, 115 * size, (body.id % 2 ? '#503074' : '#1a6374') + '95')
+    c.save()
+    c.translate(x, y)
+    c.rotate(v.angle)
+    const r = pitch * v.k
+    ellipse(c, r, r * v.tilt, 0, tau, body.id === planetId ? gold : '#b6edff9c', 1)
+    c.restore()
+  }
+  if (active && !active.moved && !active.spent) {
+    const previous = new Map()
+    const reachable = orbitMoves(s, p, active, previous)
+    // A name should never turn a tap on a flight destination into a planet order.
+    for (const n of reachable) {
+      const [x, y] = systemPoint(v, n)
+      obstacles.push({ x, y, r: 4 })
+    }
+    if (reachable.length) patch(c, v, [map.nodes[active.node], ...reachable], '#37ebcd29', '#75ffe1bc')
+    if (v.pointer) {
+      const id = sectorAt(v, map, v.pointer.x, v.pointer.y)?.id
+      if (previous.has(id)) {
+        c.beginPath()
+        for (let k = id; k != null; k = previous.get(k)) {
+          const pos = systemPoint(v, map.nodes[k])
+          if (k === id) c.moveTo(...pos)
+          else c.lineTo(...pos)
+        }
+        c.setLineDash([4, 4])
+        c.strokeStyle = '#defff9'
+        c.lineWidth = 1.8
+        c.stroke()
+        c.setLineDash([])
+        const [x, y] = systemPoint(v, map.nodes[id])
+        disc(c, x, y, 6, '#0b1e32', ready, 2)
+        disc(c, x, y, 2, '#fff')
+      }
+    }
+  }
+  if (!hole) starCore(c, sx, sy, 31 * size, suns[starId % suns.length])
   for (const site of sites) {
     const [x, y] = systemPoint(v, site)
     const focus = site.id === siteId
     const solar = site.kind === 'solar'
-    const r = (solar ? 34 : site.kind === 'relic' ? 21 : site.kind === 'mine' ? 23 : 18) * size
+    const r = (solar ? 31 : site.kind === 'relic' ? 19 : site.kind === 'mine' ? 18 : 16) * size
     siteArt(c, site, x, y, r, focus, sx, sy)
+    if (solar && site.owner != null) {
+      c.save()
+      c.translate(x, y)
+      c.setLineDash([r * 0.32, 3])
+      for (const a of [-0.55, 1.1]) {
+        c.rotate(a)
+        ellipse(c, 1.4 * r, r * 0.39, 0, tau, '#81e7ff', 2.8 * size)
+      }
+      c.restore()
+    }
     const name = solar ? s.stars[starId].name : site.name
     const color = focus
       ? gold
@@ -601,24 +759,34 @@ export function paintSystem(c, s, v, starId, shipId, planetId, enemyId, siteId =
           ? '#ffe5af'
           : '#dbe7ef'
     obstacles.push({ x, y, r })
-    if (focus || scale >= 0.46 || solar)
-      names.push({
-        x,
-        y,
-        r,
-        name,
-        color,
-        font: Math.max(10, Math.min(13, 12 * size)),
-        order: 'site:' + site.id,
-      })
+    names.push({
+      x,
+      y,
+      r,
+      name,
+      color,
+      font: Math.max(10, Math.min(13, 12 * size)),
+      order: 'site:' + site.id,
+    })
   }
-  for (const body of map.planets) {
+  for (const body of bodies) {
     const w = s.worlds[body.id],
       [x, y] = systemPoint(v, body)
-    const { sentries, lances } = localDefense.get(body.id)
+    const cities = w.tiles.filter((t) => t.seen && t.city && !t.city.offline)
     const focused = body.id === planetId && siteId == null
-    const radius = size * ((body.radius ?? 106) / 106) * (w.id % 2 ? 30 : 35)
-    worldGlobe(c, w, x, y, radius, focused, sentries, lances, sx, sy)
+    const radius = size * (w.id % 2 ? 17 : 19)
+    worldGlobe(
+      c,
+      w,
+      x,
+      y,
+      radius,
+      focused,
+      cities.some((t) => t.city.sentries),
+      cities.some((t) => t.city.lances),
+      sx,
+      sy,
+    )
     const mine = planetMineOwner(s, w)
     if (mine != null) {
       c.save()
@@ -628,81 +796,77 @@ export function paintSystem(c, s, v, starId, shipId, planetId, enemyId, siteId =
       c.restore()
     }
     obstacles.push({ x, y, r: radius })
+    const docked = active && map.nodes[active.node].world === body.id
     names.unshift({
       x,
       y,
       r: radius,
       name: w.name,
-      color: focused ? gold : '#def2ff',
-      font: Math.max(10, Math.min(15, 14 * size)),
+      color: focused ? gold : docked ? ready : '#def2ff',
+      font: Math.max(11, Math.min(15, 14 * size)),
       order: 'planet:' + body.id + ':map',
     })
   }
-  for (const n of map.nodes) {
-    const [x, y] = points[n.id]
-    if (!reachable.has(n.id)) continue
-    const risky =
-      localDefense.get(n.world)?.enemy ||
-      hostileArrays.some((w) => defenseRange(s, w, { star: starId, node: n.id }, 'lances'))
-    obstacles.push({ x, y, r: 12 * size })
-    aura(c, x, y, 22 * size, risky ? '#ff856cad' : '#58ffdcc7')
-    disc(c, x, y, 11 * size, '#112541', risky ? danger : ready, 1.7)
-    disc(c, x, y, 5.1 * size, risky ? '#ffa070' : '#a1fff0')
-  }
   for (const f of fleets) {
     if (v.moving?.has(f.id)) continue
-    const [x, y] = points[f.node]
-    obstacles.push({ x, y, r: Math.max(12, 21 * size) + 3 })
-    const attackable = !!(active && f.owner && canDuel(s, p, active, f))
+    const [x, y] = systemPoint(v, pointForFleet(f))
+    const r = hullSize(v)
+    obstacles.push({ x, y, r: r + 4 })
     shipToken(
       c,
       x,
       y,
-      Math.max(12, 21 * size),
+      r,
       f,
       s.players[f.owner],
       f === active,
-      attackable,
+      !!(active && f.owner && canDuel(s, p, active, f)),
       enemyId === f.id,
-      (v.portrait ? Math.PI / 2 : 0) + (f.owner ? Math.PI : 0) - 0.3,
+      heading(f),
     )
   }
   placeNames(c, v, names, obstacles)
   c.restore()
 }
+
+// Hit testing in the unprojected plane makes the entire colored area
+// actionable, even at the very shallow viewing angle of a small screen.
+function sectorAt(v, map, x, y) {
+  const point = unproject(v, x, y)
+  let best,
+    dist = Infinity
+  for (const n of map.nodes) {
+    const d = (point.x - n.x) ** 2 + (point.y - n.y) ** 2
+    if (d < dist) {
+      best = n
+      dist = d
+    }
+  }
+  if (dist <= (pitch * pitch) / 3) return best
+}
 export function pickSystem(s, v, starId, shipId, x, y) {
   const map = orbitalMap(s, starId),
     fleets = fleetAt(s, starId)
   const active = fleets.find((f) => !f.owner && f.id === shipId)
-  const allowed = active ? orbitMoves(s, human(s), active) : []
-  const dist = (n) => {
+  const node = sectorAt(v, map, x, y)
+  let closest = null
+  function consider(n, r, order) {
     const [u, w] = systemPoint(v, n)
-    return Math.hypot(u - x, w - y)
+    const d = Math.hypot(u - x, w - y)
+    if (d <= r && (!closest || d < closest.d)) closest = { d, order }
   }
-  const sites = orbitSites(s, starId)
-  const size = Math.min(1.28, Math.max(0.39, v.k))
-  const best = (list) => list.reduce((a, n) => (!a || dist(n) < dist(a) ? n : a), null)
-  const site = best(sites),
-    node = best(map.nodes)
-  const body = best(map.planets)
-  const object = best([body, site].filter(Boolean))
-  if (!node) return ''
-  if (dist(node) <= Math.max(17, 22 * size) && (!object || dist(node) < dist(object))) {
-    const piece = fleets.find((f) => f.node === node.id)
-    if (piece) return (piece.owner ? 'contact:' : 'fleet:') + piece.id
-    if (allowed.some((n) => n.id === node.id)) return 'fly:' + node.id
-  }
-  const labelHit = v.labels?.find((q) => Math.abs(q.x - x) < q.half && Math.abs(q.y - y) < 8)
-  if (labelHit) return labelHit.order
-  if (site && object === site && dist(site) <= Math.max(19, (site.kind === 'solar' ? 42 : 31) * size))
-    return 'site:' + site.id
-  if (body && body === object && dist(body) <= Math.max(20, 46 * size)) return 'planet:' + body.id + ':map'
-  const hit = node
-  if (dist(hit) > Math.max(22, Math.min(37, 36 * v.k))) return ''
-  const f = fleets.find((f) => f.node === hit.id)
-  if (f) return (f.owner ? 'contact:' : 'fleet:') + f.id
-  if (allowed.some((n) => n.id === hit.id)) return 'fly:' + hit.id
-  return ''
+  const size = Math.max(0.55, Math.min(1.65, v.k))
+  for (const f of fleets)
+    consider(map.nodes[f.node], Math.max(15, hullSize(v) * 1.1), (f.owner ? 'contact:' : 'fleet:') + f.id)
+  for (const body of map.planets) consider(body, Math.max(16, 20 * size), 'planet:' + body.id + ':map')
+  for (const site of orbitSites(s, starId))
+    consider(site, Math.max(15, (site.id ? 18 : 32) * size), 'site:' + site.id)
+  if (closest && closest.d < Math.min(9, 10 * v.k)) return closest.order
+  const canFly = active && node && orbitMoves(s, human(s), active).includes(node)
+  const label = v.labels?.find((q) => Math.abs(q.x - x) < q.half && Math.abs(q.y - y) < 8)
+  if (label) return label.order
+  if (canFly) return 'fly:' + node.id
+  return closest?.order ?? ''
 }
 
 // The objects on the map are the selectors. One order card replaces the
@@ -711,10 +875,10 @@ function fleetName(s, f) {
   return faction(s.players[f.owner]).name + ' #' + f.id
 }
 const siteIcon = { solar: 'sun', battery: 'shield', mine: 'peak', belt: 'gear', relic: 'portal' }
-function orbitCard(button, glyph, name, tag, detail, actions) {
+function orbitCard(button, glyph, name, tag, detail, actions, focus = false) {
   return `<section class="orders orbitOrders" aria-label="${name}">
     <div class="headerInfo">
-      <span class="orbitSymbol">${icon(glyph, 26)}</span>
+      ${focus ? button('focusFleet', icon('aim', 22), 'round focusFleet', false, 'Zoom to fleet or fit system') : '<span class="orbitSymbol">' + icon(glyph, 26) + '</span>'}
       <div class="grow"><div class="cardTitle"><h2>${name}</h2>${tag ? '<small>' + tag + '</small>' : ''}</div>${detail ? '<div class="tileStats">' + detail + '</div>' : ''}</div>
       ${button('deselect', icon('down'), 'round fold', false, 'Deselect')}
     </div>
@@ -726,10 +890,10 @@ function sitePanel(s, id, site, f, button, price) {
     { kind, owner, remaining } = site
   const extract = kind === 'belt' || kind === 'relic'
   const details = {
-    solar: '+1 flight range in this system',
-    battery: '−8 HP to incoming enemy fleets',
-    mine: 'Barren planet · +3 crowns per turn',
-    belt: '+10 HP · −8 crowns on the next launch',
+    solar: '+3 fuel per turn · +1 local flight range',
+    battery: 'Stops nearby enemies · −8 HP on arrival',
+    mine: '+3 crowns and +2 fuel per turn',
+    belt: '+4 fuel · +10 HP · −8 on next launch',
     relic: 'Ancient structure · One full turn',
   }
   let status =
@@ -760,19 +924,9 @@ function sitePanel(s, id, site, f, button, price) {
             : owner != null
               ? 'Capture'
               : (kind === 'mine' ? 'Build mine ' : 'Build ') + price(site.price)
-      // Advance only to a reachable slot, and never spend a move when the
-      // fleet is already within working range. No destination line needed.
       let approach
       if (block && f && (extract || owner != null)) {
-        const distance = orbitalMap(s, id).distances[site.node]
-        let best = distance[f.node]
-        if (best > (kind === 'belt' ? 1 : 0))
-          for (const n of orbitMoves(s, p, f)) {
-            if (distance[n.id] < best) {
-              approach = n
-              best = distance[n.id]
-            }
-          }
+        approach = approachSector(s, p, f, site)
       }
       if (approach) order = button('fly:' + approach.id, icon('fleet', 16) + 'Approach', 'mint')
       else if (block) order = button(action + ':' + site.id, block, '', true)
@@ -809,7 +963,14 @@ export function systemControls(s, id, ship, planetId, contact, button, price, si
       'fleet',
       fleetName(s, enemy),
       hint,
-      enemy.hp + '/' + enemy.max + ' HP · ' + shipPower(s.players[enemy.owner]) + ' ATK',
+      shipClasses[enemy.kind].name +
+        ' · ' +
+        enemy.hp +
+        '/' +
+        enemy.max +
+        ' HP · ' +
+        shipPower(s.players[enemy.owner], enemy) +
+        ' ATK',
       actions,
     )
   }
@@ -829,17 +990,25 @@ export function systemControls(s, id, ship, planetId, contact, button, price, si
           ? 'Uninhabited'
           : own.length + ' / ' + seenCities.length + ' cities'
     if (risk || reach) detail += ' · ' + risk + ' drones · ' + reach + ' lances'
+    if (hostile.some((t) => t.city.shields)) detail += ' · Shielded'
+    const body = map.planets.find((b) => b.id === w.id)
+    const approach = approachSector(s, p, f, body)
+    if (approach)
+      actions += button(
+        'fly:' + approach.id,
+        icon('fleet', 16) + (approach.world === w.id ? 'Enter orbit' : 'Approach'),
+        'mint',
+      )
     if (known) actions += button('visit:' + w.id, icon('eye', 16) + 'Surface')
     if (!has(p, 'orbit')) actions += button('tech:orbit', icon('research', 17) + 'Spaceflight', 'cyan')
     else if (own.length) {
       const free = map.nodes.some((n) => n.world === w.id && !here.some((q) => q.node === n.id))
-      const cost = fleetPrice(p, s, id)
       if (stripDiscount(s, p, id)) detail += ' · −8 launch cost'
       actions += button(
         'launch:' + id + ':' + w.id,
-        icon('fleet', 16) + (free ? 'Launch ' + price(cost) : 'Orbit full'),
+        icon('fleet', 16) + (free ? 'Launch' : 'Orbit full'),
         'cyan',
-        !free || !own.some((t) => !t.city.offline) || p.gold < cost,
+        !free || !own.some((t) => !t.city.offline),
       )
       const fire = own.some((t) => here.some((q) => q.owner && canFire(s, p, w, t, q)))
       actions += button(
@@ -850,31 +1019,32 @@ export function systemControls(s, id, ship, planetId, contact, button, price, si
     } else if (known && !w.tiles.some((t) => t.city)) {
       const owner = planetMineOwner(s, w),
         blocked = planetMineBlock(s, p, w)
-      if (owner != null) detail += ' · ' + faction(s.players[owner]).name + ' mine +3'
+      if (owner != null) detail += ' · ' + faction(s.players[owner]).name + ' mine · +3 crowns · +2 fuel'
       else
         actions += button(
           'worldMine:' + w.id,
           icon('peak', 16) + 'Mine ' + price(12),
           'mint',
           !!blocked,
-          blocked || 'Mine for 3 crowns per turn',
+          blocked || 'Mine for 3 crowns and 2 fuel per turn',
         )
     }
-    return orbitCard(button, 'planet', w.name, '', detail, actions)
+    return orbitCard(button, 'planet', w.name, body.period + ' turn orbit', detail, actions)
   }
   if (!f) return ''
   const adjacent = s.worlds[map.nodes[f.node].world]
+  const orbitName = adjacent?.name ?? (map.nodes[f.node].barren ? orbitSites(s, id)[2].name : null)
   const info = f.spent
     ? 'Resting'
     : f.moved
       ? 'One action left'
       : orbitMoves(s, p, f).length
-        ? orbitSpeed(s, p, id) + ' links'
+        ? orbitSpeed(s, p, id, f) + ' sectors'
         : 'Blocked'
   const stat = (key, n) => '<span>' + icon(key, 15) + n + '</span>'
   const stats =
     stat('heart', f.hp + '/' + f.max) +
-    stat('attack', shipPower(p)) +
+    stat('attack', shipPower(p, f)) +
     stat('rocket', f.cargo ? '1 troop' : 'Empty')
   if (!f.spent) {
     if (adjacent && f.cargo) {
@@ -890,7 +1060,7 @@ export function systemControls(s, id, ship, planetId, contact, button, price, si
     if (adjacent && canStrike(s, p, f, adjacent))
       actions += button(
         'bombard:' + adjacent.id,
-        icon('burst', 16) + 'Strike',
+        icon('burst', 16) + 'Strike · ' + strikeDamage(p, f),
         'warn',
         false,
         'Strike ' + adjacent.name,
@@ -898,7 +1068,7 @@ export function systemControls(s, id, ship, planetId, contact, button, price, si
     if (!f.cargo)
       actions += button(
         'supply',
-        icon('fleet', 17) + 'Load troop ' + price(8),
+        icon('fleet', 17) + 'Load troop ' + (p.tech.includes('continuum') ? 'free' : price(8)),
         'cyan',
         !canResupply(s, p, f, adjacent),
       )
@@ -906,10 +1076,15 @@ export function systemControls(s, id, ship, planetId, contact, button, price, si
   return orbitCard(
     button,
     'fleet',
-    'Fleet ' + f.id,
+    shipClasses[f.kind].name + ' · Fleet ' + f.id,
     info,
-    '<span class="unitStats">' + stats + '</span>',
+    '<span class="unitStats">' +
+      stats +
+      '</span>' +
+      (orbitName ? '<div>In orbit · ' + orbitName + '</div>' : '') +
+      (!f.moved && !f.spent ? '<div class="flightHint">Tap the shaded area to fly</div>' : ''),
     actions,
+    true,
   )
 }
 export function defenseControls(s, w, t, button, price) {
@@ -931,8 +1106,9 @@ export function defenseControls(s, w, t, button, price) {
   const enemies = fleetAt(s, w.star).filter((f) => f.owner && !atPeace(p, f.owner))
   return `<div class="col">
     ${c.offline ? '<b class="warn">City disabled for this turn.</b>' : ''}
-    ${detail('sentries', 'Orbital drones', 'Automatically deal 4 damage to a hostile ship in this planet’s ring each turn.')}
-    ${detail('lances', 'Sky lances', 'Choose one hostile fleet each turn. Deal 8 damage in this planet’s ring or one link beyond it.')}
+    ${detail('sentries', 'Orbital drones', 'Automatically fire for 4 damage on entry or at an orbiting enemy each turn. One shot per city per turn.')}
+    ${detail('shields', 'Aegis shield', 'While online, halves strike damage to your troops within this city’s borders and cuts disruption to one turn.')}
+    ${detail('lances', 'Sky lances', 'Choose one hostile fleet each turn. Deal 8 damage in this planet’s ring or one sector beyond it.')}
     ${
       c.lances
         ? '<h3>' +

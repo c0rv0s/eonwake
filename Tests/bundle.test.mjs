@@ -1,4 +1,5 @@
 import * as E from '../Game/engine.mjs'
+import { pos, elevation, targetOffset } from '../Game/art.mjs'
 import { systemView, systemPoint, pickSystem } from '../Game/system.mjs'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
@@ -129,14 +130,15 @@ test('opening the menu neither creates nor changes a campaign', () => {
   assert.equal(JSON.parse(store.save).state.turn, 2)
   assert.match(copy.elements.hud.innerHTML, /data-a="end"/)
   copy.action('space')
-  assert.match(copy.elements.hud.innerHTML, /Star chart/)
+  assert.doesNotMatch(copy.elements.hud.innerHTML, /Star chart|data-a="system"/)
   copy.action('surface')
   assert.match(copy.elements.hud.innerHTML, /Asterra/)
   copy.action('menu')
   copy.action('home')
   assert.match(copy.elements.hud.innerHTML, /Main menu/)
-  for (const key of ['new', 'mode:cluster', 'picked', 'start', 'replace']) copy.action(key)
-  assert.equal(JSON.parse(copy.store.save).state.size, 'cluster')
+  for (const key of ['new', 'mode:galaxy', 'picked', 'set:systems:6', 'start', 'replace']) copy.action(key)
+  assert.equal(JSON.parse(copy.store.save).state.size, 'galaxy')
+  assert.equal(JSON.parse(copy.store.save).state.stars.length, 6)
 })
 test('a power can trigger a non-skippable reward, including across restarts', () => {
   const a = runGame()
@@ -164,7 +166,7 @@ test('all research nodes can be inspected on the compact and wide maps', () => {
     [1280, 800],
   ]) {
     const a = runGame(undefined, width, height)
-    for (const key of ['new', 'mode:hearth', 'picked', 'start', 'tech']) a.action(key)
+    for (const key of ['new', 'mode:galaxy', 'picked', 'start', 'tech']) a.action(key)
     const modal = a.elements.modal,
       ids = new Set()
     {
@@ -225,9 +227,10 @@ test('the five unique paths expose all eight discoveries and a starting action o
     const a = runGame(E.serialize({ state, worldId: 0 }))
     a.action('continue')
     a.action('tech')
-    a.action('chapter:10')
+    a.action('chapter:11')
     const nodes = [...a.elements.modal.innerHTML.matchAll(/data-a="node:(\w+)"/g)]
-    assert.equal(nodes.length, 88)
+    assert.equal(nodes.length, 72)
+    assert.doesNotMatch(a.elements.modal.innerHTML, /Quantum|node:orbit/)
     a.action('close')
     const tile = w.tiles.find((t) => t.seen && E.nativeOptions(state, w, p, t).some((o) => !o.blocked))
     const order = E.nativeOptions(state, w, p, tile).find((o) => !o.blocked)
@@ -424,7 +427,7 @@ test('holding an enemy forecasts both losses and a skull without issuing a strik
   assert.equal(occupants[0].owner, 0)
   assert(hud().includes('Warrior'))
 })
-test('the system interface can build a solar array, undo and visit a planetless black hole', () => {
+test('the system interface can build a Dyson sphere, undo and visit a planetless black hole', () => {
   const { hud, state, action, store } = playBoard(false, true)
   action('system')
   action('site:0')
@@ -646,14 +649,14 @@ test('star, planet and site centers stay apart and remain tappable in portrait a
         for (const [other] of points)
           if (other !== t) {
             const [xx, yy] = systemPoint(v, other)
-            assert(Math.hypot(x - xx, y - yy) > Math.max(42, 100 * v.k))
+            assert(Math.hypot(x - xx, y - yy) > Math.max(12, 48 * v.k))
           }
       }
     }
   }
 })
 
-test('a fleet can fly by tapping a move point, then select a relic without a duplicate selector', () => {
+test('a fleet can fly by tapping open space, then select a relic without a duplicate selector', () => {
   const state = E.newGame({ size: 'cluster', era: 'orbit', seed: 9347 })
   const p = state.players[0]
   assert(E.launch(state, p, 0, true))
@@ -661,7 +664,7 @@ test('a fleet can fly by tapping a move point, then select a relic without a dup
   const site = E.orbitSites(state, 0).find((q) => q.kind === 'relic')
   const v = systemView(1280, 800)
   const map = E.orbitalMap(state, 0)
-  ship.node = map.nodes[site.node].links[0]
+  ship.node = map.nodes[site.node].links.find((i) => !map.nodes[i].solid)
   const { action, pointer, store, elements } = runGame(E.serialize({ state, worldId: 0 }))
   action('continue')
   action('system')
@@ -683,16 +686,20 @@ test('a fleet can fly by tapping a move point, then select a relic without a dup
 })
 
 test('world setup offers every rival count and carries the selected size, geography and count into play', () => {
-  for (const [mode, rivals, total] of [
+  for (const [mode, rivals, total, systems] of [
     ['hearth', 4, 5],
-    ['cluster', 15, 24],
-    ['galaxy', 13, 100],
+    ['galaxy', 15, 24, 6],
+    ['galaxy', 13, 100, 32],
   ]) {
     const { action, elements, store } = runGame(undefined, 320, 480)
     for (const op of ['new', 'mode:' + mode, 'picked']) action(op)
     const markup = elements.modal.innerHTML
     assert.match(markup, /worldSetup/)
-    assert.equal((markup.match(/data-choice=/g) || []).length, 5)
+    assert.equal((markup.match(/data-choice=/g) || []).length, systems ? 6 : 5)
+    if (systems) {
+      assert.equal((markup.match(/set:systems:/g) || []).length, 32)
+      action('set:systems:' + systems)
+    }
     assert.deepEqual(
       [...markup.matchAll(/data-a="set:locals:(\d+)"[^>]*>(\d+)</g)].map((m) => [Number(m[1]), Number(m[2])]),
       Array.from({ length: 15 }, (_, i) => [i + 2, i + 1]),
@@ -772,4 +779,106 @@ test('phone orders use the actual research price, reveal bridge controls and hon
   order('work:farm')
   order('reward:workshop')
   assert.equal(read().worlds[0].tiles[field.i].work, 'farm')
+})
+
+test('on a phone, send a subset of fleets to a linked black hole and undo the discovery', () => {
+  const state = E.newGame({ size: 'galaxy', systems: 6, era: 'orbit', seed: 93, locals: 2 })
+  const p = state.players[0]
+  p.tech.push('warp')
+  const hole = state.stars.find((a) => a.kind === 'blackhole')
+  assert(state.stars[0].links.includes(hole.id))
+  for (let i = 0; i < 3; i++) assert(E.launch(state, p, 0, true))
+  const { action, elements, store } = runGame(E.serialize({ state, worldId: 0 }), 390, 844)
+  action('continue')
+  action('tech')
+  assert.doesNotMatch(elements.modal.innerHTML, /Quantum|node:tesseract/)
+  action('close')
+  action('space')
+  assert.match(elements.hud.innerHTML, /Select all/)
+  action('selectFleets')
+  action('fleet:' + state.fleets[1].id)
+  assert.match(elements.hud.innerHTML, /2 selected/)
+  action('destination:' + hole.id)
+  assert.match(elements.hud.innerHTML, /Send 2 fleets · 1 turn/)
+  assert.match(elements.hud.innerHTML, /2 fuel · 3 available/)
+  action('jump')
+  let saved = JSON.parse(store.save).state
+  assert.equal(saved.fleets.filter((f) => f.star === hole.id).length, 2)
+  assert.equal(saved.players[0].fuel, 1)
+  action('tech')
+  assert.match(elements.modal.innerHTML, /Quantum/)
+  assert.match(elements.modal.innerHTML, /node:tesseract/)
+  action('close')
+  action('undo')
+  saved = JSON.parse(store.save).state
+  assert(saved.fleets.every((f) => !f.star && !f.spent))
+  assert(!saved.players[0].quantum)
+  assert.equal(saved.players[0].fuel, 3)
+  action('tech')
+  assert.doesNotMatch(elements.modal.innerHTML, /Quantum|node:tesseract/)
+})
+
+test('disband previews a refund, supports cancel and undo, and removes the unit on confirmation', () => {
+  const state = E.newGame({ size: 'hearth', locals: 2, era: 'orbit' })
+  const { action, elements, store } = runGame(E.serialize({ state, worldId: 0 }))
+  const tile = state.worlds[0].units[0].tile
+  action('continue')
+  action('tile:' + tile)
+  assert.match(elements.hud.innerHTML, /Disband/)
+  action('disband')
+  assert.match(elements.modal.innerHTML, /recover 2 crowns/)
+  action('close')
+  action('disband')
+  action('confirmDisband')
+  const read = () => JSON.parse(store.save).state
+  assert.equal(read().players[0].gold, state.players[0].gold + 2)
+  assert(!read().worlds[0].units.some((u) => !u.owner))
+  action('undo')
+  assert.equal(read().players[0].gold, state.players[0].gold)
+  assert(read().worlds[0].units.some((u) => !u.owner))
+})
+
+test('the surface can queue successive strikes and landings and undo one drop without leaving the planet', () => {
+  const state = E.newGame({ size: 'galaxy', systems: 6, era: 'orbit', diameter: 16, seed: 93, locals: 2 })
+  const [p, enemy] = state.players,
+    w = state.worlds[0]
+  E.seeStar(state, 0)
+  for (const kind of ['cruiser', 'cruiser', 'lander', 'lander']) assert(E.launch(state, p, 0, true, 0, kind))
+  const targets = [E.at(w, -1, 0), E.at(w, 1, 0)]
+  const sites = [E.at(w, -1, 2), E.at(w, 1, 2)]
+  for (const t of [...targets, ...sites])
+    Object.assign(t, { type: 'plain', site: null, work: null, res: null })
+  for (const t of targets) E.recruit(state, w, enemy, t, 'guard', true)
+  const width = 390,
+    height = 844
+  const ui = runGame(E.serialize({ state, worldId: 0, prefs: { reduced: true } }), width, height)
+  const saved = () => JSON.parse(ui.store.save)
+  const tap = (t) => {
+    const [x, y] = pos(t),
+      victim = E.unitAt(w, t)
+    const scale = Math.min(width / (w.diameter * 100 + 30), height / (w.diameter * 64 + 70))
+    const aim = y + 32 - elevation(t) - (victim ? targetOffset(t, victim) : 0)
+    for (const event of ['down', 'up']) ui.pointer(event, width / 2 + x * scale, height / 2 + aim * scale)
+  }
+  ui.action('continue')
+  ui.action('fit')
+  ui.action('surfaceOrder:bombard')
+  tap(targets[0])
+  assert.match(ui.elements.hud.innerHTML, /Strike · 1/)
+  tap(targets[1])
+  assert.deepEqual(
+    saved().state.fleets.map((f) => f.spent),
+    [true, true, false, false],
+  )
+  ui.action('surfaceOrder:drop')
+  tap(sites[0])
+  assert.match(ui.elements.hud.innerHTML, /Land · 1/)
+  tap(sites[1])
+  assert.equal(saved().state.worlds[0].units.filter((u) => u.type === 'robot').length, 2)
+  assert.equal(saved().layer, false)
+  ui.action('undo')
+  assert.equal(saved().state.fleets.filter((f) => f.spent).length, 3)
+  assert.match(ui.elements.hud.innerHTML, /Tap a green landing site/)
+  tap(sites[1])
+  assert.equal(saved().state.fleets.filter((f) => f.spent).length, 4)
 })

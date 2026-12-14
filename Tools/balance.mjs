@@ -16,7 +16,7 @@ export function balance() {
   const fights = [],
     eras = []
   for (const [type, unit] of Object.entries(troops)) {
-    if (!unit[5]) continue
+    if (!unit[5] || unit[8] === 'support') continue
     const tech = techById[unit[6]]
     if (unit[1] !== null && tech?.lineage == null) {
       const i = tech?.age || 0
@@ -39,7 +39,7 @@ export function balance() {
   }
   return {
     fights,
-    eras: eras.map((e) => ({
+    eras: eras.filter(Boolean).map((e) => ({
       ...e,
       attack: +(e.attack / e.count).toFixed(2),
       health: +(e.health / e.count).toFixed(2),
@@ -52,8 +52,9 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
   console.table(
     fights.filter(
       (f) =>
-        ['guard', 'sword', 'longbow', 'gunner', 'infantry', 'tank', 'drone', 'robot'].includes(f.type) &&
-        ['guard', 'longbow', 'tank'].includes(f.enemy),
+        ['guard', 'sword', 'longbow', 'gunner', 'infantry', 'tank', 'drone', 'robot', 'paradox'].includes(
+          f.type,
+        ) && ['guard', 'longbow', 'tank'].includes(f.enemy),
     ),
   )
   console.log(

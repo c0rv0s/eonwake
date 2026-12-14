@@ -129,6 +129,7 @@ export const cultures = {
 export const cultureOf = (p) => cultures[Math.floor(p.tribe / 10)]
 
 export function createCultures({
+  syncTrade,
   around,
   distance,
   influence,
@@ -466,6 +467,7 @@ export function createCultures({
     if (!order || order.blocked) return false
     p.gold -= order.cost
     order.apply()
+    if (['thaw', 'icepeak', 'atoll'].includes(key)) syncTrade?.(s, w)
     return true
   }
 

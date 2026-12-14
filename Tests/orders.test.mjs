@@ -316,7 +316,8 @@ test('ordinary units reveal only their immediate neighbors, including at the edg
 test('sight follows the unit or the current hull and never stacks with late technology', () => {
   for (const [type, boat, radius] of [
     ['guard', null, 1],
-    ['spy', null, 1],
+    ['spy', null, 2],
+    ['spy', 'raft', 2],
     ['rider', null, 1],
     ['colossus', null, 1],
     ['archer', null, 1],

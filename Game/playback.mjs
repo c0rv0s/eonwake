@@ -134,7 +134,7 @@ export function watchSurface(s, world, inView = () => true) {
 export function watchSpace(s, system, inView = () => true) {
   const frames = [],
     galaxy = system == null
-  const map = galaxy ? null : orbitalMap(s, system)
+  let map = galaxy ? null : orbitalMap(s, system)
   function snapshot() {
     const fleets = (galaxy ? s.fleets : fleetAt(s, system)).map((f) => ({ ...f }))
     const stars = s.stars.slice()
@@ -148,7 +148,7 @@ export function watchSpace(s, system, inView = () => true) {
     owner
   function orbit(kind, f, other) {
     const jump = kind === 'jump'
-    const here = galaxy ? s.stars[f.star].known : f.star === system
+    const here = !f.transit && (galaxy ? s.stars[f.star].known : f.star === system)
     const left = jump && (galaxy ? other.known : other.id === system)
     if (!here && !left) return
     if (galaxy && !jump && kind !== 'launch' && !['defense', 'duel'].includes(kind)) return
@@ -164,6 +164,7 @@ export function watchSpace(s, system, inView = () => true) {
       frame.to = map.nodes[here ? f.node : previous?.node]
       if (kind === 'fly' && previous) {
         frame.ship = previous
+        if (Array.isArray(other)) frame.flight = other
         frame.from = map.nodes[previous.node]
         frame.duration = 185
         frame.impact = 1
@@ -184,6 +185,13 @@ export function watchSpace(s, system, inView = () => true) {
   return {
     frames,
     orbit,
+    revolve() {
+      if (galaxy || !map.planets.length) return
+      const before = current,
+        after = (current = snapshot())
+      map = orbitalMap(s, system)
+      frames.push({ kind: 'revolve', owner: 0, before, after, duration: 620, impact: 1 })
+    },
     start: (p) => {
       owner = p.id
     },

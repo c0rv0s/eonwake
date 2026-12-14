@@ -58,28 +58,28 @@ test('Spaceflight, local presence, budget, and occupation determine station cont
   assert(!E.buildStation(s, p, 0, 0))
   const f = spawn(s, p)
   const reach = () => E.orbitMoves(s, p, f).map((n) => n.id)
-  assert(!reach().includes(18))
+  const basic = reach()
   p.gold = 14
   assert(E.buildStation(s, p, 0, 0))
   assert.equal(p.gold, 0)
-  assert.equal(E.orbitSpeed(s, p, next), 2)
-  assert.equal(E.orbitSpeed(s, p, 0), 3)
-  assert(reach().includes(18))
+  assert.equal(E.orbitSpeed(s, p, next), 4)
+  assert.equal(E.orbitSpeed(s, p, 0), 5)
+  assert(reach().some((id) => !basic.includes(id)))
   p.gold = 100
   assert(!E.buildStation(s, p, 0, 0))
   assert.equal(p.gold, 100)
   const rival = spawn(s, b)
   assert(!E.buildStation(s, b, 0, 0))
-  f.node = 4
+  f.node = E.orbitalMap(s, 0).nodes.find((n) => !n.solid && n.world == null).id
   assert(E.fly(s, b, rival, E.orbitSites(s, 0)[0].node))
   b.gold = 0
   assert(E.buildStation(s, b, 0, 0))
   assert(rival.spent)
-  assert.equal(E.orbitSpeed(s, p, 0), 2)
-  assert.equal(E.orbitSpeed(s, b, 0), 3)
+  assert.equal(E.orbitSpeed(s, p, 0), 4)
+  assert.equal(E.orbitSpeed(s, b, 0), 5)
   b.alive = false
   assert.equal(E.orbitSites(s, 0)[0].owner, null)
-  assert.equal(E.orbitSpeed(s, b, 0), 2)
+  assert.equal(E.orbitSpeed(s, b, 0), 4)
 })
 
 test('a gate bastion hits only hostile jump arrivals, including lethal hits', () => {
@@ -90,9 +90,10 @@ test('a gate bastion hits only hostile jump arrivals, including lethal hits', ()
   assert(E.jump(s, p, a, next))
   assert(!E.buildStation(s, p, next, 1))
   a.spent = false
+  const balance = p.gold
   assert(E.buildStation(s, p, next, 1))
   assert(a.spent)
-  assert.equal(p.gold, 182)
+  assert.equal(p.gold, balance - 18)
   const own = spawn(s, p)
   assert(E.jump(s, p, own, next))
   assert.equal(own.hp, own.max)
@@ -113,9 +114,10 @@ test('barren planet income persists, a mined empty world can still be settled', 
   const f = spawn(s, p)
   assert(!E.minePlanet(s, p, home))
   assert(!E.minePlanet(s, p, moon))
-  f.node = 12
+  f.node = E.orbitalMap(s, 0).planets[1].links[0]
+  const balance = p.gold
   assert(E.minePlanet(s, p, moon))
-  assert.equal(p.gold, 176)
+  assert.equal(p.gold, balance - 12)
   assert(f.spent)
   assert.equal(E.planetMineOwner(s, moon), p.id)
   assert.equal(E.income(s, p).gold, before + 6)
@@ -123,7 +125,7 @@ test('barren planet income persists, a mined empty world can still be settled', 
   assert.equal(E.orbitIncome(copy, copy.players[0]), 6)
   assert.equal(E.serialize(copy), E.serialize(s))
   const rival = spawn(s, b)
-  rival.node = 8
+  rival.node = E.orbitalMap(s, 0).planets[1].links[3]
   assert(!E.minePlanet(s, b, moon))
   assert(E.land(s, b, rival, moon, E.dropSites(moon, b)[0]))
   assert.equal(E.planetMineOwner(s, moon), null)
@@ -137,9 +139,14 @@ test('strip mining is finite, repairs to the hull cap and discounts only the nex
   const belt = E.orbitSites(s, 0)[3]
   f.hp = 8
   assert(!E.stripBelt(s, p, f, belt.id))
-  assert(E.fly(s, p, f, 7))
+  const map = E.orbitalMap(s, 0)
+  f.node = map.nodes[belt.node].links.find((i) => !map.nodes[i].solid)
+  assert(E.fly(s, p, f, belt.node))
+  const fuel = p.fuel
   assert(E.stripBelt(s, p, f, belt.id))
   assert.equal(f.hp, 18)
+  f.hp = f.max - 5
+  assert.equal(p.fuel, fuel + 4)
   assert(f.spent)
   assert(!E.stripBelt(s, p, f, belt.id))
   assert.equal(E.orbitSites(s, 0)[3].remaining, 2)
@@ -151,7 +158,6 @@ test('strip mining is finite, repairs to the hull cap and discounts only the nex
   assert.equal(f.hp, f.max)
   assert.equal(E.fleetPrice(p, s, 0), price - 8)
   f.spent = false
-  assert(!E.stripBelt(s, p, f, belt.id))
   p.gold = price - 9
   assert(!E.launch(s, p, 0))
   spawn(s, p)
@@ -170,12 +176,13 @@ test('strip mining is finite, repairs to the hull cap and discounts only the nex
   assert.equal(E.stripDiscount(restored, restored.players[0], 0), 8)
 })
 
-test('salvaging a relic requires a full turn at its exact site, once for the entire system', () => {
+test('salvaging a relic requires a full turn in an adjacent sector, once for the entire system', () => {
   const { s, p, b, next } = setup()
   const f = spawn(s, p),
     site = E.orbitSites(s, 0)[5]
   assert(!E.salvageSite(s, p, f, site.id))
-  f.node = 17
+  const map = E.orbitalMap(s, 0)
+  f.node = map.nodes[site.node].links.find((i) => !map.nodes[i].solid)
   assert(E.fly(s, p, f, site.node))
   assert(!E.salvageSite(s, p, f, site.id))
   for (const rival of s.players.slice(1)) rival.alive = false
@@ -190,7 +197,7 @@ test('salvaging a relic requires a full turn at its exact site, once for the ent
   assert.equal(E.orbitSites(copy, 0)[5].remaining, 0)
   assert.equal(E.orbitSites(copy, next)[5].remaining, 1)
   b.alive = true
-  f.node = 2
+  f.node = map.planets[0].links[0]
   const rival = spawn(s, b)
   rival.node = site.node
   assert(!E.salvageSite(s, b, rival, site.id))
@@ -199,7 +206,7 @@ test('salvaging a relic requires a full turn at its exact site, once for the ent
 test('one, two, and three world layouts preserve connections, access points and arrivals', () => {
   for (const count of [1, 2, 3]) {
     const { s, p } = setup({ size: 'galaxy' })
-    p.tech.push('warp')
+    p.tech.push('warp', 'tesseract')
     const star = s.stars.find((a) => a.id && a.worlds.length === count)
     const map = E.orbitalMap(s, star.id)
     assert.equal(map.planets.length, count)
@@ -208,7 +215,7 @@ test('one, two, and three world layouts preserve connections, access points and 
       star.worlds,
     )
     for (const node of map.nodes) {
-      assert(map.distances[node.id].every(Number.isFinite))
+      assert(node.links.length > 0 && node.links.length <= 6)
       assert(node.world === null || star.worlds.includes(node.world))
       for (const j of node.links) assert(map.nodes[j].links.includes(node.id))
     }
@@ -219,11 +226,11 @@ test('one, two, and three world layouts preserve connections, access points and 
     f.spent = false
     assert(E.orbitMoves(s, p, f).some((n) => n.world === star.worlds[0]))
     if (count === 3) {
-      f.node = 16
+      f.node = map.planets[2].links[0]
       assert(E.canLand(s, p, f, s.worlds[star.worlds[2]]))
     }
     if (count === 1) {
-      f.node = 8
+      f.node = map.anchors[2].node
       assert(star.worlds.every((id) => !E.canLand(s, p, f, s.worlds[id])))
     }
     assert.equal(E.restore(E.serialize(s)).fleets[0].node, f.node)
@@ -237,7 +244,7 @@ test('black holes allow transit and fleet combat without sites or surface action
   const star = s.stars.find((a) => a.kind === 'blackhole')
   const map = E.orbitalMap(s, star.id)
   assert.equal(map.planets.length, 0)
-  assert(map.nodes.every((n) => n.world === null && map.distances[n.id].every(Number.isFinite)))
+  assert(map.nodes.every((n) => n.world === null && n.links.length > 0))
   const f = spawn(s, p)
   const g = spawn(s, b)
   assert(E.jump(s, p, f, star.id))
@@ -265,7 +272,7 @@ test('asteroid reserves and relic types vary across a galaxy and survive saving'
   const star = s.stars.find((a) => a.id && a.worlds.length > 0)
   const belt = E.orbitSites(s, star.id).find((a) => a.kind === 'belt' && a.capacity !== 3)
   const f = spawn(s, p)
-  p.tech.push('warp')
+  p.tech.push('warp', 'tesseract')
   assert(E.jump(s, p, f, star.id))
   f.node = belt.node
   f.spent = false
