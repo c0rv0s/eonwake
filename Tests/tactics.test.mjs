@@ -167,8 +167,8 @@ test('the three ship types and four ground roles have asymmetric matchups', () =
     assert.equal(E.matchup(atSea(b), atSea(a)), 0)
   }
 })
-test('Giants, Mindbenders, Catapults and Bombards must wait until next turn after moving', () => {
-  for (const kind of ['colossus', 'mindbender', 'catapult', 'bombard']) {
+test('Slow super units, Mindbenders, Catapults and Bombards must wait until next turn after moving', () => {
+  for (const kind of ['colossus', 'ancient', 'leviathan', 'titan', 'wyrm', 'mindbender', 'catapult', 'bombard']) {
     for (const tribe of [50, 90]) {
       const { s, w, p, rival, point, u } = coast(kind, tribe)
       const enemy = E.recruit(s, w, rival, point(-3, 1), 'guard', true)
@@ -186,6 +186,15 @@ test('Giants, Mindbenders, Catapults and Bombards must wait until next turn afte
       else assert(enemy.hp < enemy.max)
     }
   }
+})
+
+test('the Brood Queen can move, attack and hatch a Broodling in one turn', () => {
+  const { s, w, p, rival, point, u } = coast('queen', 10)
+  const enemy = E.recruit(s, w, rival, point(-3, 1), 'guard', true)
+  enemy.hp = 1
+  assert(E.move(s, w, p, u, point(-2, 1)))
+  assert(E.fight(s, w, p, u, enemy))
+  assert(w.units.some((a) => a.owner === p.id && a.type === 'beetle'))
 })
 
 test('Artillery and mobile ranged units can move and fire in one turn', () => {
@@ -248,6 +257,8 @@ test('the first four upgrades offer the requested reward pairs and each lineage 
     assert.equal(w.units.length, 2)
     const u = w.units[1]
     assert.equal(u.type, eliteOf(p))
+    assert.equal(E.stationary(u), u.type !== 'queen')
+    assert.equal(E.stationary({ ...u, boat: 'rammer' }), false)
     assert.equal(unitName(u), rewardInfo(p, 'colossus')[0])
     assert.equal(E.mobile(p, u), 1)
     assert(u.max >= 37 && troops[u.type][1] === null)

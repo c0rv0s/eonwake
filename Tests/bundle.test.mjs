@@ -92,6 +92,7 @@ function runGame(saved, width = 1280, height = 800) {
     game,
     store,
     elements,
+    handlers,
     windowEvent: (event) => handlers['window-' + event]({ type: event }),
     pointer: (type, clientX, clientY, pointerId = 1) =>
       handlers['map-pointer' + type]({ button: 0, clientX, clientY, pointerId, preventDefault: noop }),
@@ -1184,4 +1185,48 @@ test('auto-orders show their result and never block undo while the pieces are mo
   assert.notEqual(JSON.parse(a.store.save).state.worlds[0].units[0].tile, at(1).i)
   a.action('undo')
   assert.equal(JSON.parse(a.store.save).state.worlds[0].units[0].tile, at(1).i)
+})
+
+test('holding End turn cycles movable units once per press and releasing never advances the turn', () => {
+  const { s, w, p, at } = reportCampaign()
+  E.recruit(s, w, p, at(0), 'guard', true)
+  E.recruit(s, w, p, at(1), 'sword', true).moved = true
+  E.recruit(s, w, p, at(2), 'archer', true)
+  const a = reportUI(s, true)
+  const button = { dataset: { a: 'end' }, isConnected: true }
+  const event = { button: 0, pointerId: 1, detail: 1, target: { closest: () => button } }
+  for (const name of ['Warrior', 'Archer', 'Warrior']) {
+    a.handlers.pointerdown(event)
+    a.timers.pop()()
+    a.handlers.pointerup(event)
+    a.handlers.click(event)
+    assert(a.hud().includes(name))
+    assert.match(a.hud(), /data-a="end"/)
+    assert.match(a.hud(), /Turn 1</)
+  }
+  a.handlers.pointerdown(event)
+  a.handlers.pointerup(event)
+  a.handlers.click(event)
+  assert.match(a.hud(), /Turn 2</)
+})
+
+test('capturing the last city announces the defeated tribe in play and on final victory', () => {
+  for (const remaining of ['same tribe', 'other tribe', 'none']) {
+    const { s, w, rival, p, at } = reportCampaign()
+    if (remaining === 'same tribe') E.capital(w, rival, at(4), 'Other')
+    if (remaining === 'other tribe') {
+      const other = { ...rival, id: 2, tribe: 30 }
+      s.players.push(other)
+      E.capital(w, other, at(4), 'Other')
+    }
+    E.recruit(s, w, p, at(6), 'guard', true).captureTile = at(6).i
+    const a = reportUI(s, true)
+    a.action('tile:' + at(6).i)
+    a.action('capture')
+    const message = 'You defeated ' + E.faction(rival).name + '!'
+    const result = a.elements.modal.innerHTML
+    if (remaining === 'same tribe') assert(!a.brief().includes(message) && !result.includes(message))
+    if (remaining === 'other tribe') assert(a.brief().includes(message))
+    if (remaining === 'none') assert(result.includes('Victory') && result.includes(message))
+  }
 })

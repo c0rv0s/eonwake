@@ -50,6 +50,8 @@ Tap once to select a unit and again for the ground or city underneath it. Select
 
 Rivals take full turns in order. Each one plays on the board left by the previous player. The turn replay lasts at most 1.9 seconds. Scout expeditions take up to 1.45 seconds. Use Skip, Space or Escape to jump to the result. **Reduced motion** skips the animations.
 
+Hold **End turn** to select the next unit with movement left. Tap to end the turn.
+
 Watch for health gains, trade changes and temple points on the map. A gold star marks a unit ready for promotion. Tap a battle alert to jump to the action or tap the extra report count to see other events. Alerts clear on their own. **Empire → Chronicle** keeps the last 70 reports, even if you skip the replay. Auto-ordered units move together and you can issue your next order immediately.
 
 ## Grow a civilization
@@ -82,7 +84,7 @@ An active city earns its level in crowns each turn. Capitals, Workshops and Gard
 
 All eight neighbors count. Each city can have one of each processing building and one market. Select a city to outline its working area in gold. Cities claim free tiles only. Capture transfers the entire territory intact. Flames mark a city under occupation.
 
-Connect a city to your original capital by roads or friendly harbors on connected water. A harbor must touch a city or its road network. City borders alone do not connect it. Both cities gain 1 population per route, once per connected city. Disconnecting removes the bonus until the route is restored. A level-two sawmill and level-three forge give an adjacent market 5 crowns per turn. Removing a building adjusts nearby yields, and restores wheat or ore underneath. Lost population must be replaced before the city can grow again. Earned level rewards remain.
+Connect a city to your original capital by roads or friendly harbors on connected water. A harbor must touch a city or its road network. City borders alone do not connect it. Each harbor link spans at most five water moves. Ocean crossings require Navigation. Both cities gain 1 population per route, once per connected city. Disconnecting removes the bonus until the route is restored. A level-two sawmill and level-three forge give an adjacent market 5 crowns per turn. Removing a building adjusts nearby yields, and restores wheat or ore underneath. Lost population must be replaced before the city can grow again. Earned level rewards remain.
 
 Research, construction, units and fleets spend the same crowns. Each additional city adds 25% of the base research price, rounded up. Prices stop rising at 12 cities. Galaxy starts with ten ages of eight discoveries each. Homeworld has eight ages. The research map remembers the last selection, position and zoom. Pan the connected web, tap an age to jump there or select **Fit all** to see every branch. Green indicates learned discoveries, gold indicates available choices, purple means you need more crowns, and gray indicates missing prerequisites. Select a locked discovery to follow its dependencies. Research stays open after a purchase.
 
@@ -102,7 +104,7 @@ Riding unlocks roads on friendly or neutral land for 2 crowns per tile. Cities c
 
 Movement dots end when you reach a tile beside a visible enemy force. This applies on roads too. Spies and flying units can slip through. A shield around the health number indicates a defensive bonus. After a kill, melee attackers advance if the tile is passable. A Horseman gets one escape move after striking. A Knight can attack again after each kill until a defender survives or there are no adjacent targets.
 
-Most units can move and attack on the same turn. Surviving enemies in range can counterattack. Guards stop cavalry, cavalry hunts archers and siege units, archers punish line troops, and line troops break guards. Giants, Catapults, Bombards and Battleships must stay still to attack. Artillery can move and fire in the same turn. Units that rest without moving recover health. A third ground kill makes a regular unit eligible for a one-time **Veteran** promotion on its next turn. Select the unit and tap Veteran to fully heal and add 5 maximum health. The promotion is free even after moving or attacking. Kills at sea never count, and a passenger must disembark to promote. Giants, lineage guardians, aircraft, Spies and Mindbenders cannot promote.
+Most units can move and attack on the same turn. Surviving enemies in range can counterattack. Guards stop cavalry, cavalry hunts archers and siege units, archers punish line troops, and line troops break guards. All super units except the Brood Queen are Slow. They must stay still to attack, as do Catapults, Bombards and Battleships. Artillery can move and fire in the same turn. Units that rest without moving recover health. A third ground kill makes a regular unit eligible for a one-time **Veteran** promotion on its next turn. Select the unit and tap Veteran to fully heal and add 5 maximum health. The promotion is free even after moving or attacking. Kills at sea never count, and a passenger must disembark to promote. Giants, lineage guardians, aircraft, Spies and Mindbenders cannot promote.
 
 Mysticism unlocks the Mindbender. Stay still to convert an adjacent enemy. Both units finish their turn. Logistics allows disbanding a unit for half its recruitment and current hull cost, rounded down.
 

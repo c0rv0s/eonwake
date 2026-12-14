@@ -353,3 +353,56 @@ test('legacy Frontier imports freeze existing borders without reseeding the gala
   const packed = E.serialize(copy)
   assert.equal(E.serialize(E.restore(packed)), packed)
 })
+
+function crossing(length, ocean = false) {
+  const { s, w, p, at, capital } = setup()
+  const town = at(-length - 2)
+  E.capital(w, p, town, 'Haven')
+  for (let x = 1; x <= length + 1; x++) {
+    at(-x).type = 'water'
+    if (ocean) for (let y = -3; y <= 3; y++) at(-x, y).type = 'water'
+  }
+  p.tech.push('sailing')
+  for (const x of [-1, -length - 1]) assert(E.develop(s, w, p, at(x), 'port'))
+  return { s, w, p, at, capital, town }
+}
+
+test('trade counts five water moves per friendly harbor and never crosses a longer gap', () => {
+  assert.equal(crossing(5).town.city.trade, 1)
+  const { s, w, p, at, town, capital } = crossing(6)
+  p.tech.push('navigation')
+  E.syncTrade(s, w)
+  assert(!town.city.trade)
+  E.capital(w, p, at(-4, 1), 'Relay')
+  assert(E.develop(s, w, p, at(-4), 'port'))
+  assert.equal(town.city.trade, 1)
+  assert.equal(capital.city.trade, 2)
+  assert(E.demolish(s, w, p, at(-4)))
+  assert(!town.city.trade)
+})
+
+test('Navigation immediately opens ocean trade and old saves lose inaccessible routes once', () => {
+  const { s, w, p, capital, town } = crossing(5, true)
+  assert(!town.city.trade)
+  p.tech.push('optics', 'ramming')
+  assert(E.research(s, p, 'navigation'))
+  assert.equal(town.city.trade, 1)
+  assert.equal(capital.city.trade, 1)
+  s.rules = 6
+  p.tech = p.tech.filter(k => k !== 'navigation')
+  const copy = E.restore(E.serialize(s))
+  assert.equal(copy.worlds[0].tiles[town.i].city.trade, 0)
+  assert.equal(E.serialize(E.restore(E.serialize(copy))), E.serialize(copy))
+})
+
+test('a coastal detour counts against the five-move budget', () => {
+  const { s, w, p, at, town } = crossing(5)
+  at(-3).type = 'plain'
+  at(-3, 1).type = 'water'
+  E.syncTrade(s, w)
+  assert.equal(town.city.trade, 1)
+  at(-3, 1).type = 'plain'
+  for (const [x, y] of [[-2, 1], [-2, 2], [-3, 3], [-4, 2], [-4, 1]]) at(x, y).type = 'water'
+  E.syncTrade(s, w)
+  assert.equal(town.city.trade, 0)
+})

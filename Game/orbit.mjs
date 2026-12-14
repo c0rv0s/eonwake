@@ -577,7 +577,10 @@ export function createOrbits({
       delete w.mineOwner
       capital(w, p, t, w.name + ' Base')
       syncTrade(s, w)
-    } else if (t.type === 'water') Object.assign(t, { type: 'plain', res: null })
+    } else if (t.type === 'water') {
+      Object.assign(t, { type: 'plain', res: null })
+      syncTrade(s, w)
+    }
     recruit(s, w, p, t, has(p, 'paradox') ? 'paradox' : 'robot')
     f.cargo = 0
     f.spent = true

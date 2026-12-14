@@ -407,6 +407,8 @@ strong {
   font-weight: 770;
 }
 .round.finish {
+  -webkit-touch-callout: none;
+  touch-action: none;
   height: clamp(50px, 6.5vw, 60px);
   width: clamp(50px, 6.5vw, 60px);
   border-radius: 50%;
@@ -429,6 +431,11 @@ strong {
   animation: up 0.14s ease-out;
   max-height: 42vh;
   overflow: auto;
+}
+@media (max-width: 640px) {
+  .orders:has(+ .end) {
+    bottom: calc(var(--bottom) + 58px);
+  }
 }
 .orders .headerInfo,
 .cardTitle,

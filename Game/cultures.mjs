@@ -473,7 +473,7 @@ export function createCultures({
     if (!order || order.blocked) return false
     p.gold -= order.cost
     order.apply()
-    if (['thaw', 'icepeak', 'atoll'].includes(key)) syncTrade?.(s, w)
+    if (['frost', 'thaw', 'icepeak', 'atoll', 'canals'].includes(key)) syncTrade?.(s, w)
     return true
   }
 

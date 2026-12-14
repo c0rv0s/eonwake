@@ -1,6 +1,7 @@
 // Only the most important report gets a banner. Every destination stays
 // available in the Chronicle, including when animations were skipped.
 const styles = {
+  elimination: ['Tribe defeated', 'crown', 'milestone', 11],
   quantum: ['Quantum era unlocked', 'portal', 'milestone', 10],
   conquest: ['World conquered', 'crown', 'milestone', 10],
   age: ['New era', 'spark', 'milestone', 9],

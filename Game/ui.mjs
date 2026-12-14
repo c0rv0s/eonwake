@@ -89,6 +89,7 @@ import {
   selectableTile,
   workPrice,
   roadPrice,
+  harborRange,
   roadSite,
   buildRoad,
   workGold,
@@ -232,6 +233,7 @@ let toastId,
   sequence = null,
   cityPulse = null,
   effectPending = false,
+  cycling = false,
   lastUnit = 0,
   showSide = true
 const player = () => human(state),
@@ -1124,6 +1126,10 @@ function drawHUD() {
         (u) => awaitingMove(p, u) || (u.followUp === 'chain' && targets(planet, p, u).length),
       ),
     )
+  const endButton = `<div class="end line">
+      ${space === true && readyFleets.length ? btn('fleetNext', icon('fleet', 25) + 'Fleets', 'hudbtn', false, 'Select next fleet') : ''}
+      ${btn('end', icon('arrow', 30), 'round finish' + (allMoved ? ' yellow' : ''), busy, 'End turn · Hold for next unit')}
+    </div>`
   const navBar = `<div class="dock">
       ${nav('tech', 'research', 'Research', ready)}
       ${nav('empire', 'empire', 'Empire', unread)}
@@ -1134,10 +1140,6 @@ function drawHUD() {
             ? ''
             : nav('system', 'galaxy', 'System')
       }
-    </div>
-    <div class="end line">
-      ${space === true && readyFleets.length ? btn('fleetNext', icon('fleet', 25) + 'Fleets', 'hudbtn', false, 'Select next fleet') : ''}
-      ${btn('end', icon('arrow', 30), 'round finish' + (allMoved ? ' yellow' : ''), busy, 'End turn')}
     </div>`
   const layer = orbit
     ? btn('space', icon('galaxy', 28) + '<span class="label">Galaxy</span>', 'pill place', false, 'Galaxy')
@@ -1174,7 +1176,7 @@ function drawHUD() {
       ${cmd('menu', 'menu', 'Game menu')}
     </div></div>
     ${!space && !landing && !bombing && !busy ? surfaceBar(w) : ''}
-    ${card || navBar}
+    ${card || navBar}${!card || cycling ? endButton : ''}
     ${space === true && showSide ? systemPanel() : ''}`
   faces(hud)
   hud.querySelectorAll('.tileFace').forEach((el) => tilePortrait(el.getContext('2d'), state, w, selected()))
@@ -1752,12 +1754,12 @@ function fieldGuide() {
     <h3>On the map</h3><p>Ready units have a pale outline. Moved units turn gray. Tap a unit again to see the tile beneath it. Tap empty ground or the down arrow to close. The turn arrow turns gold once all your units and fleets have moved or waited. You can end early.</p>
     <h3>Between turns</h3><p>A gold star marks a unit ready for promotion. Tap a battle alert to go to the action, or tap the extra report count to open the Chronicle. You can revisit it from Empire at any time. Skip ends a replay immediately. Reduced motion turns off replays and moving effects.</p>
     <h3>Move and fight</h3><p>Moving beside a hostile force ends your move, even on a road. Spies and flying units ignore this zone of control. Spies see two rings, even on a raft. Research Riding to build roads on your land or neutral ground for 2 crowns per tile. All units move twice as far along roads and cities. Your last half-step can leave the road or cross into enemy territory. Mountains, flying units and Scout ships reveal two rings. Most units see one. Hold a red target to preview damage to both units. A skull means defeat. Release to cancel or tap to attack. Most units can move and attack. Survivors can counterattack in range. A shield marks extra defense.</p>
-    <h3>Close combat</h3><p>Melee attackers advance into a defeated enemy’s tile when they can enter it. Horsemen can move once more after attacking. Knights can keep hitting adjacent enemies until one survives. Giants, Catapults, Bombards and Battleships must stay still to attack. Artillery can move and fire in the same turn. Guards stop cavalry. Cavalry hunts archers and siege units. Archers beat line troops, who in turn break guards. Units that stay still recover health. After three ground kills, select Veteran from your next turn onward for a full heal and +5 maximum HP. This one-time promotion is free even after you act. Boat kills never count. Giants, lineage guardians, spies and aircraft cannot promote. Mysticism unlocks Mindbenders. Stay still and tap an adjacent enemy to convert it. Logistics lets you disband a unit for half its cost, rounded down.</p>
+    <h3>Close combat</h3><p>Melee attackers advance into a defeated enemy’s tile when they can enter it. Horsemen can move once more after attacking. Knights can keep hitting adjacent enemies until one survives. All super units except the Brood Queen are Slow. They must stay still to attack, as do Catapults, Bombards and Battleships. Artillery can move and fire in the same turn. Guards stop cavalry. Cavalry hunts archers and siege units. Archers beat line troops, who in turn break guards. Units that stay still recover health. After three ground kills, select Veteran from your next turn onward for a full heal and +5 maximum HP. This one-time promotion is free even after you act. Boat kills never count. Giants, lineage guardians, spies and aircraft cannot promote. Mysticism unlocks Mindbenders. Stay still and tap an adjacent enemy to convert it. Logistics lets you disband a unit for half its cost, rounded down.</p>
     <p>Move a ground unit onto a village or enemy city. On your next turn, select the unit and choose Capture. This takes its entire turn. Moving away ends the occupation. Defend occupied cities before ending your turn. Mountains stop movement after entry. Research Mining for mountains.</p>
     <h3>Cross the ocean</h3><p>Light blue water next to land is Coast. Research Sailing, harvest any fish, then build a Harbor on your coast. Research Navigation to enter darker Ocean tiles. All frozen water is walkable. Step onto your active Harbor to board an unarmed raft. Upgrade it to a ranged Scout ship, melee Rammer or armored Battleship after researching the corresponding hull. Scouts outrange Rammers, Rammers break Battleships, and Battleships outrange Scouts. A refit lets you move immediately. Battleships deal 3 splash damage to enemies around the target. Landing restores the original passenger.</p>
     <h3>Diplomacy</h3><p>Open Empire → Rivals to make peace with a known tribe or end a treaty. You can change each treaty once per turn. Embassies earn two crowns per turn, doubled during peace.</p>
     <h3>Espionage</h3><p>Move a Spy beside a rival city and tap the city to raid it. The spy is lost. Take up to 18 crowns and raise up to two dissidents who act next turn. Only ending a move on a spy’s tile reveals it. Cyber Warfare lets you sabotage a city, steal, raise dissidents, intercept maps or jam defenders. Target each city once per turn. Each extra mission adds 4 crowns to the price until next turn. Encryption blocks remote missions. You can still send a spy.</p>
-    <h3>Build an economy</h3><p>Usable resources glow even while you save up crowns. Harvest fruit, fish or wildlife. Research Mining to build mines on mountains with Crystal deposits. Farm wheat and log forests. With Forestry, chop a bare forest for 1 crown. Connect a city to your original capital for 1 population at each end. Roads and friendly harbors on connected water carry trade. A harbor must touch a city or its road network. Each city can have one of each processor and one market. Place windmills by farms, sawmills by lumber mills, and forges by mines. Markets earn a crown per adjacent processing level. Temples gain 100 points every three turns up to level five. Growth raises income. Pick a bonus each time a city grows. Choose income or scouting at level 2, five crowns or city walls at level 3, and a second ring or three population at level 4. From level 5 on, take a Garden for income and 250 points or summon a Giant. Starred lineages have a unique guardian instead. Crowns pay for research, construction, troops and fleets. Tap the crown counter to review income.</p>
+    <h3>Build an economy</h3><p>Usable resources glow even while you save up crowns. Harvest fruit, fish or wildlife. Research Mining to build mines on mountains with Crystal deposits. Farm wheat and log forests. With Forestry, chop a bare forest for 1 crown. Connect a city to your original capital for 1 population at each end. Friendly harbors link across up to ${harborRange} water moves. Ocean crossings require Navigation. A harbor must touch a city or its road network. Each city can have one of each processor and one market. Place windmills by farms, sawmills by lumber mills, and forges by mines. Markets earn a crown per adjacent processing level. Temples gain 100 points every three turns up to level five. Growth raises income. Pick a bonus each time a city grows. Choose income or scouting at level 2, five crowns or city walls at level 3, and a second ring or three population at level 4. From level 5 on, take a Garden for income and 250 points or summon a Giant. Starred lineages have a unique guardian instead. Crowns pay for research, construction, troops and fleets. Tap the crown counter to review income.</p>
     <h3>Lineage powers</h3><p>Tap one of your units or cities and choose the sparkling action. Each civilization combines a special power with a permanent tradition. Starred lineages have a separate research branch. Select resources and terrain for their special actions.</p>
     <h3>Reach the stars</h3><p>In multi-world campaigns, research Spaceflight and launch at a city. Zoom out or press O for System. Zoom out again or press G for Galaxy. On the star chart tap fleets to group them or choose Select all. Choose a linked destination, check the travel time and send the group. Warp drives allow direct jumps. Long trips take multiple turns. Each fleet uses 1 fuel per travel turn, paid at departure. Local flight is free. Each planet with an active city produces 1 fuel per turn.</p>
     <p>Tap a planet to launch a fleet. Use the crosshair on a fleet card to zoom in or fit the system. Select a fleet and tap anywhere in the shaded area to fly. Flight range ends when you reach an enemy ship’s patrol area or enter range of a defense. Select a planet and choose Approach or Enter orbit. Planets move at the end of each turn and carry fleets in their orbit. Tap an enemy ship to attack from up to two sectors away. Adjacent enemies return fire and block landings. Gold dots show loaded ships.</p>
@@ -1768,7 +1770,7 @@ function fieldGuide() {
     <p>Strip mine within one sector of an asteroid for 4 fuel, 10 hull repairs and 8 off the next local launch. Reach a megastructure and spend the next turn salvaging it for 24 crowns. Black holes have no landing sites. Send a fleet through one to investigate.</p>
     <h3>Research</h3><p>Drag to explore the whole web. Research remembers your position and zoom. Tap an age to jump to it. Gold dots mark ages where you can learn something now. Select a locked discovery and follow its requirements to earlier ages. Some tribes have a separate path marked with a star.</p>
     <h3>Read the map</h3><p>Ground color and forests reflect each founding tribe. Select a city for a gold outline of its permanent territory. Flames mark occupation. First contact pays 3 crowns plus 1 per 25% lead the other tribe has in city points, up to 12 crowns total. Open the campaign menu to highlight territory, center the map or undo an order.</p>
-    <h3>Controls</h3><p>Drag to pan. Pinch or scroll to zoom. Undo is available until you end the turn. On a keyboard use N for the next unit, R for research, G for the star chart and Return to end your turn. In Settings, Sound effects and Menu &amp; era themes work independently. Themes play once when you visit the menu, start a game or enter an age.</p>
+    <h3>Controls</h3><p>Drag to pan. Pinch or scroll to zoom. Hold End turn to cycle through units with moves left. Tap it to end the turn. Undo is available until you end the turn. On a keyboard use N for the next unit, R for research, G for the star chart and Return to end your turn. In Settings, Sound effects and Menu &amp; era themes work independently. Themes play once when you visit the menu, start a game or enter an age.</p>
     </div>`,
     btn('close', onTitle ? 'Main menu' : 'Back to game', 'yellow'),
   )
@@ -2695,7 +2697,7 @@ function cityPanel() {
     'Level ' + c.level + ' · ' + c.pop + ' / ' + capacity(c) + ' population',
     c.name,
     `<div class="col">
-    <p>Trade with your original capital adds 1 population at each end. Build harbors on the coast beside a city or connect them by road. Each city can build one of each processor and one market.</p>
+    <p>Trade with your original capital adds 1 population at each end. Connect coastal harbors to cities by adjacency or road. Each crossing allows ${harborRange} moves. Ocean routes require Navigation. Each city can build one of each processor and one market.</p>
     ${c.trade ? '<small>Trade routes · +' + c.trade + ' population</small>' : ''}
     <h3>${cityGold(c, player())} crowns per turn</h3>
     ${state.size !== 'hearth' && c.owner === 0 ? btn('defense:' + t.i + ':' + w.id, icon('shield', 17) + 'Orbital defenses', 'cyan') : ''}
@@ -2820,13 +2822,14 @@ function trainPanel() {
 }
 function outcome() {
   const won = state.outcome === 'victory'
-  const conquest = won && state.events.find((e) => e.turn === state.turn && e.kind === 'conquest')
+  const milestones = won ? state.events.filter(e => e.turn === state.turn && ['elimination', 'conquest'].includes(e.kind)) : []
+  const highlights = milestones.map(e => '<h3 class="gold">' + e.msg + '</h3>').join('')
   play(won ? 'victory' : 'defeat')
   modal(
     'result',
     'Turn ' + state.turn,
     won ? 'Victory' : 'Your empire has fallen',
-    `<div class="col">${icon(won ? 'empire' : 'planet', 74)}${conquest ? '<h3 class="gold">' + conquest.msg + '</h3>' : ''}<p>${won ? 'Every inhabited world flies your banner.' : 'Your last city has been taken.'} You learned ${player().tech.length} technologies and reached the ${ages[player().age]} age. City points earned · ${cityPoints(state, player())}.</p></div>`,
+    `<div class="col">${icon(won ? 'empire' : 'planet', 74)}${highlights}<p>${won ? 'Every inhabited world flies your banner.' : 'Your last city has been taken.'} You learned ${player().tech.length} technologies and reached the ${ages[player().age]} age. City points earned · ${cityPoints(state, player())}.</p></div>`,
     btn('home', 'Main menu') + btn('new', 'New game', 'yellow'),
   )
 }
@@ -3008,13 +3011,43 @@ function nextUnit() {
     return
   }
   let u = list.find((a) => a.id > lastUnit) ?? list[0]
+  focusUnit(world(), u)
+}
+function focusUnit(planet, u) {
   lastUnit = u.id
+  if (space || planet !== world()) return visit(planet.id, u.tile, true)
   chosen = u.tile
   tileOnly = false
   center(selected())
   redraw()
 }
+function nextMover() {
+  if (landing || bombing) return toast('Choose a marked tile or cancel the order.')
+  const p = player()
+  const current = space ? fleet() : !tileOnly && selected() && unitAt(world(), selected())
+  const entries = []
+  for (const planet of state.worlds)
+    for (const u of planet.units)
+      if (awaitingMove(p, u)) entries.push({ planet, u })
+  for (const u of state.fleets)
+    if (u.owner === p.id && !u.spent && !u.moved && !u.transit) entries.push({ u })
+
+  const index = entries.findIndex(e => e.u === current)
+  const first = index < 0 ? entries.findIndex(e => space ? !e.planet : e.planet === world()) : index + 1
+  for (let i = 0; i < entries.length; i++) {
+    const { planet, u } = entries[(Math.max(0, first) + i) % entries.length]
+    if (planet && !moves(planet, p, u).length) continue
+    cycling = true
+    if (!planet) {
+      escorts.clear()
+      return enterSystem(u.star, undefined, u.id)
+    }
+    return focusUnit(planet, u)
+  }
+  toast('No moves left.')
+}
 function selectTile(index) {
+  cycling = false
   let w = world(),
     t = w.tiles[index],
     p = player(),
@@ -3207,6 +3240,7 @@ function finishTurn() {
   }, 0)
 }
 function act(action) {
+  cycling = false
   if (action === 'dismissContacts') return dismissContacts()
   if (sequence && (action === 'skip' || (action === 'undo' && sequence.frame.kind === 'scout'))) {
     finishReplay()
@@ -3435,7 +3469,7 @@ function act(action) {
         'build',
         () => {
           burst(point(t), t.city.name)
-          if (!state.events.some((e) => e.id > reported && e.kind === 'conquest'))
+          if (!state.events.some((e) => e.id > reported && ['conquest', 'elimination'].includes(e.kind)))
             toast(t.city.name + ' joins your empire.')
         },
       )
@@ -3988,6 +4022,7 @@ function surfacePick(x, y) {
 }
 const pointers = new Map()
 const holdTime = 400
+let endPress, endHeld = false
 let drag = false,
   span = 0,
   holdTimer
@@ -4040,6 +4075,7 @@ function clearHold() {
   draw()
 }
 function cancelGesture() {
+  cancelEndPress()
   pointers.clear()
   clearHold()
 }
@@ -4163,7 +4199,38 @@ scene.addEventListener(
   },
   { passive: false },
 )
+function cancelEndPress() {
+  clearTimeout(endPress?.timer)
+  endPress = null
+}
+document.addEventListener('pointerdown', e => {
+  cancelEndPress()
+  endHeld = false
+  const button = e.target.closest('button')
+  if (e.button !== 0 || e.isPrimary === false || button?.dataset.a !== 'end' || button.disabled) return
+  const timer = setTimeout(() => {
+    if (!button.isConnected || busy || page || onTitle) return
+    endHeld = true
+    play('tap')
+    nextMover()
+  }, holdTime)
+  endPress = { button, timer, id: e.pointerId }
+})
+document.addEventListener('pointermove', e => {
+  if (endPress?.id !== e.pointerId) return
+  const rect = endPress.button.getBoundingClientRect()
+  if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom)
+    cancelEndPress()
+})
+for (const type of ['pointerup', 'pointercancel']) document.addEventListener(type, cancelEndPress)
+document.addEventListener('contextmenu', e => {
+  if (e.target.closest('.finish')) e.preventDefault()
+})
 document.addEventListener('click', (e) => {
+  if (endHeld && e.detail !== 0) {
+    endHeld = false
+    return
+  }
   enableSound()
   if (e.target === popup) {
     act('close')

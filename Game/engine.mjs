@@ -531,7 +531,7 @@ export function newGame({
   if (seed === 9347 && tribe === 0 && locals === 4) pool = [...new Set([10, 86, 54, 63, 39, ...pool])]
   const s = {
     version: 2,
-    rules: 6,
+    rules: 7,
     turn: 1,
     next: 1,
     seed,
@@ -733,10 +733,10 @@ export function restore(data) {
         if (home) t.claim = home.i
       }
     }
-    if ((s.rules || 0) < 6) syncTrade(s, w)
+    if ((s.rules || 0) < 7) syncTrade(s, w)
   }
   orbits.restoreOrbit(s)
-  s.rules = 6
+  s.rules = 7
   return s
 }
 export function logEvent(s, msg, world = null, star = null, details = {}) {
@@ -887,6 +887,7 @@ function unlock(s, p, t) {
   if (!p.id && key === 'satellite')
     for (const w of s.worlds) for (const c of cities(w, p.id)) survey(s, w, c, 4)
   if (!p.id && key === 'beacon') for (let star of s.stars) seeStar(s, star.id)
+  if (key === 'navigation') for (const w of s.worlds) syncTrade(s, w)
   if (key === 'orbit') p.fuel += 3
   if (!p.id && key === 'orbit') for (let w of s.worlds) if (cities(w, 0).length) seeStar(s, w.star)
   return true
@@ -1078,6 +1079,32 @@ function travelCost(w, p) {
   }
 }
 
+export const harborRange = 5
+
+// Each connected harbor starts a fresh crossing. Only harbors join the road network.
+function linkHarbors(w, p, start, harbor, network) {
+  const navigation = has(p, 'navigation')
+  const seen = new Set([start])
+  let frontier = [start]
+  for (let step = 0; step < harborRange && frontier.length; step++) {
+    const next = []
+    for (const t of frontier) {
+      for (const i of t.n) {
+        const v = w.tiles[i]
+        if (seen.has(v)) continue
+        seen.add(v)
+        if (v.type !== 'ice') {
+          if (v.type !== 'water' && !v.bridge) continue
+          if (!navigation && !isCoast(w, v)) continue
+        }
+        if (harbor(v)) network.add(v)
+        next.push(v)
+      }
+    }
+    frontier = next
+  }
+}
+
 // Walk roads and cities, switching to water only through owned harbors.
 // Keep a net grant per city so loops and reconnecting never farm rewards.
 export function syncTrade(s, w) {
@@ -1088,23 +1115,15 @@ export function syncTrade(s, w) {
     if (!c.home || c.owner !== c.founder) continue
     const p = s.players[c.owner]
     if (!seats.some((t) => t !== capital && t.city.owner === p.id)) continue
-    const harbor = (t) => t.work === 'port' && w.tiles[t.parent]?.city?.owner === p.id
-    const sea = (t) => t.type === 'water' || t.bridge || t.type === 'ice'
+    const harbor = (t) =>
+      t.work === 'port' && w.tiles[t.parent]?.city?.owner === p.id && (has(p, 'navigation') || isCoast(w, t))
     const network = new Set([capital])
-    const water = new Set()
     for (const tile of network) {
       if (tile.city && tile !== capital) {
         grants.set(tile, 1)
         grants.set(capital, (grants.get(capital) || 0) + 1)
       }
-      if (harbor(tile) && !water.has(tile)) {
-        const basin = new Set([tile])
-        for (const a of basin) {
-          water.add(a)
-          if (harbor(a)) network.add(a)
-          for (const v of around(w, a)) if (sea(v) && !water.has(v)) basin.add(v)
-        }
-      }
+      if (harbor(tile)) linkHarbors(w, p, tile, harbor, network)
       for (const v of around(w, tile)) if (roadAccess(w, p, v, seats) || harbor(v)) network.add(v)
     }
   }
@@ -1285,8 +1304,11 @@ export function disband(s, w, p, u) {
   return true
 }
 export const role = (u) => (u.boat ? 'ship' : troops[u.type][8])
-export const stationary = (u) =>
-  u.boat ? u.boat === 'battleship' : ['colossus', 'mindbender', 'catapult', 'bombard'].includes(u.type)
+export function stationary(u) {
+  if (u.boat) return u.boat === 'battleship'
+  if (role(u) === 'elite') return u.type !== 'queen'
+  return ['mindbender', 'catapult', 'bombard'].includes(u.type)
+}
 const canCounter = (u) => !['siege', 'support'].includes(role(u)) && u.boat !== 'battleship'
 const canRefresh = (u) => !stationary(u) && role(u) !== 'siege'
 export function mobile(p, u) {
@@ -1587,7 +1609,9 @@ export function capture(s, w, p, u) {
       // A remote uprising may have left troops on a world without a base.
       for (const planet of s.worlds) planet.units = planet.units.filter((a) => a.owner !== old)
       s.fleets = s.fleets.filter((f) => f.owner !== old)
-      if (!p.id || s.players[old].met) logEvent(s, faction(s.players[old]).name + ' has fallen.', w.id)
+      const name = faction(s.players[old]).name
+      if (!p.id) logEvent(s, 'You defeated ' + name + '!', w.id, null, { kind: 'elimination', tile: t.i })
+      else if (s.players[old].met) logEvent(s, name + ' has fallen.', w.id)
     }
   }
   syncProcessors(s, w, grow)
