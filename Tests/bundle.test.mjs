@@ -53,7 +53,7 @@ function runGame(saved, width = 1280, height = 800) {
     innerHeight: height,
     document: {
       getElementById: (k) => elements[k],
-      body: { classList: { toggle: noop } },
+      body: { style: {}, classList: { toggle: noop } },
       createElement: () => ({ remove: noop }),
       addEventListener(k, f) {
         handlers[k] = f
@@ -69,7 +69,7 @@ function runGame(saved, width = 1280, height = 800) {
     matchMedia: () => ({ matches: false }),
     setTimeout: (fn) => fn(),
     clearTimeout: noop,
-    addEventListener: noop,
+    addEventListener: (event, listener) => (handlers['window-' + event] = listener),
   }
   game.window = game
   let code = readFileSync(new URL('../Native/Eonwake.html', import.meta.url), 'utf8')
@@ -80,12 +80,39 @@ function runGame(saved, width = 1280, height = 800) {
     game,
     store,
     elements,
+    windowEvent: (event) => handlers['window-' + event]({ type: event }),
     pointer: (type, clientX, clientY, pointerId = 1) =>
       handlers['map-pointer' + type]({ button: 0, clientX, clientY, pointerId, preventDefault: noop }),
     wheel: (deltaY) => handlers['map-wheel']({ clientX: 640, clientY: 400, deltaY, preventDefault: noop }),
     action: (key) => handlers.click({ target: { closest: () => ({ dataset: { a: key } }) } }),
   }
 }
+test('an iPhone Home Screen launch fills the missing status-bar height and keeps taps aligned', () => {
+  const { game, elements, windowEvent, action, pointer } = runGame(undefined, 402, 812)
+  game.screen = { width: 402, height: 874 }
+  game.navigator = { standalone: false }
+  windowEvent('resize')
+  assert.equal(elements.sky.height, 812)
+  game.navigator.standalone = true
+  windowEvent('pageshow')
+  const style = game.document.body.style
+  assert.equal(style.height, '874px')
+  for (const layer of ['sky', 'map', 'fx']) assert.equal(elements[layer].height, 874)
+  for (const key of ['new', 'mode:hearth', 'picked', 'start']) action(key)
+  for (const event of ['down', 'up']) pointer(event, 201, 446)
+  assert.match(elements.hud.innerHTML, /unitCard/)
+  for (const [width, height] of [
+    [874, 402],
+    [320, 812],
+    [402, 540],
+  ]) {
+    game.innerWidth = width
+    game.innerHeight = height
+    windowEvent('resize')
+    assert.equal(style.height, '')
+    assert.equal(elements.map.height, height)
+  }
+})
 test('opening the menu neither creates nor changes a campaign', () => {
   const { elements, action, store, game } = runGame()
   assert.match(elements.hud.innerHTML, /Main menu/)

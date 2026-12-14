@@ -358,9 +358,24 @@ function defaults(overview = false) {
   }
   view = { x, y, k, base: k, dest: new Set(), victims: new Set(), selected: chosen, star }
 }
+function gameHeight() {
+  // With a translucent status bar, a Home Screen launch can report a viewport
+  // one status bar shorter than the screen, even with viewport-fit=cover.
+  // Only expand a full-width portrait app. Leave tabs and smaller windows alone.
+  if (!window.navigator?.standalone) return innerHeight
+  const full =
+    innerWidth === screen.width &&
+    innerWidth < innerHeight &&
+    innerHeight >= screen.height * 0.9 &&
+    innerHeight <= screen.height
+  const h = full ? screen.height : innerHeight
+  // Keep the fixed layout, canvas backing sizes and tap coordinates in sync.
+  document.body.style.height = full ? h + 'px' : ''
+  return h
+}
 function resize(event) {
   const nextWidth = innerWidth,
-    nextHeight = innerHeight,
+    nextHeight = gameHeight(),
     nextDpi = Math.min(2, devicePixelRatio || 1)
   if (event && nextWidth === width && nextHeight === height && nextDpi === dpi) return
   cancelGesture()
@@ -3947,5 +3962,7 @@ window.addEventListener('pagehide', () => {
   if (page === 'tech') save()
 })
 window.addEventListener('resize', resize)
+window.addEventListener('pageshow', resize)
+window.visualViewport?.addEventListener('resize', resize)
 load()
 home()
