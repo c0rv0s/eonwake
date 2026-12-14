@@ -25,8 +25,9 @@ function runGame(saved, width = 1280, height = 800) {
   const handlers = {},
     store = {},
     elements = {}
-  for (const id of ['sky', 'map', 'fx', 'hud', 'notice', 'modal', 'forecast']) {
+  for (const id of ['sky', 'viewport', 'map', 'fx', 'hud', 'notice', 'modal', 'forecast']) {
     elements[id] = {
+      style: {},
       innerHTML: '',
       getContext() {
         return fakePaint(this)
@@ -87,30 +88,41 @@ function runGame(saved, width = 1280, height = 800) {
     action: (key) => handlers.click({ target: { closest: () => ({ dataset: { a: key } }) } }),
   }
 }
-test('an iPhone Home Screen launch fills the missing status-bar height and keeps taps aligned', () => {
+test('iPhone Home Screen controls and taps fit inside the visible window even with a taller sky', () => {
   const { game, elements, windowEvent, action, pointer } = runGame(undefined, 402, 812)
   game.screen = { width: 402, height: 874 }
-  game.navigator = { standalone: false }
-  windowEvent('resize')
-  assert.equal(elements.sky.height, 812)
-  game.navigator.standalone = true
+  game.navigator = { standalone: true }
+  elements.sky.clientHeight = 874
   windowEvent('pageshow')
-  const style = game.document.body.style
-  assert.equal(style.height, '874px')
-  for (const layer of ['sky', 'map', 'fx']) assert.equal(elements[layer].height, 874)
-  for (const key of ['new', 'mode:hearth', 'picked', 'start']) action(key)
-  for (const event of ['down', 'up']) pointer(event, 201, 446)
+  const checkHeight = (h) => {
+    assert.equal(elements.viewport.style.maxHeight, h + 'px')
+    assert.equal(elements.map.height, h)
+    assert.equal(elements.fx.height, h)
+  }
+  assert.equal(elements.sky.height, 874)
+  assert(!game.document.body.style.height)
+  checkHeight(812)
+  for (const key of ['new', 'mode:galaxy']) action(key)
+  assert.match(elements.modal.innerHTML, /Play as/)
+  game.innerHeight = 874
+  game.visualViewport = { height: 812 }
+  windowEvent('resize')
+  checkHeight(812)
+  for (const key of ['picked', 'start']) action(key)
+  for (const event of ['down', 'up']) pointer(event, 201, 414)
   assert.match(elements.hud.innerHTML, /unitCard/)
+  game.visualViewport.height = 874
+  windowEvent('resize')
+  checkHeight(874)
   for (const [width, height] of [
     [874, 402],
     [320, 812],
     [402, 540],
   ]) {
     game.innerWidth = width
-    game.innerHeight = height
+    game.innerHeight = game.visualViewport.height = elements.sky.clientHeight = height
     windowEvent('resize')
-    assert.equal(style.height, '')
-    assert.equal(elements.map.height, height)
+    checkHeight(height)
   }
 })
 test('opening the menu neither creates nor changes a campaign', () => {

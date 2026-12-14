@@ -44,7 +44,25 @@ body {
   position: fixed;
   inset: 0;
 }
-body > canvas,
+/* WebKit can give an installed app a shorter fixed viewport at launch.
+   Only the backdrop uses the large viewport while the UI stays visible. */
+@media (display-mode: standalone), (display-mode: fullscreen) {
+  html,
+  body {
+    height: 100vh;
+    overflow: hidden;
+  }
+  body {
+    position: relative;
+  }
+}
+#viewport {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+}
+#sky,
+#viewport > canvas,
 #hud,
 #modal {
   position: absolute;
@@ -2420,12 +2438,14 @@ html,
 </style></head>
 <body>
 <canvas id="sky"></canvas>
+<div id="viewport">
 <canvas id="map" aria-label="Strategy map. Drag to pan. Select a unit or city to give orders."></canvas>
 <canvas id="fx"></canvas>
 <div id="forecast" role="status"></div>
 <main id="hud"></main>
 <aside id="notice" role="status"></aside>
 <div id="modal"></div>
+</div>
 <script>const culturesModule=(()=>{
 // The first discovery of each culture is innate. The remaining discoveries
 // form a self-contained branch. Every benefit is tied to a visible map action.
@@ -14785,7 +14805,9 @@ const { icon, techArt } = iconsModule
 const { configure, enableSound, play, titleAudio, theme } = soundModule
 
 const by = (id) => document.getElementById(id)
-const scene = by('map'),
+const viewport = by('viewport'),
+  backdrop = by('sky'),
+  scene = by('map'),
   gfx = by('fx'),
   hud = by('hud'),
   popup = by('modal')
@@ -14820,6 +14842,7 @@ let onTitle = true,
   readTurn = 0
 let width,
   height,
+  skyHeight,
   dpi,
   view,
   moveAnim = null,
@@ -14969,44 +14992,36 @@ function defaults(overview = false) {
   }
   view = { x, y, k, base: k, dest: new Set(), victims: new Set(), selected: chosen, star }
 }
-function gameHeight() {
-  // With a translucent status bar, a Home Screen launch can report a viewport
-  // one status bar shorter than the screen, even with viewport-fit=cover.
-  // Only expand a full-width portrait app. Leave tabs and smaller windows alone.
-  if (!window.navigator?.standalone) return innerHeight
-  const full =
-    innerWidth === screen.width &&
-    innerWidth < innerHeight &&
-    innerHeight >= screen.height * 0.9 &&
-    innerHeight <= screen.height
-  const h = full ? screen.height : innerHeight
-  // Keep the fixed layout, canvas backing sizes and tap coordinates in sync.
-  document.body.style.height = full ? h + 'px' : ''
-  return h
-}
 function resize(event) {
-  const nextWidth = innerWidth,
-    nextHeight = gameHeight(),
+  // The screen can extend below WebKit's drawable area. Bound the entire
+  // interactive layer, including modal footers, to the visible viewport.
+  const visible = Math.floor(Math.min(innerHeight, window.visualViewport?.height || innerHeight))
+  if (!visible || !innerWidth) return
+  viewport.style.maxHeight = visible + 'px'
+  const nextWidth = viewport.clientWidth || innerWidth,
+    nextHeight = viewport.clientHeight || visible,
+    nextSkyHeight = backdrop.clientHeight || nextHeight,
     nextDpi = Math.min(2, devicePixelRatio || 1)
-  if (event && nextWidth === width && nextHeight === height && nextDpi === dpi) return
+  if (event && nextWidth === width && nextHeight === height && nextSkyHeight === skyHeight && nextDpi === dpi)
+    return
   cancelGesture()
   width = nextWidth
   height = nextHeight
+  skyHeight = nextSkyHeight
   dpi = nextDpi
-  if (!width || !height) return
-  for (let el of [scene, gfx, by('sky')]) {
+  for (let el of [scene, gfx, backdrop]) {
     el.width = Math.floor(width * dpi)
-    el.height = Math.floor(height * dpi)
+    el.height = Math.floor((el === backdrop ? skyHeight : height) * dpi)
     el.getContext('2d').setTransform(dpi, 0, 0, dpi, 0, 0)
   }
-  if (onTitle) titleScene(by('sky').getContext('2d'), width, height)
+  if (onTitle) titleScene(backdrop.getContext('2d'), width, skyHeight)
   else fit()
   if (page === 'tech') researchPanel(activeTech)
 }
 function fit(overview = false, camera) {
   defaults(overview)
   if (camera?.width === width && camera.height === height) Object.assign(view, camera.position)
-  sky(by('sky').getContext('2d'), width, height, space)
+  sky(backdrop.getContext('2d'), width, skyHeight, space)
   redraw()
 }
 function draw() {
@@ -16057,7 +16072,7 @@ function home() {
         ${btn('new', icon('flag', 23) + 'New game', current ? 'begin' : 'begin yellow')}
         <div class="pair">${btn('help', icon('book', 18) + 'Field guide') + btn('options', icon('gear', 18) + 'Settings')}</div>
       </div>
-      <small class="gameVersion">v0.5.1</small>
+      <small class="gameVersion">v0.5.2</small>
     </div>
   </section>`
   faces(hud)
@@ -18575,6 +18590,11 @@ window.addEventListener('pagehide', () => {
 window.addEventListener('resize', resize)
 window.addEventListener('pageshow', resize)
 window.visualViewport?.addEventListener('resize', resize)
+if (window.ResizeObserver) {
+  const observer = new ResizeObserver(resize)
+  observer.observe(viewport)
+  observer.observe(backdrop)
+}
 load()
 home()
 

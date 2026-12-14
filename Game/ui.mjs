@@ -174,7 +174,9 @@ import { icon, techArt } from './icons.mjs'
 import { configure, enableSound, play, titleAudio, theme } from './sound.mjs'
 
 const by = (id) => document.getElementById(id)
-const scene = by('map'),
+const viewport = by('viewport'),
+  backdrop = by('sky'),
+  scene = by('map'),
   gfx = by('fx'),
   hud = by('hud'),
   popup = by('modal')
@@ -209,6 +211,7 @@ let onTitle = true,
   readTurn = 0
 let width,
   height,
+  skyHeight,
   dpi,
   view,
   moveAnim = null,
@@ -358,44 +361,36 @@ function defaults(overview = false) {
   }
   view = { x, y, k, base: k, dest: new Set(), victims: new Set(), selected: chosen, star }
 }
-function gameHeight() {
-  // With a translucent status bar, a Home Screen launch can report a viewport
-  // one status bar shorter than the screen, even with viewport-fit=cover.
-  // Only expand a full-width portrait app. Leave tabs and smaller windows alone.
-  if (!window.navigator?.standalone) return innerHeight
-  const full =
-    innerWidth === screen.width &&
-    innerWidth < innerHeight &&
-    innerHeight >= screen.height * 0.9 &&
-    innerHeight <= screen.height
-  const h = full ? screen.height : innerHeight
-  // Keep the fixed layout, canvas backing sizes and tap coordinates in sync.
-  document.body.style.height = full ? h + 'px' : ''
-  return h
-}
 function resize(event) {
-  const nextWidth = innerWidth,
-    nextHeight = gameHeight(),
+  // The screen can extend below WebKit's drawable area. Bound the entire
+  // interactive layer, including modal footers, to the visible viewport.
+  const visible = Math.floor(Math.min(innerHeight, window.visualViewport?.height || innerHeight))
+  if (!visible || !innerWidth) return
+  viewport.style.maxHeight = visible + 'px'
+  const nextWidth = viewport.clientWidth || innerWidth,
+    nextHeight = viewport.clientHeight || visible,
+    nextSkyHeight = backdrop.clientHeight || nextHeight,
     nextDpi = Math.min(2, devicePixelRatio || 1)
-  if (event && nextWidth === width && nextHeight === height && nextDpi === dpi) return
+  if (event && nextWidth === width && nextHeight === height && nextSkyHeight === skyHeight && nextDpi === dpi)
+    return
   cancelGesture()
   width = nextWidth
   height = nextHeight
+  skyHeight = nextSkyHeight
   dpi = nextDpi
-  if (!width || !height) return
-  for (let el of [scene, gfx, by('sky')]) {
+  for (let el of [scene, gfx, backdrop]) {
     el.width = Math.floor(width * dpi)
-    el.height = Math.floor(height * dpi)
+    el.height = Math.floor((el === backdrop ? skyHeight : height) * dpi)
     el.getContext('2d').setTransform(dpi, 0, 0, dpi, 0, 0)
   }
-  if (onTitle) titleScene(by('sky').getContext('2d'), width, height)
+  if (onTitle) titleScene(backdrop.getContext('2d'), width, skyHeight)
   else fit()
   if (page === 'tech') researchPanel(activeTech)
 }
 function fit(overview = false, camera) {
   defaults(overview)
   if (camera?.width === width && camera.height === height) Object.assign(view, camera.position)
-  sky(by('sky').getContext('2d'), width, height, space)
+  sky(backdrop.getContext('2d'), width, skyHeight, space)
   redraw()
 }
 function draw() {
@@ -3964,5 +3959,10 @@ window.addEventListener('pagehide', () => {
 window.addEventListener('resize', resize)
 window.addEventListener('pageshow', resize)
 window.visualViewport?.addEventListener('resize', resize)
+if (window.ResizeObserver) {
+  const observer = new ResizeObserver(resize)
+  observer.observe(viewport)
+  observer.observe(backdrop)
+}
 load()
 home()

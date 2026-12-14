@@ -39,7 +39,25 @@ body {
   position: fixed;
   inset: 0;
 }
-body > canvas,
+/* WebKit can give an installed app a shorter fixed viewport at launch.
+   Only the backdrop uses the large viewport while the UI stays visible. */
+@media (display-mode: standalone), (display-mode: fullscreen) {
+  html,
+  body {
+    height: 100vh;
+    overflow: hidden;
+  }
+  body {
+    position: relative;
+  }
+}
+#viewport {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+}
+#sky,
+#viewport > canvas,
 #hud,
 #modal {
   position: absolute;
