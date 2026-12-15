@@ -163,6 +163,7 @@ import {
   paintAmbient,
   paintVault,
   paintGalaxy,
+  galaxyPoint,
   sky,
   portrait,
   paintMover,
@@ -173,10 +174,13 @@ import {
   paintSystem,
   paintFlight,
   paintHull,
+  paintOrbitPortrait,
   pickSystem,
+  focusFormation,
   systemControls,
   defenseControls,
 } from './system.mjs'
+import { hyperspace } from './cosmos.mjs'
 import { icon, techArt } from './icons.mjs'
 import { configure, contactMusic, enableSound, play, fadeTheme, theme } from './sound.mjs'
 import {
@@ -234,6 +238,8 @@ let width,
   view,
   moveAnim = null,
   jumpAnim = null,
+  construction = null,
+  warps = [],
   draft,
   activeTech = 'writing',
   page = '',
@@ -534,7 +540,8 @@ function defaults(overview = false) {
     view = systemView(width, height)
     return
   }
-  let narrow = width < 610,
+  let rotated = false
+  const narrow = width < 610,
     short = height < 500
   const w = world(),
     center = w.tiles.find((t) => t.city?.owner === 0)
@@ -568,10 +575,16 @@ function defaults(overview = false) {
   if (space) {
     const routes = jumpPicker?.routes
     const extent = routes ? state.stars.filter((a) => a.id === star || routes[a.id].direct) : state.stars
-    const xs = extent.map((a) => a.x),
+    let xs = extent.map((a) => a.x),
       ys = extent.map((a) => a.y)
     const dim = (v) => Math.max(...v) - Math.min(...v)
     const mid = (v) => (Math.max(...v) + Math.min(...v)) / 2
+    rotated = !routes && !showSide && height > width * 1.24 && dim(xs) > dim(ys) * 1.15
+    if (rotated) {
+      const old = xs
+      xs = ys.map((y) => -y)
+      ys = old
+    }
     const sidePicker = routes && width > 600 && height <= 500
     const wide = width - (sidePicker ? 250 : narrow || !showSide ? 0 : 335),
       high = height - (narrow && showSide ? height * 0.33 : 0)
@@ -579,10 +592,10 @@ function defaults(overview = false) {
       (wide - (routes ? 96 : 125)) / dim(xs),
       (high - (sidePicker ? 190 : routes ? 310 : 273)) / dim(ys),
     )
-    k = Math.min(115, Math.max(scale, routes ? 36 : narrow || short ? 40 : 36))
+    k = Math.min(115, Math.max(scale, routes ? 36 : !showSide ? 29 : narrow || short ? 40 : 36))
     x = wide / 2 - mid(xs) * k
     y = high / 2 - mid(ys) * k - (routes && !sidePicker ? 60 : 0)
-    if ((narrow || short) && !routes) {
+    if ((narrow || short) && !routes && showSide) {
       x = wide / 2 - state.stars[star].x * k
       y = high / 2 - state.stars[star].y * k
     } else if (routes && scale < k) {
@@ -594,7 +607,7 @@ function defaults(overview = false) {
       y += Math.min(high - (sidePicker ? 80 : 172), Math.max(100, v)) - v
     }
   }
-  view = { x, y, k, base: k, dest: new Set(), victims: new Set(), selected: chosen, star }
+  view = { x, y, k, rotated, base: k, dest: new Set(), victims: new Set(), selected: chosen, star }
 }
 function resize(event) {
   // The screen can extend below WebKit's drawable area. Bound the entire
@@ -635,6 +648,7 @@ function draw() {
   view.reduced = prefs.reduced
   view.star = star
   view.jumpPicker = jumpPicker
+  view.construction = construction
   view.selected = chosen
   view.tileOnly = tileOnly
   const frame = sequence?.frame
@@ -649,23 +663,22 @@ function draw() {
     if (frame.ship) view.moving.add(frame.ship.id)
     if (frame.u && !frame.u.expedition && (frame.path || !frame.ranged)) view.moving.add(frame.u.id)
   }
+  view.width = width
+  view.height = height
+  view.animate = !frame && !view.reduced
+  view.ambient = view.animate ? [] : null
   if (space === 'orbit') {
     if (frame) paintSystem(ctx, snapshot, view, star, null, null, null, null, frame.motion)
     else if (jumpPicker) paintSystem(ctx, state, view, star, null, null, null)
     else paintSystem(ctx, state, view, star, activeShip(), planetId, contactId, siteId)
   } else if (space) paintGalaxy(ctx, snapshot, view)
-  else {
-    view.width = width
-    view.height = height
-    view.animate = !frame && !view.reduced
-    paintBoard(ctx, snapshot, snapshot.worlds[worldId], view)
-    lastAmbient = -Infinity
-    if (page && hasAmbient()) {
-      fx.clearRect(0, 0, width, height)
-      paintAmbient(fx, view, performance.now())
-    }
-    if (showFires() || hasAmbient()) requestEffects()
+  else paintBoard(ctx, snapshot, snapshot.worlds[worldId], view)
+  lastAmbient = -Infinity
+  if (page && hasAmbient()) {
+    fx.clearRect(0, 0, width, height)
+    paintAmbient(fx, view, performance.now())
   }
+  if (construction || showFires() || hasAmbient()) requestEffects()
 }
 function activeShip() {
   return !jumpPicker && planetId == null && siteId == null && contactId == null ? ship : null
@@ -703,7 +716,7 @@ const point = (t) => {
   let [x, y] = pos(t)
   return [view.x + x * view.k, view.y + (y - 15) * view.k]
 }
-const starPoint = (q) => [view.x + state.stars[q].x * view.k, view.y + state.stars[q].y * view.k]
+const starPoint = (q) => galaxyPoint(view, state.stars[q])
 function center(t) {
   let [x, y] = pos(t)
   view.x = width * 0.5 - x * view.k
@@ -729,7 +742,7 @@ function zoom(n, x = width / 2, y = height / 2) {
         changeLayer()
         return chart(star)
       }
-      if (n > 1 && scale > view.base * 2.85) {
+      if (n > 1 && scale > (view.formationZoom ? Math.max(2.75, view.base * 2.85) : view.base * 2.85)) {
         const body = orbitalMap(state, star).planets.find((q) => {
           const [u, v] = systemPoint(view, q)
           return Math.hypot(x - u, y - v) < view.k * 135
@@ -754,7 +767,7 @@ function zoom(n, x = width / 2, y = height / 2) {
   }
   let next =
     space === 'orbit'
-      ? Math.max(view.base * 0.5, Math.min(view.base * 3.8, scale))
+      ? Math.max(view.base * 0.5, Math.min(Math.max(view.base * 3.8, view.formationZoom ? 3 : 0), scale))
       : Math.max(space ? 26 : 0.03, Math.min(space ? Math.max(320, view.base * 3.4) : 3.6, scale))
   view.x = x + ((view.x - x) * next) / view.k
   view.y = y + ((view.y - y) * next) / view.k
@@ -991,9 +1004,9 @@ function animateReplay(time) {
 
 // Static terrain and buildings stay on the map canvas between actions.
 const showFires = () => !space && !prefs.reduced && view?.fires?.length
-const hasAmbient = () => !space && !prefs.reduced && view?.ambient?.length
+const hasAmbient = () => !prefs.reduced && view?.ambient?.length
 const activeEffects = () =>
-  autoAnim || links.length || moveAnim || jumpAnim || particles.length ||
+  autoAnim || links.length || moveAnim || jumpAnim || construction || warps.length || particles.length ||
   flares.length || sequence || cityPulse || growth.size || showFires()
 let lastAmbient = 0
 function requestEffects() {
@@ -1053,6 +1066,11 @@ function animate(time) {
     }
     draw()
   }
+  if (construction) {
+    construction.progress = Math.max(0, (time - construction.start) / 820)
+    if (prefs.reduced || construction.progress >= 1 || space !== 'orbit') construction = null
+    draw()
+  }
   if (hasAmbient()) {
     lastAmbient = time
     paintAmbient(fx, view, time)
@@ -1093,6 +1111,12 @@ function animate(time) {
       else burst([a.u, a.v], '', a.color)
     }
   }
+  warps = warps.filter((jump) => {
+    const t = Math.max(0, (time - jump.start) / 950)
+    if (prefs.reduced || space !== true || t >= 1) return false
+    hyperspace(fx, starPoint(jump.from), starPoint(jump.to), t, jump)
+    return true
+  })
   particles = particles.filter((a) => {
     let f = (time - a.start) / 685
     if (f >= 1) return false
@@ -1253,6 +1277,12 @@ function drawHUD() {
     ${card || navBar}${!card || cycling ? endButton : ''}
     ${space === true && showSide ? systemPanel() : ''}`
   faces(hud)
+  if (orbit)
+    hud
+      .querySelectorAll('.orbitPortrait')
+      .forEach((el) =>
+        paintOrbitPortrait(el.getContext('2d'), state, star, planetId, siteId, contactId ?? ship),
+      )
   hud.querySelectorAll('.tileFace').forEach((el) => tilePortrait(el.getContext('2d'), state, w, selected()))
 }
 function earlyTip() {
@@ -1563,7 +1593,18 @@ function convoy(f) {
 }
 const turnsText = (n) => n + (n === 1 ? ' turn' : ' turns')
 const starName = (a) => a.known ? a.name : a.kind === 'blackhole' ? 'Black hole' : 'Uncharted ' + (a.id + 1)
-const camera = () => ({ width, height, position: { x: view.x, y: view.y, k: view.k, base: view.base } })
+const camera = () => ({
+  width,
+  height,
+  position: {
+    x: view.x,
+    y: view.y,
+    k: view.k,
+    base: view.base,
+    formationZoom: view.formationZoom,
+    rotated: view.rotated,
+  },
+})
 
 function jumpControls() {
   const { ids, routes } = jumpPicker
@@ -1668,8 +1709,20 @@ function sendFleets(group) {
       const next = ready.find((q) => !jumpBlock(state, player(), [q], star)) ?? ready[0]
       ship = next?.id ?? null
       exhaustedFrom = next ? null : origin
-      beam(starPoint(origin), starPoint(star))
-      toast(first.transit ? group.length + ' in transit · ' + turnsText(first.transit.remaining) + ' left' : '')
+      if (!prefs.reduced) {
+        warps.push({
+          from: origin,
+          to: star,
+          start: performance.now(),
+          count: group.length,
+          transit: !!first.transit,
+          color: faction(player()).color,
+        })
+        requestEffects()
+      }
+      toast(
+        first.transit ? group.length + ' in transit · ' + turnsText(first.transit.remaining) + ' left' : '',
+      )
     },
   )
 }
@@ -3077,7 +3130,8 @@ function clearEffects() {
   autoAnim = null
   links = []
   moveAnim = null
-  jumpAnim = null
+  jumpAnim = construction = null
+  warps = []
   particles = []
   flares = []
   cityPulse = null
@@ -3906,6 +3960,8 @@ function act(action) {
             : () => salvageSite(state, p, f, i)
       doOrder(order, a === 'station' ? 'build' : 'coin', () => {
         const at = systemPoint(view, site)
+        if (a === 'station' && !prefs.reduced)
+          construction = { site: i, start: performance.now(), progress: 0 }
         burst(at, a === 'station' ? 'Online' : a === 'strip' ? 'Salvaged' : '+24')
         toast(state.events[0].msg)
       })
@@ -3916,7 +3972,10 @@ function act(action) {
         doOrder(
           () => minePlanet(state, p, state.worlds[i]),
           'build',
-          () => toast('Mining outpost · +3 crowns and +2 fuel per turn'),
+          () => {
+            if (!prefs.reduced) construction = { world: i, start: performance.now(), progress: 0 }
+            toast('Mining outpost · +3 crowns and +2 fuel per turn')
+          },
         )
       break
     case 'chooseShips':
@@ -3948,14 +4007,12 @@ function act(action) {
     case 'focusFleet': {
       if (space !== 'orbit' || !f || f.transit || f.star !== star) break
       const initial = systemView(width, height)
-      const [x, y] = systemLocation(f)
-      const zoomed = view.k > view.base * 1.15 && Math.hypot(x - initial.x, y - initial.y) < 40
+      const zoomed = view.k > view.base * 1.15
       view = initial
       if (!zoomed) {
-        view.k *= 2.35
-        const [a, b] = systemLocation(f)
-        view.x += view.x - a
-        view.y += view.y - b
+        const map = orbitalMap(state, star),
+          node = map.nodes[f.node]
+        focusFormation(view, map.planets.find((b) => b.id === node.world) ?? node)
       }
       draw()
       break
@@ -4156,7 +4213,13 @@ function act(action) {
 function mapTap(x, y) {
   if (space === 'orbit') {
     const order = pickSystem(state, view, star, activeShip(), x, y)
-    if (order) act(order)
+    if (order.startsWith('formation:')) {
+      const group = view.groups.find((g) => g.leader.id === Number(order.split(':')[1]))
+      view = systemView(width, height)
+      focusFormation(view, group.center)
+      if (jumpPicker) draw()
+      else act((group.leader.owner ? 'contact:' : 'fleet:') + group.leader.id)
+    } else if (order) act(order)
     else act('deselect')
     return
   }

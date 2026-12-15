@@ -153,7 +153,7 @@ In System, choose **Select ships**. The focused ship starts selected if it can j
 
 On the galaxy map, select a source and destination, then tap **Send 1 fleet** repeatedly. The chart stays in place and queues the next ready ship from the same source.
 
-Select a ship to see its flight range. Use the crosshair to zoom in. Tap any open spot in range to move there, or select a planet and choose **Approach** or **Enter orbit**. Reaching an enemy ship’s patrol area or a defense ends flight. You still have one action. Attack from two sectors away to avoid close-range return fire. An adjacent enemy blocks landings.
+Tap a numbered fleet marker to spread out the ships around a planet. Select a ship to see its flight range. Tap the ship portrait to zoom in or fit the system. Tap any open spot in range to move there, or select a planet and choose **Approach** or **Enter orbit**. Reaching an enemy ship’s patrol area or a defense ends flight. You still have one action. Attack from two sectors away to avoid close-range return fire. An adjacent enemy blocks landings.
 
 Planets orbit the star at different speeds. A ship in one of the six sectors around a planet travels with it at the end of each turn. The following values are for new ships before technologies and discounts.
 
@@ -207,7 +207,7 @@ The build generates **Native/Eonwake.html** and the installable edition in **doc
 - Game/engine.mjs handles generation, growth, recruitment, movement, combat, turn resolution and the computer players.
 - Game/playback.mjs records visible orders for turn playback and builds scouting routes from the survey results.
 - Game/content.mjs defines tribes, troops, technology and costs. Game/cultures.mjs and Game/espionage.mjs define lineage powers and covert missions.
-- Game/sectors.mjs defines the hidden hex grid and planetary motion. Game/orbit.mjs handles flight, fuel, cargo, surface orders and strategic decisions. Game/system.mjs renders the system and its orders.
+- Game/sectors.mjs defines the hidden hex grid and planetary motion. Game/orbit.mjs handles flight, fuel, cargo, surface orders and strategic decisions. Game/system.mjs renders the system and its orders. Game/cosmos.mjs draws stars, nebulae and jumps. Game/stations.mjs draws orbital structures.
 - Game/art.mjs, Game/miniatures.mjs, Game/icons.mjs and Game/sound.mjs provide the isometric models, interface art and sound.
 - Game/ui.mjs, Game/game.css and Game/system.css manage the menus and controls. Tools/bundle.mjs packages the offline game.
 - Tests covers the rules, user interface, saves and multi-turn simulations.

@@ -1,6 +1,6 @@
 import * as E from '../Game/engine.mjs'
 import { pos, elevation, targetOffset } from '../Game/art.mjs'
-import { systemView, systemPoint, pickSystem } from '../Game/system.mjs'
+import { systemView, systemPoint, pickSystem, paintSystem, focusFormation } from '../Game/system.mjs'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
 import { test } from 'node:test'
@@ -1040,6 +1040,76 @@ function jumpCampaign(distance = 2, fuel = 12) {
   }
   return { ...ui, tap, s, hud: () => ui.elements.hud.innerHTML, read: () => JSON.parse(ui.store.save) }
 }
+
+test('a crowded orbit opens at true sector positions without an accidental flight', () => {
+  const width = 390,
+    height = 844
+  const s = E.newGame({ size: 'galaxy', era: 'orbit', systems: 12, locals: 2, seed: 93 })
+  const p = s.players[0]
+  p.gold = 350
+  for (let i = 0; i < 6; i++) assert(E.launch(s, p, 0, true, 0, i % 2 ? 'lander' : 'cruiser'))
+  const v = systemView(width, height),
+    map = E.orbitalMap(s, 0)
+  const first = s.fleets[0]
+  const [x, y] = systemPoint(v, map.nodes[first.node])
+  paintSystem(fakePaint({}), s, v, 0, first.id, null, null)
+  assert.equal(v.groups.length, 1)
+  const [g] = v.groups
+  assert.equal(g.members.length, 6)
+  assert.equal(pickSystem(s, v, 0, first.id, g.cx, g.cy), 'planet:0:map')
+  assert.equal(pickSystem(s, v, 0, first.id, x, y - 7), 'formation:' + first.id)
+  const ui = runGame(E.serialize({ state: s, worldId: 0 }), width, height)
+  ui.action('continue')
+  ui.action('system')
+  const tap = (u, w) => {
+    ui.pointer('down', u, w)
+    ui.pointer('up', u, w)
+  }
+  tap(g.x, g.y)
+  const close = systemView(width, height)
+  focusFormation(close, g.center)
+  const points = s.fleets.map((f) => systemPoint(close, map.nodes[f.node]))
+  for (const [i, [u, w]] of points.entries()) {
+    for (const [a, b] of points.slice(i + 1)) assert(Math.hypot(a - u, b - w) >= 44)
+    tap(u, w)
+    assert(ui.elements.hud.innerHTML.includes('Fleet ' + s.fleets[i].id))
+  }
+  ui.action('focusFleet')
+  tap(x, y - 7)
+  assert.equal(ui.store.save, undefined)
+  tap(...points[0])
+  const target = E.orbitMoves(s, p, first).find((n) => {
+    const [x, y] = systemPoint(close, n)
+    return x > 25 && x < width - 25 && y > 150 && y < height - 170
+  })
+  tap(...systemPoint(close, target))
+  const saved = JSON.parse(ui.store.save).state
+  assert.equal(saved.fleets[0].node, target.id)
+  assert.equal(saved.fleets.filter((f) => f.moved).length, 1)
+})
+
+test('orbit and chart animation respects reduced motion and cancels construction on undo', () => {
+  const s = E.newGame({ size: 'galaxy', era: 'orbit', systems: 6, locals: 2, seed: 93 })
+  for (const reduced of [true, false]) {
+    const ui = runGame(E.serialize({ state: s, worldId: 0, prefs: { reduced, effects: false } }))
+    const queue = []
+    ui.game.requestAnimationFrame = (fn) => queue.push(fn)
+    ui.game.performance.now = () => 100
+    for (const key of ['continue', 'system', 'site:0', 'station:0']) ui.action(key)
+    const tick = (ms) => {
+      for (const fn of queue.splice(0)) fn(ms)
+    }
+    tick(410)
+    assert.equal(queue.length, reduced ? 0 : 1)
+    assert.equal(JSON.parse(ui.store.save).state.stars[0].stations.solar, 0)
+    ui.action('undo')
+    tick(1100)
+    assert.equal(JSON.parse(ui.store.save).state.stars[0].stations?.solar, undefined)
+    ui.action('space')
+    tick(1210)
+    assert.equal(queue.length, reduced ? 0 : 1)
+  }
+})
 
 test('repeating Send keeps the chart, zoom, destination and next ready source ship', () => {
   const { action, pointer, tap, hud, read, s } = jumpCampaign()

@@ -28,9 +28,11 @@ let js = [
   'playback',
   'feedback',
   'miniatures',
+  'cosmos',
   'art',
   'icons',
   'sound',
+  'stations',
   'system',
   'ui',
 ]

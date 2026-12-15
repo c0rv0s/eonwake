@@ -25,6 +25,7 @@ import {
   occupation,
   tradeRoutes,
 } from './engine.mjs'
+import { skyDust, starCore, suns, singularity } from './cosmos.mjs'
 import { isCoast, workLevel } from './economy.mjs'
 import { miniature } from './miniatures.mjs'
 import { tribes, boats, airborne, troops } from './content.mjs'
@@ -4337,7 +4338,7 @@ export function paintAmbient(ctx, view, time) {
   c.lineJoin = c.lineCap = 'round'
   for (const part of view.ambient) {
     c.save()
-    part(time / 1000)
+    part(time / 1000, ctx)
     c.restore()
   }
   c.restore()
@@ -4941,15 +4942,72 @@ export function sky(ctx, w, h, space) {
     }
   }
 }
-const suns = ['#ffbd60', '#84e5ff', '#ff7968', '#eb8bff', '#ffeaaa']
+// Bound each surveyed system's influence by the bisectors to its neighbors.
+function territory(pts, owners, s, v) {
+  const radius = Math.min(144, v.k * 1.72)
+  for (const [id, owner] of owners.entries()) {
+    if (owner === -1) continue
+    const [x, y] = pts[id]
+    const tint = owner === -2 ? '#ff9b60' : faction(s.players[owner]).color
+    let edge = Array.from({ length: 24 }, (_, i) => [
+      Math.cos((i * tau) / 24) * radius,
+      Math.sin((i * tau) / 24) * radius,
+    ])
+    for (const [u, w] of pts) {
+      const dx = u - x,
+        dy = w - y
+      const limit = (dx * dx + dy * dy) / 2
+      if (!limit || limit > radius * radius * 2) continue
+      const dist = ([a, b]) => a * dx + b * dy - limit
+      const next = []
+      for (let i = 0; i < edge.length; i++) {
+        const a = edge[i],
+          b = edge[(i + 1) % edge.length]
+        const h = dist(a),
+          k = dist(b)
+        if (h <= 0) next.push(a)
+        if (h <= 0 !== k <= 0)
+          next.push([a[0] + ((b[0] - a[0]) * h) / (h - k), a[1] + ((b[1] - a[1]) * h) / (h - k)])
+      }
+      edge = next
+    }
+    group(x, y, 0.97, () => {
+      const fill = c.createRadialGradient(0, 0, 0, 0, 0, radius)
+      fill.addColorStop(0, tint + '63')
+      fill.addColorStop(0.68, tint + '26')
+      fill.addColorStop(1, tint + '10')
+      c.beginPath()
+      for (const p of edge) c.lineTo(...p)
+      c.closePath()
+      c.fillStyle = fill
+      c.fill()
+      c.strokeStyle = tint + '80'
+      if (owner === -2) c.setLineDash([4, 5])
+      c.lineWidth = 1.25
+      c.stroke()
+    })
+  }
+}
+export function galaxyPoint(v, star) {
+  const [x, y] = v.rotated ? [-star.y, star.x] : [star.x, star.y]
+  return [v.x + x * v.k, v.y + y * v.k]
+}
 export function paintGalaxy(ctx, s, v) {
   c = ctx
   v.jumpLabels = v.jumpPicker ? new Set() : null
-  let pts = s.stars.map((a) => [v.x + a.x * v.k, v.y + a.y * v.k])
+  const pts = s.stars.map((star) => galaxyPoint(v, star))
+  skyDust(c, v, -1)
+  const owners = s.stars.map((star) => star.known ? starOwner(s, star) : -1)
+  territory(pts, owners, s, v)
   for (let star of s.stars) {
     for (let i of star.links)
       if (i > star.id) {
         const highlight = star.id === v.star || i === v.star
+        const owner = owners[i]
+        if (owner >= 0 && owner === owners[star.id]) {
+          c.setLineDash([])
+          line([pts[star.id], pts[i]], faction(s.players[owner]).color + '57', 5)
+        }
         c.setLineDash(highlight ? [6, 5] : [3, 6])
         line([pts[star.id], pts[i]], highlight ? '#a1ffefaf' : '#b6bcf252', highlight ? 1.75 : 1.3)
       }
@@ -4989,7 +5047,7 @@ export function paintGalaxy(ctx, s, v) {
     const route = v.jumpPicker?.routes[star.id]
     c.save()
     if (route?.block && !selected) c.globalAlpha = 0.42
-    let owner = starOwner(s, star),
+    let owner = owners[star.id],
       known = star.known
     let col = known ? suns[star.id % 5] : ['#6c83bc', '#ac9cdb', '#689bca', '#987abd'][star.id % 4],
       size = s.size === 'galaxy' ? 10 : 18
@@ -5000,27 +5058,28 @@ export function paintGalaxy(ctx, s, v) {
     let color =
       known && owner >= 0 ? faction(s.players[owner]).color : known && owner === -2 ? '#ffb28c' : '#7486af'
     glow(x, y, size * 3.8, col + '73')
+    if (known && owner === -2) {
+      const holders = new Set()
+      for (const id of star.worlds)
+        for (const t of s.worlds[id].tiles)
+          if (t.seen && t.city && !t.city.offline) holders.add(t.city.owner)
+      let i = 0
+      for (const id of holders) {
+        const start = tau * i++ / holders.size
+        c.beginPath()
+        c.arc(x, y, size + 11, start, start + tau / holders.size - 0.16)
+        c.strokeStyle = faction(s.players[id]).color
+        c.lineWidth = 2.5
+        c.stroke()
+      }
+    }
     if (selected) disk(x, y, size + 14, size + 14, null, '#ffe6a4', 2.1)
     if (route && !route.block) disk(x, y, size + 13, size + 13, '#60fbd525', '#72fce1', 2)
     if (known) glow(x, y, size * 2.65, col + 'a2')
     const hole = star.kind === 'blackhole'
-    if (hole) {
-      group(x, y, size / 12, () => {
-        c.rotate(-0.36)
-        disk(0, 0, 20, 6, null, '#fe9759', 2.4)
-        disk(0, 0, 10, 10, '#030312', '#ffd18e', 1.7)
-        line(
-          [
-            [-16, 3],
-            [-5, 2],
-            [6, 2],
-            [16, 3],
-          ],
-          '#fff4cd',
-          1.7,
-        )
-      })
-    } else facet(x, y, size, size, col, 10)
+    if (hole) singularity(c, v, x, y, size / 40)
+    else if (known) starCore(c, v, x, y, size, star.id)
+    else facet(x, y, size, size, col, 10)
     if (known && !hole) {
       c.save()
       c.translate(x, y)

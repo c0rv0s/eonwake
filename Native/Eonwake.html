@@ -2477,7 +2477,7 @@ html,
   height: 40px;
   color: var(--mint);
   border-radius: 50%;
-  background: #283f61;
+  background: #0b1a32;
   border: 1px solid #536e92;
 }
 .orbitOrders .unitStats {
@@ -2538,7 +2538,21 @@ html,
     margin: 0;
   }
 }
+.orbitOrders .orbitPortrait {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  pointer-events: none;
+}
+.orbitOrders button.focusFleet svg {
+  position: absolute;
+  bottom: -4px;
+  right: -4px;
+  background: #0b1a32;
+  border-radius: 50%;
+}
 .orbitOrders button.focusFleet {
+  position: relative;
   padding: 0;
   height: 38px;
   width: 38px;
@@ -8975,6 +8989,292 @@ function miniature({ poly, line, disk, facet, seal, tint }, f, type, bearing, ti
 
 return {miniature}
 })();
+const cosmosModule=(()=>{
+const { random } = engineModule
+
+const tau = 2 * Math.PI
+function disc(c, x, y, r, fill, edge, width = 1) {
+  c.beginPath()
+  c.arc(x, y, r, 0, tau)
+  if (fill) {
+    c.fillStyle = fill
+    c.fill()
+  }
+  if (edge) {
+    c.strokeStyle = edge
+    c.lineWidth = width
+    c.stroke()
+  }
+}
+function line(c, x, y, u, v, color, width = 1) {
+  c.beginPath()
+  c.moveTo(x, y)
+  c.lineTo(u, v)
+  c.lineWidth = width
+  c.strokeStyle = color
+  c.stroke()
+}
+function shape(c, color, ...pts) {
+  c.beginPath()
+  for (const [i, p] of pts.entries()) c[i ? 'lineTo' : 'moveTo'](...p)
+  c.closePath()
+  c.fillStyle = color
+  c.fill()
+}
+function aura(c, x, y, r, tint) {
+  const glow = c.createRadialGradient(x, y, 0, x, y, r)
+  glow.addColorStop(0, tint)
+  glow.addColorStop(1, tint.slice(0, 7) + '00')
+  disc(c, x, y, r, glow)
+}
+// Static value noise gives the dust clouds depth without adding animation.
+// Keep only the latest texture in memory. No map state lives on this canvas.
+let dust
+function skyDust(c, v, seed) {
+  const doc = c.canvas?.ownerDocument
+  if (!doc) return
+  if (dust?.seed !== seed) {
+    const el = doc.createElement('canvas')
+    const w = (el.width = 480),
+      h = (el.height = 300)
+    const paint = el.getContext('2d'),
+      img = paint.createImageData(w, h),
+      rng = random(132 + seed * 131)
+    const field = Float32Array.from({ length: 65536 }, rng)
+    const mix = (a, b, f) => a + (b - a) * f * f * (3 - 2 * f)
+    const noise = (x, y) => {
+      const ix = Math.floor(x),
+        iy = Math.floor(y),
+        i = ix + iy * 256
+      const row = (k) => mix(field[k & 65535], field[(k + 1) & 65535], x - ix)
+      return mix(row(i), row(i + 256), y - iy)
+    }
+    for (let y = 0, i = 0; y < h; y++)
+      for (let x = 0; x < w; x++, i += 4) {
+        const a = x / 64,
+          b = y / 57 + Math.sin(a * 0.94) * 0.83
+        const bend = noise(a + 31, b + 7) * 1.65
+        let n = 0
+        for (let f = 1; f <= 64; f *= 2)
+          n += noise((a + bend * 0.43) * f, (b - bend * 0.56) * f) / Math.pow(f, 0.76)
+        const d = Math.max(0, n - 0.85) ** 1.55
+        const t = noise(a * 0.63 + 19, b * 0.74)
+        const warm = Math.max(0, t - 0.44) * 2.2,
+          cool = 1 - warm
+        const edge = 1 - Math.min(1, Math.abs(n - 1.42) * 16)
+        const bright = seed === -1 ? 1.18 : 0.76
+        img.data[i] = 6 + (22 + 165 * warm) * d * bright + edge * 11
+        img.data[i + 1] = 10 + (34 + 100 * cool * cool) * d * bright + edge * 9
+        img.data[i + 2] = 29 + (136 + 51 * Math.sin(t * 3.14)) * d * bright + edge * 20
+        img.data[i + 3] = 154 + 52 * d
+      }
+    paint.putImageData(img, 0, 0)
+    dust = { seed, el }
+  }
+  // Crop the dust cloud to the frame so a tall display keeps its texture.
+  const scale = Math.max(v.width / dust.el.width, v.height / dust.el.height)
+  const w = dust.el.width * scale,
+    h = dust.el.height * scale
+  c.drawImage(dust.el, (v.width - w) / 2, (v.height - h) / 2, w, h)
+  const rng = random(3184 + seed)
+  for (let i = 0; i < (v.width * v.height) / 2230; i++) {
+    const x = rng() * v.width,
+      y = rng() * v.height
+    if (i % 11 === 0) aura(c, x, y, 6, i % 2 ? '#9fedff73' : '#ffe3b369')
+    if (i % 37 === 0) {
+      line(c, x - 2, y, x + 2, y, '#cffaff9f', 0.65)
+      line(c, x, y - 3, x, y + 3, '#cffaff9f', 0.65)
+    }
+    disc(c, x, y, 0.3 + rng() * 0.7, i % 3 ? '#f8f9ff99' : '#8fd0ffaa')
+  }
+  v.ambient?.push((time, fx) => {
+    const phase = time / 6.7 + seed * 0.23 + 1
+    const t = (phase % 1) * 7
+    if (t >= 1) return
+    const rng = random(1417 + Math.floor(phase))
+    const x = (0.28 + rng() * 0.62) * v.width - 196 * t
+    const y = (0.08 + rng() * 0.66) * v.height + 84 * t
+    fx.globalAlpha = Math.sin(t * Math.PI) * 0.78
+    const trail = fx.createLinearGradient(x, y, x + 70, y - 30)
+    trail.addColorStop(0, '#e1fbff')
+    trail.addColorStop(1, '#72ceff00')
+    line(fx, x, y, x + 70, y - 30, trail, 1.4)
+    aura(fx, x, y, 7, '#afffffbd')
+    disc(fx, x, y, 1.4, '#ffffff')
+  })
+}
+function ellipse(c, r, w, start, end, color, stroke) {
+  c.beginPath()
+  c.ellipse(0, 0, r, w, 0, start, end)
+  c.strokeStyle = color
+  c.lineWidth = stroke
+  c.stroke()
+}
+
+const suns = ['#ffac36', '#46caff', '#ff553a', '#bf70ff', '#ffdc70']
+const cores = ['#ffe453', '#a8f6ff', '#ff9060', '#ffbeff', '#fff6b8']
+function starCore(c, v, x, y, radius, id) {
+  const type = id % suns.length
+  const color = suns[type]
+  const r = radius * [1, 0.83, 1.12, 0.79, 0.95][type]
+  c.save()
+  c.translate(x, y)
+  aura(c, 0, 0, r * 6.1, color + '39')
+  aura(c, 0, 0, r * 2.8, color + '99')
+  aura(c, 0, 0, r * 1.5, cores[type] + 'bc')
+  const rng = random(2077 + id)
+  if (type === 1 || type === 3) {
+    c.save()
+    c.rotate(type === 1 ? 0.2 : -1.15)
+    for (const sign of [-1, 1]) {
+      shape(c, color + '88', [0, -r * 0.48], [sign * r * 3.6, 0], [0, r * 0.48])
+      shape(c, '#ffffffbb', [0, -r * 0.13], [sign * r * 2.8, 0], [0, r * 0.13])
+    }
+    c.restore()
+  }
+  for (let i = 0; i < 97; i++) {
+    c.rotate(tau / 97)
+    const h = 1.06 + Math.pow(rng(), 3) * 0.38
+    shape(
+      c,
+      i % 5 ? color + '59' : '#fffacf63',
+      [-r * 0.09, r * 0.93],
+      [0.05 * r, r * h],
+      [r * 0.08, r * 0.95],
+    )
+  }
+  const g = c.createRadialGradient(0, 0, 0, 0, 0, r)
+  g.addColorStop(0, '#fffff6')
+  g.addColorStop(0.58, cores[type])
+  g.addColorStop(0.91, color)
+  g.addColorStop(1, '#fffcc4')
+  disc(c, 0, 0, r, g, '#fffbd5', 1.5)
+  for (let i = 0; i < (r < 16 ? 38 : 310); i++) {
+    const a = rng() * tau,
+      d = Math.sqrt(rng()) * r * 0.985
+    disc(c, Math.cos(a) * d, Math.sin(a) * d, r * (0.007 + rng() * 0.031), i % 3 ? '#ffffde8c' : color + 'ae')
+  }
+  c.restore()
+  v.ambient?.push((time, fx) => {
+    fx.translate(x, y)
+    fx.scale(r, r)
+    for (let j = 0; j < 3; j++) {
+      const t = (time * 0.26 + j * 0.33) % 1
+      const rise = Math.sin(t * Math.PI)
+      fx.rotate(2.19 + id + time * 0.036)
+      fx.globalAlpha = rise * 0.85
+      fx.beginPath()
+      fx.moveTo(0.96, -0.24)
+      fx.bezierCurveTo(1 + rise * 0.69, -0.74, 1 + rise * 0.62, 0.45, 0.97, 0.19)
+      fx.strokeStyle = color + '77'
+      fx.lineWidth = 0.14
+      fx.stroke()
+      fx.strokeStyle = cores[type]
+      fx.lineWidth = 0.053
+      fx.stroke()
+      aura(fx, 1 + rise * 0.42, -0.19, 0.41, color + 'ac')
+    }
+  })
+}
+
+function singularity(c, v, x, y, size) {
+  c.save()
+  c.translate(x, y)
+  c.rotate(-0.19)
+  c.scale(size, size)
+  const rng = random(944)
+  aura(c, 0, 0, 265, '#874acd8a')
+  for (let i = 0; i < 80; i++) {
+    const a = rng() * tau,
+      r = 62 + rng() * 105
+    ellipse(c, r, r * 0.89, a, a + rng() * 0.23, '#dfa7ff49', 0.75)
+  }
+  aura(c, 0, 0, 109, '#ffab5df2')
+  // The far side of the disk bends up over the silhouette.
+  for (let i = 0; i < 40; i++) {
+    const r = 38 + rng() * 92
+    ellipse(c, r, r * 0.18, 0, tau, '#ffab5534', 2)
+    const start = Math.PI + rng() * 1.1
+    const end = tau - rng() * 1.1
+    ellipse(c, 48 + i * 0.86, 41 + i * 0.53, start, end, i % 3 ? '#ff9b426d' : '#ffefd180', 0.5 + rng())
+    ellipse(c, 43 + i * 0.34, 42 + i * 0.18, 0.25, Math.PI - 0.25, '#ff8e5447', 0.5)
+  }
+  for (let i = 0; i < 260; i++) {
+    const r = 46 + rng() * 95,
+      a = rng() * tau
+    ellipse(c, r, r * 0.15, a, a + rng() * 0.55, i % 3 ? '#ffb45295' : '#f7e3ca91', 0.52 + rng())
+  }
+  aura(c, 0, 0, 64, '#ffab4a')
+  disc(c, 0, 0, 41, '#05010f', '#ff6d33', 3)
+  disc(c, 0, 0, 38, '#010107', '#fff4d1', 2.4)
+  for (let i = 0; i < 17; i++)
+    ellipse(c, 65 + i * 3, 7 + i * 0.44, 0, Math.PI, i % 3 ? '#ffbd5ba9' : '#ffebc7bb', 2)
+  v.ambient?.push((time, fx) => {
+    fx.translate(x, y)
+    fx.rotate(-0.19)
+    fx.scale(size, size)
+    for (let i = 0; i < (size < 0.5 ? 14 : 53); i++) {
+      const r = 48 + ((i * 41) % 96)
+      const a = (i * 2.4 + time * (57 / r) ** 1.5) % tau
+      if (Math.sin(a) < 0 && Math.abs(Math.cos(a + 0.12) * r) < 44 + r * 0.12) continue
+      ellipse(
+        fx,
+        r,
+        r * 0.13,
+        a,
+        Math.min(a + 0.24, a > Math.PI ? tau : Math.PI),
+        i % 4 ? '#fff6bcc2' : '#ff803da0',
+        0.6 + (i % 3) * 0.65,
+      )
+      if (i % 6 === 0) aura(fx, r * Math.cos(a), r * 0.13 * Math.sin(a), 9, '#fff8d798')
+    }
+    for (let i = 0; i < 8; i++) {
+      const a = (time * 1.2 + i * 2.2) % Math.PI
+      ellipse(fx, 47 + i, 43 + i, Math.PI + a, Math.min(tau, Math.PI + a + 0.36), '#ffedba97', 1.7)
+    }
+  })
+  c.restore()
+}
+
+// A long jump fades into the lane. Only an actual arrival lights the far gate.
+function hyperspace(c, [x, y], [u, v], t, jump) {
+  const d = Math.hypot(u - x, v - y)
+  const f = Math.min(1, Math.max(0, (t - 0.15) / 0.67))
+  const head = (jump.transit ? 0.58 : 1) * d * f * f * (3 - 2 * f)
+  c.save()
+  c.translate(x, y)
+  c.rotate(Math.atan2(v - y, u - x))
+  const portal = (offset, progress) => {
+    if (progress <= 0 || progress >= 1) return
+    c.save()
+    c.translate(offset, 0)
+    c.globalAlpha = Math.sin(progress * Math.PI)
+    const r = 10 + progress * 34
+    aura(c, 0, 0, r * 1.35, jump.color + 'c9')
+    ellipse(c, r * 0.52, r, 0, tau, '#deffff', 2.2)
+    ellipse(c, r * 0.65, r * 1.15, 0, tau, jump.color, 1.3)
+    c.restore()
+  }
+  portal(0, t * 2.2)
+  if (!jump.transit) portal(d, (t - 0.62) / 0.38)
+  c.globalAlpha = Math.min(1, (1 - t) * 5, jump.transit ? (1 - f) * 5 : 1)
+  const tail = Math.max(0, head - d * 0.6)
+  const stream = c.createLinearGradient(tail, 0, head + 1, 0)
+  stream.addColorStop(0, jump.color + '00')
+  stream.addColorStop(0.8, jump.color)
+  stream.addColorStop(1, '#ffffff')
+  for (let i = 0; i < Math.min(jump.count, 6); i++) {
+    const offset = Math.ceil(i / 2) * (i % 2 ? -5 : 5)
+    const h = head - Math.abs(offset) * Math.sin(f * Math.PI) * 1.8
+    line(c, tail, offset, h, offset, stream, 2.4)
+    disc(c, h, offset, 2, '#fff')
+  }
+  aura(c, head, 0, 23, jump.color + 'c8')
+  c.restore()
+}
+
+return {disc,line,shape,aura,skyDust,ellipse,suns,starCore,singularity,hyperspace}
+})();
 const artModule=(()=>{
 // Orthographic diorama. Geometry is drawn back to front in local world units.
 // A tile is 100 units wide. The camera foreshortens north/south by 0.64.
@@ -9003,6 +9303,7 @@ const {
   occupation,
   tradeRoutes,
 } = engineModule
+const { skyDust, starCore, suns, singularity } = cosmosModule
 const { isCoast, workLevel } = economyModule
 const { miniature } = miniaturesModule
 const { tribes, boats, airborne, troops } = contentModule
@@ -13315,7 +13616,7 @@ function paintAmbient(ctx, view, time) {
   c.lineJoin = c.lineCap = 'round'
   for (const part of view.ambient) {
     c.save()
-    part(time / 1000)
+    part(time / 1000, ctx)
     c.restore()
   }
   c.restore()
@@ -13919,15 +14220,72 @@ function sky(ctx, w, h, space) {
     }
   }
 }
-const suns = ['#ffbd60', '#84e5ff', '#ff7968', '#eb8bff', '#ffeaaa']
+// Bound each surveyed system's influence by the bisectors to its neighbors.
+function territory(pts, owners, s, v) {
+  const radius = Math.min(144, v.k * 1.72)
+  for (const [id, owner] of owners.entries()) {
+    if (owner === -1) continue
+    const [x, y] = pts[id]
+    const tint = owner === -2 ? '#ff9b60' : faction(s.players[owner]).color
+    let edge = Array.from({ length: 24 }, (_, i) => [
+      Math.cos((i * tau) / 24) * radius,
+      Math.sin((i * tau) / 24) * radius,
+    ])
+    for (const [u, w] of pts) {
+      const dx = u - x,
+        dy = w - y
+      const limit = (dx * dx + dy * dy) / 2
+      if (!limit || limit > radius * radius * 2) continue
+      const dist = ([a, b]) => a * dx + b * dy - limit
+      const next = []
+      for (let i = 0; i < edge.length; i++) {
+        const a = edge[i],
+          b = edge[(i + 1) % edge.length]
+        const h = dist(a),
+          k = dist(b)
+        if (h <= 0) next.push(a)
+        if (h <= 0 !== k <= 0)
+          next.push([a[0] + ((b[0] - a[0]) * h) / (h - k), a[1] + ((b[1] - a[1]) * h) / (h - k)])
+      }
+      edge = next
+    }
+    group(x, y, 0.97, () => {
+      const fill = c.createRadialGradient(0, 0, 0, 0, 0, radius)
+      fill.addColorStop(0, tint + '63')
+      fill.addColorStop(0.68, tint + '26')
+      fill.addColorStop(1, tint + '10')
+      c.beginPath()
+      for (const p of edge) c.lineTo(...p)
+      c.closePath()
+      c.fillStyle = fill
+      c.fill()
+      c.strokeStyle = tint + '80'
+      if (owner === -2) c.setLineDash([4, 5])
+      c.lineWidth = 1.25
+      c.stroke()
+    })
+  }
+}
+function galaxyPoint(v, star) {
+  const [x, y] = v.rotated ? [-star.y, star.x] : [star.x, star.y]
+  return [v.x + x * v.k, v.y + y * v.k]
+}
 function paintGalaxy(ctx, s, v) {
   c = ctx
   v.jumpLabels = v.jumpPicker ? new Set() : null
-  let pts = s.stars.map((a) => [v.x + a.x * v.k, v.y + a.y * v.k])
+  const pts = s.stars.map((star) => galaxyPoint(v, star))
+  skyDust(c, v, -1)
+  const owners = s.stars.map((star) => star.known ? starOwner(s, star) : -1)
+  territory(pts, owners, s, v)
   for (let star of s.stars) {
     for (let i of star.links)
       if (i > star.id) {
         const highlight = star.id === v.star || i === v.star
+        const owner = owners[i]
+        if (owner >= 0 && owner === owners[star.id]) {
+          c.setLineDash([])
+          line([pts[star.id], pts[i]], faction(s.players[owner]).color + '57', 5)
+        }
         c.setLineDash(highlight ? [6, 5] : [3, 6])
         line([pts[star.id], pts[i]], highlight ? '#a1ffefaf' : '#b6bcf252', highlight ? 1.75 : 1.3)
       }
@@ -13967,7 +14325,7 @@ function paintGalaxy(ctx, s, v) {
     const route = v.jumpPicker?.routes[star.id]
     c.save()
     if (route?.block && !selected) c.globalAlpha = 0.42
-    let owner = starOwner(s, star),
+    let owner = owners[star.id],
       known = star.known
     let col = known ? suns[star.id % 5] : ['#6c83bc', '#ac9cdb', '#689bca', '#987abd'][star.id % 4],
       size = s.size === 'galaxy' ? 10 : 18
@@ -13978,27 +14336,28 @@ function paintGalaxy(ctx, s, v) {
     let color =
       known && owner >= 0 ? faction(s.players[owner]).color : known && owner === -2 ? '#ffb28c' : '#7486af'
     glow(x, y, size * 3.8, col + '73')
+    if (known && owner === -2) {
+      const holders = new Set()
+      for (const id of star.worlds)
+        for (const t of s.worlds[id].tiles)
+          if (t.seen && t.city && !t.city.offline) holders.add(t.city.owner)
+      let i = 0
+      for (const id of holders) {
+        const start = tau * i++ / holders.size
+        c.beginPath()
+        c.arc(x, y, size + 11, start, start + tau / holders.size - 0.16)
+        c.strokeStyle = faction(s.players[id]).color
+        c.lineWidth = 2.5
+        c.stroke()
+      }
+    }
     if (selected) disk(x, y, size + 14, size + 14, null, '#ffe6a4', 2.1)
     if (route && !route.block) disk(x, y, size + 13, size + 13, '#60fbd525', '#72fce1', 2)
     if (known) glow(x, y, size * 2.65, col + 'a2')
     const hole = star.kind === 'blackhole'
-    if (hole) {
-      group(x, y, size / 12, () => {
-        c.rotate(-0.36)
-        disk(0, 0, 20, 6, null, '#fe9759', 2.4)
-        disk(0, 0, 10, 10, '#030312', '#ffd18e', 1.7)
-        line(
-          [
-            [-16, 3],
-            [-5, 2],
-            [6, 2],
-            [16, 3],
-          ],
-          '#fff4cd',
-          1.7,
-        )
-      })
-    } else facet(x, y, size, size, col, 10)
+    if (hole) singularity(c, v, x, y, size / 40)
+    else if (known) starCore(c, v, x, y, size, star.id)
+    else facet(x, y, size, size, col, 10)
     if (known && !hole) {
       c.save()
       c.translate(x, y)
@@ -14307,7 +14666,7 @@ function titleScene(ctx, w, h) {
   })
 }
 
-return {step,surfaceTilt,pos,borderGeometry,citySize,paintVault,portrait,elevation,fogRim,tilePortrait,cityLabelOffset,paintAmbient,paintFires,paintBoard,unitScale,targetOffset,garrison,paintMover,sky,paintGalaxy,orbitScene,titleScene}
+return {step,surfaceTilt,pos,borderGeometry,citySize,paintVault,portrait,elevation,fogRim,tilePortrait,cityLabelOffset,paintAmbient,paintFires,paintBoard,unitScale,targetOffset,garrison,paintMover,sky,galaxyPoint,paintGalaxy,orbitScene,titleScene}
 })();
 const iconsModule=(()=>{
 const symbols = {
@@ -14912,7 +15271,163 @@ function play(kind, level = 1) {
 
 return {configure,fadeTheme,enableSound,contactMusic,theme,play}
 })();
+const stationsModule=(()=>{
+const { disc, line, shape, aura, ellipse } = cosmosModule
+
+const tau = Math.PI * 2
+const steel = '#89a9c7',
+  light = '#e8fbff',
+  shade = '#35496b',
+  dark = '#162641'
+
+// Project segmented collector bands on three inclined great circles.
+// The star is painted between the far and near hemispheres.
+function dyson(c, x, y, r, tint, progress, front) {
+  c.save()
+  c.translate(x, y)
+  c.scale(r / 20, r / 20)
+  const panels = []
+  for (let i = 0; i < 3; i++) {
+    const angle = (i * Math.PI) / 3 - 0.34
+    const cos = Math.cos(angle),
+      sin = Math.sin(angle)
+    function point(a, w) {
+      const u = Math.cos(a) * 26,
+        v = Math.sin(a) * 9 + w
+      return [u * cos - v * sin, u * sin + v * cos]
+    }
+    for (let j = 0; j < 24; j++) {
+      if (j < 12 !== front || ((j % 12) + 2 * i) / 16 >= progress) continue
+      const a = (j * tau) / 24,
+        b = a + tau / 24
+      panels.push({ point, a, b, j, z: Math.sin((a + b) / 2) })
+    }
+  }
+  for (const { point, a, b, j, z } of panels.sort((p, q) => p.z - q.z)) {
+    const d = 1.4 + Math.abs(z) * 0.6
+    const [x, y] = point(a, -d),
+      [u, v] = point(b, -d)
+    shape(c, dark, [x, y], [u, v], point(b, d), point(a, d))
+    shape(
+      c,
+      front ? shade : '#213455',
+      point(a + 0.015, -d),
+      point(b - 0.015, -d),
+      point(b - 0.015, 0.6),
+      point(a + 0.015, 0.6),
+    )
+    line(c, x, y, u, v, front ? light : steel, 0.85)
+    line(c, ...point(a, d - 0.6), ...point(b, d - 0.6), tint, 0.86)
+    if (j % 3 === 0) {
+      line(c, x, y, ...point(a, d), steel, 1.5)
+      disc(c, ...point(a, 0), 1.12, light)
+    }
+  }
+  c.restore()
+}
+
+function tower(c, x, y, w, h, col, trim) {
+  const z = y - h,
+    d = w * 0.47
+  shape(c, col, [x - w, z], [x, z + d], [x, y + d], [x - w, y])
+  shape(c, shade, [x, z + d], [x + w, z], [x + w, y], [x, y + d])
+  shape(c, light, [x - w, z], [x, z - d], [x + w, z], [x, z + d])
+  line(c, x - w, z + 1.5, x, z + d + 1.5, trim, 1.4)
+  line(c, x, z + d + 1.5, x + w, z + 1.5, trim, 1.4)
+}
+
+function extractor(c, tint, progress) {
+  c.save()
+  c.translate(12, -11)
+  c.scale(progress, progress)
+  line(c, -10, 12, -5, 0, dark, 5)
+  line(c, -10, 12, -5, 0, '#ffb33d', 2)
+  tower(c, 0, 6, 16, 6, '#c37b37', tint)
+  for (const i of [-1, 1]) {
+    line(c, i * 9, -2, i * 19, 4, dark, 5)
+    line(c, i * 9, -3, i * 19, 3, '#ffc75d', 2)
+    tower(c, i * 17, 6, 3, 6, steel, tint)
+  }
+  tower(c, 0, 0, 8, 7, steel, dark)
+  for (const i of [-1, 1]) {
+    tower(c, i * 6, -2, 3.8, i === -1 ? 14 : 10, '#f7a43d', dark)
+    tower(c, i * 6, 5, 3, 6, '#ffce77', shade)
+  }
+  tower(c, 0, 1, 4, 8, steel, tint)
+  line(c, 0, -8, 0, -19, dark, 1.7)
+  disc(c, 0, -19, 1.7, tint)
+  c.restore()
+}
+
+function bastion(c, tint, built, progress) {
+  c.save()
+  c.rotate(-0.13)
+  aura(c, 0, 0, 33, tint + '55')
+  ellipse(c, 13, 16, 0, tau, dark, 7)
+  ellipse(c, 12, 16, 0, tau, steel, 4)
+  ellipse(c, 10, 14, 0, tau, tint, 1.4)
+  if (built) {
+    aura(c, 0, 0, 16, tint + 'bf')
+    for (let i = 0; i < 3; i++) ellipse(c, 3 + i * 2, 5 + i * 3, 0, tau, tint + '8d', 1)
+    shape(c, light, [0, -11], [2, 0], [0, 11], [-2, 0])
+    c.scale(progress, progress)
+    for (const side of [-1, 1]) {
+      tower(c, side * 14, 9, 6, 19, steel, tint)
+      tower(c, side * 14, -10, 4, 8, shade, tint)
+      tower(c, side * 10, 14, 5, 8, shade, '#ffb04d')
+    }
+    tower(c, 0, 19, 10, 6, shade, tint)
+  } else {
+    for (const i of [-1, 1]) tower(c, i * 12, 6, 4, 9, shade, steel)
+  }
+  c.restore()
+}
+
+function relic(c, site) {
+  const tint = site.remaining ? ['#bf95ff', '#67f5ff', '#ff9947', '#7affe2'][site.variant] : '#79859a'
+  aura(c, 0, 0, 39, tint + '82')
+  c.rotate([-0.46, 0.14, 0.38, -0.1][site.variant])
+  if (site.variant === 1 || site.variant === 3) {
+    for (const i of site.variant === 1 ? [0] : [-1, 1, 0]) {
+      const x = i * 13,
+        size = i ? 12 : 21,
+        w = site.variant === 1 ? 15 : 6
+      shape(c, shade, [x - w, 0], [x, -size], [x + w, 0], [x, size])
+      shape(c, steel, [x - w, 0], [x, -size], [x, 4])
+      shape(c, dark, [x - w, 0], [x, size], [x, 4])
+      line(c, x, -size, x + w, 0, tint, 1.8)
+      line(c, x - w, 0, x, 4, tint, 1.7)
+    }
+  }
+  const wide = site.variant === 2
+  if (wide) c.rotate(-0.65)
+  for (let i = 0; i < 10; i++) {
+    if ((site.variant === 3 && i % 2) || (!site.remaining && i % 3 === 1)) continue
+    const a = (i * tau) / 10,
+      b = a + 0.54
+    const rx = wide ? 24 : 15,
+      ry = wide ? 9 : 23
+    ellipse(c, rx + 1, ry + 1, a, b, dark, 7)
+    ellipse(c, rx, ry, a, b, steel, 4.6)
+    ellipse(c, rx - 2, ry - 2, a, b, shade, 3)
+    ellipse(c, rx - 3, ry - 3, a, b, tint, 1.4)
+    if (i % 2 === 0) disc(c, rx * Math.cos(a), ry * Math.sin(a), 1.6, light)
+  }
+  if (wide) {
+    ellipse(c, 13, 17, 0, tau, shade, 4)
+    ellipse(c, 12, 16, 0, tau, tint, 1.9)
+  }
+  if (site.remaining) {
+    aura(c, 0, 0, 14, tint)
+    shape(c, light, [0, -10], [2, -2], [7, 0], [2, 2], [0, 10], [-2, 2], [-7, 0], [-2, -2])
+  }
+}
+
+return {dyson,extractor,bastion,relic}
+})();
 const systemModule=(()=>{
+const { disc, line, shape, aura, ellipse, skyDust, starCore, singularity } = cosmosModule
+const { dyson, extractor, bastion, relic } = stationsModule
 const { shipClasses } = contentModule
 const { pitch, systemRadius } = sectorsModule
 const { surfaceTilt } = artModule
@@ -14956,8 +15471,8 @@ const tau = Math.PI * 2
 const gold = '#ffdc7b',
   ready = '#72fce1',
   danger = '#ff7363'
-const suns = ['#ffb639', '#55caff', '#ff584f', '#cd71ff', '#ffd862']
 const sunRadius = 35
+const siteRadius = { solar: sunRadius, relic: 29, mine: 18, belt: 18, battery: 22 }
 const spheres = [
   ['#195bc1', '#61e1f4', '#1d9993', '#b1ed74'],
   ['#b04555', '#ffc67e', '#77334d', '#ff9150'],
@@ -14995,98 +15510,6 @@ function unproject(v, x, y) {
   return { x: dx + dy, y: dy - dx }
 }
 
-function disc(c, x, y, r, fill, edge, width = 1) {
-  c.beginPath()
-  c.arc(x, y, r, 0, tau)
-  if (fill) {
-    c.fillStyle = fill
-    c.fill()
-  }
-  if (edge) {
-    c.strokeStyle = edge
-    c.lineWidth = width
-    c.stroke()
-  }
-}
-function line(c, x, y, u, v, color, width = 1) {
-  c.beginPath()
-  c.moveTo(x, y)
-  c.lineTo(u, v)
-  c.lineWidth = width
-  c.strokeStyle = color
-  c.stroke()
-}
-function shape(c, color, ...pts) {
-  c.beginPath()
-  for (const [i, p] of pts.entries()) c[i ? 'lineTo' : 'moveTo'](...p)
-  c.closePath()
-  c.fillStyle = color
-  c.fill()
-}
-function aura(c, x, y, r, tint) {
-  const glow = c.createRadialGradient(x, y, 0, x, y, r)
-  glow.addColorStop(0, tint)
-  glow.addColorStop(1, tint.slice(0, 7) + '00')
-  disc(c, x, y, r, glow)
-}
-// Static value noise gives the dust clouds depth without adding animation.
-// Keep only the latest texture in memory. No map state lives on this canvas.
-let dust
-function skyDust(c, v, seed) {
-  const doc = c.canvas.ownerDocument
-  if (!doc) return
-  if (dust?.seed !== seed) {
-    const el = doc.createElement('canvas')
-    const w = (el.width = 480),
-      h = (el.height = 300)
-    const paint = el.getContext('2d'),
-      img = paint.createImageData(w, h),
-      rng = random(132 + seed * 131)
-    const field = Float32Array.from({ length: 65536 }, rng)
-    const mix = (a, b, f) => a + (b - a) * f * f * (3 - 2 * f)
-    const noise = (x, y) => {
-      const ix = Math.floor(x),
-        iy = Math.floor(y),
-        i = ix + iy * 256
-      const row = (k) => mix(field[k & 65535], field[(k + 1) & 65535], x - ix)
-      return mix(row(i), row(i + 256), y - iy)
-    }
-    for (let y = 0, i = 0; y < h; y++)
-      for (let x = 0; x < w; x++, i += 4) {
-        const a = x / 58,
-          b = y / 49 + Math.sin(a * 0.9) * 0.65
-        let n = 0
-        for (let f = 1; f <= 32; f *= 2) n += noise(a * f, b * f) / Math.pow(f, 0.7)
-        const d = Math.max(0, n - 0.83),
-          t = noise(a * 0.35, b * 0.48)
-        img.data[i] = 6 + 38 * t * d
-        img.data[i + 1] = 12 + 112 * d * (1 - t * 0.8)
-        img.data[i + 2] = 29 + 88 * d
-        img.data[i + 3] = 138 + 50 * d
-      }
-    paint.putImageData(img, 0, 0)
-    dust = { seed, el }
-  }
-  // Crop the dust cloud to the frame so a tall display keeps its texture.
-  const scale = Math.max(v.width / dust.el.width, v.height / dust.el.height)
-  const w = dust.el.width * scale,
-    h = dust.el.height * scale
-  c.drawImage(dust.el, (v.width - w) / 2, (v.height - h) / 2, w, h)
-  const rng = random(3184 + seed)
-  for (let i = 0; i < (v.width * v.height) / 3450; i++) {
-    const x = rng() * v.width,
-      y = rng() * v.height
-    if (i % 11 === 0) aura(c, x, y, 4, i % 2 ? '#9fedff73' : '#ffe3b369')
-    disc(c, x, y, 0.3 + rng() * 0.7, i % 3 ? '#f8f9ff99' : '#8fd0ffaa')
-  }
-}
-function ellipse(c, r, w, start, end, color, stroke) {
-  c.beginPath()
-  c.ellipse(0, 0, r, w, 0, start, end)
-  c.strokeStyle = color
-  c.lineWidth = stroke
-  c.stroke()
-}
 function orbitalTracks(c, v, bodies, sites, seed) {
   c.save()
   c.translate(v.x, v.y)
@@ -15128,6 +15551,26 @@ function orbitalTracks(c, v, bodies, sites, seed) {
     }
   }
   c.restore()
+  const rocks = (time, fx) => {
+    for (let i = 0; i < 92; i++) {
+      const d = 432 + ((i * 37) % 41)
+      const angle = i * 2.4 + time * 0.023 * (452 / d) ** 1.5
+      const x = v.x + Math.cos(angle) * d * v.k,
+        y = v.y + Math.sin(angle) * d * v.k * surfaceTilt
+      if (x < -10 || y < -10 || x > v.width + 10 || y > v.height + 10) continue
+      if (v.labels?.some((q) => Math.abs(q.x - x) < q.half && Math.abs(q.y - y) < 9)) continue
+      const r = Math.max(0.8, Math.min(v.k, 1.5) * (1.4 + (i % 5) * 0.72))
+      fx.save()
+      fx.translate(x, y)
+      fx.rotate(i + time * (0.14 + (i % 4) * 0.21))
+      shape(fx, '#a08e7b', [-r, 0], [-0.65 * r, -r], [r, -0.7 * r], [1.3 * r, 0], [0, r])
+      shape(fx, '#ffe5bebb', [-r, 0], [-0.65 * r, -r], [r, -0.7 * r], [0, 0])
+      shape(fx, '#514764', [0, 0], [1.3 * r, 0], [0, r])
+      fx.restore()
+    }
+  }
+  if (v.ambient) v.ambient.push(rocks)
+  else rocks(0, c)
 }
 
 // Cancel shared edges in integer coordinates. Trace the remaining contours
@@ -15177,47 +15620,16 @@ function patch(c, v, sectors, fill, stroke) {
   c.stroke()
 }
 
-function starCore(c, x, y, r, color) {
-  c.save()
-  c.translate(x, y)
-  aura(c, 0, 0, r * 6.1, color + '39')
-  aura(c, 0, 0, r * 2.8, color + '99')
-  aura(c, 0, 0, r * 1.5, '#fff2b4bc')
-  const rng = random(2077)
-  for (let i = 0; i < 97; i++) {
-    c.rotate(tau / 97)
-    const h = 1.06 + Math.pow(rng(), 3) * 0.38
-    shape(
-      c,
-      i % 5 ? color + '59' : '#fffacf63',
-      [-r * 0.09, r * 0.93],
-      [0.05 * r, r * h],
-      [r * 0.08, r * 0.95],
-    )
-  }
-  const g = c.createRadialGradient(0, 0, 0, 0, 0, r)
-  g.addColorStop(0, '#fffbd2')
-  g.addColorStop(0.65, '#ffe677')
-  g.addColorStop(0.91, color)
-  g.addColorStop(1, '#fffcc4')
-  disc(c, 0, 0, r, g, '#fffbd5', 1.5)
-  for (let i = 0; i < 410; i++) {
-    const a = rng() * tau,
-      d = Math.sqrt(rng()) * r * 0.985
-    disc(c, Math.cos(a) * d, Math.sin(a) * d, r * (0.007 + rng() * 0.031), i % 3 ? '#ffffde8c' : color + 'ae')
-  }
-  c.restore()
-}
 // Each globe faces the actual location of the sun, including in portrait.
-function globe(c, id, x, y, r, sx, sy, barren = false) {
-  const [deep, lit, shadow, land] = barren
-    ? ['#665148', '#fed5a3', '#a17b66', '#ad8f76']
-    : spheres[id ? (id + 1) % spheres.length : 0]
+function globe(c, id, x, y, r, sx, sy, biome, cities = [], ambient) {
+  const barren = biome == null
+  const [deep, lit, shadow, land] = barren ? ['#665148', '#fed5a3', '#a17b66', '#ad8f76'] : spheres[biome]
   const ringed = !barren && id % 2 === 1
   const rng = random(1632 + 177 * id)
   c.save()
   c.translate(x, y)
-  aura(c, 0, 0, r * 1.96, lit + '4a')
+  aura(c, 0, 0, r * 1.96, lit + '54')
+  aura(c, 0, 0, r * 1.33, lit + 'd7')
   const rings = (a) => {
     c.save()
     c.rotate(-0.31)
@@ -15243,37 +15655,70 @@ function globe(c, id, x, y, r, sx, sy, barren = false) {
       disc(c, a - size * 0.24, b - size * 0.26, size * 0.95, '#483b32')
     }
   } else {
-    c.rotate(-0.22)
-    for (const [cx, cy, size] of [
-      [-0.54, -0.4, 0.59],
-      [0.62, 0.37, 0.51],
-      [0.52, -0.46, 0.36],
-      [-0.32, 0.57, 0.32],
-    ]) {
+    c.save()
+    c.rotate(id * 1.71 - 0.22)
+    const islands = biome === 3 ? 14 : biome === 4 ? 9 : 6
+    for (let i = 0; i < islands; i++) {
+      const axis = i * 2.4,
+        d = 0.2 + rng() * 0.92
+      const cx = Math.cos(axis) * d,
+        cy = Math.sin(axis) * d
+      const size = (biome === 3 ? 0.19 : biome === 1 ? 0.62 : 0.43) * (0.71 + rng())
       const edge = []
-      for (let n = 0; n < 17; n++) {
-        const a = (n * tau) / 17,
-          rad = (0.32 + 0.84 * rng()) * size
-        edge.push([cx + Math.cos(a) * rad, cy + Math.sin(a) * rad])
+      for (let n = 0; n < 14; n++) {
+        const a = (n * tau) / 14,
+          rad = (0.4 + 0.72 * rng()) * size
+        edge.push([cx + Math.cos(a) * rad, cy + Math.sin(a) * rad * 0.85])
       }
+      shape(c, shadow, ...edge)
       for (let n = 0; n < edge.length; n++)
-        shape(c, n % 3 ? land : shadow, edge[n], edge[(n + 1) % edge.length], [cx, cy])
+        if (rng() < 0.71) shape(c, land, edge[n], edge[(n + 1) % edge.length], [cx, cy])
     }
-    shape(
-      c,
-      '#dbfaffed',
-      [-1, -0.93],
-      [-0.35, -0.77],
-      [0.06, -0.82],
-      [0.52, -0.7],
-      [1, -0.89],
-      [0.2, -1.4],
-      [-0.4, -1.4],
-    )
-    for (let i = 0; i < 19; i++) {
-      const u = rng() * 2 - 1,
-        v = rng() * 1.75 - 0.87
-      shape(c, '#f2ffff80', [u - 0.22, v], [u + 0.32, v], [u + 0.13, v - 0.072], [u - 0.11, v - 0.044])
+    c.restore()
+    c.rotate(-0.22)
+    if (biome !== 1)
+      shape(
+        c,
+        '#dbfaffed',
+        [-1, -0.93],
+        [-0.35, -0.77],
+        [0.06, -0.82],
+        [0.52, -0.7],
+        [1, -0.89],
+        [0.2, -1.4],
+        [-0.4, -1.4],
+      )
+    const clouds = (time, fx) => {
+      const rng = random(92 + id)
+      for (let i = 0; i < 14; i++) {
+        const u = ((rng() * 2.8 + time * (0.045 + 0.02 * (i % 3))) % 2.8) - 1.4
+        const h = rng() * 1.66 - 0.83
+        const lit = (u * (sx - x) + h * (sy - y)) / Math.hypot(sx - x, sy - y)
+        fx.globalAlpha = Math.max(0.08, 0.38 + lit * 0.44)
+        shape(
+          fx,
+          biome === 1 ? '#ffe4a6' : '#eeffff',
+          [u - 0.25, h],
+          [u + 0.31, h],
+          [u + 0.09, h - 0.054],
+          [u, h - 0.097],
+          [u - 0.12, h - 0.056],
+        )
+      }
+    }
+    if (ambient) {
+      ambient.push((time, fx) => {
+        fx.translate(x, y)
+        fx.scale(r, r)
+        disc(fx, 0, 0, 0.98)
+        fx.clip()
+        fx.rotate(-0.22)
+        clouds(time, fx)
+      })
+    } else {
+      c.save()
+      clouds(0, c)
+      c.restore()
     }
     c.rotate(0.22)
   }
@@ -15291,13 +15736,61 @@ function globe(c, id, x, y, r, sx, sy, barren = false) {
   rim.addColorStop(0, lit + '00')
   rim.addColorStop(1, lit + '52')
   disc(c, 0, 0, 1, rim)
+  c.rotate(a)
+  for (const { i, city } of cities) {
+    const rng = random(i * 51 + id + 13)
+    const lat = rng() * 2.2 - 1.1
+    const d = 0.54 + rng() * 0.22
+    const u = -Math.cos(lat) * d,
+      h = Math.sin(lat) * d
+    aura(c, u, h, Math.min(0.6, 0.19 + city.level * 0.058), '#ffa92b99')
+    for (let j = 0; j < Math.min(28, 2 + city.level * 3); j++) {
+      const angle = j * 2.4,
+        distance = rng() * Math.sqrt(j) * 0.08
+      const size = (j ? 0.57 : 1) * Math.max(0.04, 0.95 / r)
+      disc(
+        c,
+        u + Math.cos(angle) * distance,
+        h + Math.sin(angle) * distance,
+        size,
+        j % 3 ? '#ffad48' : '#fff8ad',
+      )
+    }
+  }
   c.restore()
   ellipse(c, r, r, a - 1.15, a + 1.15, lit, 1.4)
+  const development = cities.reduce((n, t) => n + t.city.level, 0)
+  if (development >= 3) {
+    c.save()
+    c.rotate(a + Math.PI)
+    for (let i = 0; i < Math.min(11, development - 1); i++) {
+      c.save()
+      c.rotate((i % 2 ? -1 : 1) * Math.ceil(i / 2) * 0.17)
+      const h = 1.09 + Math.min(0.26, development * 0.032) * (i % 3 ? 0.4 : 1)
+      c.scale(r, r)
+      shape(c, '#879ec9', [0.94, -0.085], [h, -0.074], [h, 0], [0.93, 0.02])
+      shape(c, '#243556', [0.93, 0.02], [h, 0], [h - 0.04, 0.067], [0.96, 0.076])
+      shape(c, '#e2ffff', [h, -0.074], [h, 0], [h - 0.04, 0.067], [h - 0.04, -0.023])
+      for (let j = 1; j < h - 0.055; j += 0.061)
+        line(c, j, -0.062, j, 0.03, j < 1.05 ? gold : '#77ecff', 0.027)
+      if (i % 3 === 0) {
+        line(c, h - 0.02, -0.02, h + 0.076, -0.02, '#c6ecff', 0.025)
+        disc(c, h + 0.076, -0.02, 0.028, gold)
+      }
+      c.restore()
+    }
+    c.restore()
+  }
   if (ringed) rings(0)
   c.restore()
 }
-function worldGlobe(c, w, x, y, r, focus, drones, lances, sx, sy) {
-  globe(c, w.id, x, y, r, sx, sy)
+function worldGlobe(c, v, w, x, y, r, focus, sx, sy) {
+  const cities = w.tiles.filter((t) => t.seen && t.city && !t.city.offline)
+  const drones = cities.some((t) => t.city.sentries),
+    lances = cities.some((t) => t.city.lances)
+  const water = w.tiles.filter((t) => t.type === 'water').length / w.tiles.length
+  const biome = !w.id ? 0 : water > 0.46 ? 3 : water < 0.19 ? 1 : (w.id + 1) % spheres.length
+  globe(c, w.id, x, y, r, sx, sy, biome, cities, v.ambient)
   c.save()
   c.translate(x, y)
   if (focus) {
@@ -15318,46 +15811,30 @@ function worldGlobe(c, w, x, y, r, focus, drones, lances, sx, sy) {
     }
   c.restore()
 }
-function singularity(c, x, y, size) {
+function assembly(c, v, x, y, r, kind, id) {
+  const progress = v.construction?.[kind] === id ? v.construction.progress : 1
+  if (progress >= 1) return 1
+  const ring = (0.7 + progress) * r
   c.save()
   c.translate(x, y)
-  c.rotate(-0.19)
-  c.scale(size, size)
-  const rng = random(944)
-  aura(c, 0, 0, 192, '#874acd8a')
-  aura(c, 0, 0, 109, '#ffab5df2')
-  // The far side of the disk bends up over the silhouette.
-  for (let i = 0; i < 40; i++) {
-    const r = 38 + rng() * 92
-    ellipse(c, r, r * 0.18, 0, tau, '#ffab5534', 2)
-    ellipse(c, 50 + i * 0.68, 40 + i * 0.43, Math.PI, tau, '#ffb97833', 2)
+  c.rotate(progress * 2)
+  c.globalAlpha = Math.sin(progress * Math.PI)
+  for (let i = 0; i < 6; i++) {
+    c.rotate(tau / 6)
+    ellipse(c, ring, ring, 0, 0.73, '#a1fffa', 2)
+    line(c, ring, 0, r * (2.4 - progress), 0, '#b8fffa', 1)
+    disc(c, ring, 0, 2, '#ffffff')
   }
-  for (let i = 0; i < 260; i++) {
-    const r = 46 + rng() * 95,
-      a = rng() * tau
-    ellipse(c, r, r * 0.15, a, a + rng() * 0.55, i % 3 ? '#ffb45295' : '#f7e3ca91', 0.52 + rng())
-  }
-  aura(c, 0, 0, 64, '#ffab4a')
-  disc(c, 0, 0, 38, '#010107', '#fff4d1', 2.4)
-  for (let i = 0; i < 17; i++)
-    ellipse(c, 65 + i * 3, 7 + i * 0.44, 0, Math.PI, i % 3 ? '#ffbd5ba9' : '#ffebc7bb', 2)
   c.restore()
+  return 1 - (1 - progress) ** 2
 }
-function panel(c, col) {
-  c.save()
-  c.translate(14, -11)
-  c.rotate(0.35)
-  for (let d of [-1, 1]) {
-    c.fillStyle = '#40699f'
-    c.fillRect(6 * d, -4, 9 * d, 8)
-    line(c, 5 * d, -4, 15 * d, -4, col, 1.8)
-    line(c, 5 * d, 4, 15 * d, 4, '#193752', 1.8)
-    line(c, 10 * d, -4, 10 * d, 4, '#bdd2fa', 0.8)
-  }
-  disc(c, 0, 0, 5, '#24436a', col, 2)
-  c.restore()
+function solarArt(c, v, x, y, radius, id, owner, progress) {
+  const tint = owner ? danger : ready
+  if (owner != null) dyson(c, x, y, radius, tint, progress, false)
+  starCore(c, v, x, y, radius, id)
+  if (owner != null) dyson(c, x, y, radius, tint, progress, true)
 }
-function siteArt(c, site, x, y, r, focus, sx, sy) {
+function siteArt(c, site, x, y, r, focus, sx, sy, progress) {
   const built = site.owner != null
   const col = built ? (site.owner === 0 ? ready : danger) : '#c3daed'
   c.save()
@@ -15366,26 +15843,10 @@ function siteArt(c, site, x, y, r, focus, sx, sy) {
     aura(c, 0, 0, r * 2.7, '#ffb44381')
     disc(c, 0, 0, r + 6, null, gold, 1.7)
   }
-  if (site.kind === 'mine') globe(c, site.id, 0, 0, r, sx - x, sy - y, true)
+  if (site.kind === 'mine') globe(c, site.id, 0, 0, r, sx - x, sy - y)
   c.scale(r / 20, r / 20)
-  if (site.kind === 'relic') {
-    const tint = site.remaining ? ['#af9afd', '#4fe9fa', '#ff944d', '#7affe2'][site.variant] : '#6b718a'
-    c.rotate(-0.52 + site.variant * 0.65)
-    aura(c, 0, 0, 38, tint + '7a')
-    if (site.variant === 1) shape(c, '#324b78', [0, -21], [18, -2], [0, 17], [-16, -3])
-    if (site.variant === 2) ellipse(c, 23, 8, 0, tau, tint, 3)
-    if (site.variant === 3) for (let j = -1; j <= 1; j++) line(c, j * 7, -22, j * 7, 22, tint, 2)
-    for (const angle of [0.18, 1.11, 1.94, 2.75, 4.13, 5.18]) {
-      ellipse(c, 13, 21, angle, angle + 0.72, '#445578', 7)
-      ellipse(c, 12, 20, angle, angle + 0.72, '#8896b7', 4)
-      ellipse(c, 10, 18, angle, angle + 0.69, tint, 1.8)
-    }
-    if (site.remaining) {
-      aura(c, 0, 0, 13, '#c293ffcf')
-      disc(c, 0, 0, 3, '#e9d4ff')
-    }
-    for (let i = 0; i < 6; i++) disc(c, 16 + (i % 2) * 4, -14 + i * 4, i % 2 ? 1 : 2, '#9eabc9')
-  } else if (site.kind === 'belt') {
+  if (site.kind === 'relic') relic(c, site)
+  else if (site.kind === 'belt') {
     const tone = site.remaining ? '#ffe49b' : '#8694a9'
     const points = [
       [-19, 0],
@@ -15414,23 +15875,32 @@ function siteArt(c, site, x, y, r, focus, sx, sy) {
       disc(c, a, b, 3, '#5b4d40')
       if (site.remaining) shape(c, tone, [a - 3, b], [a, b - 6], [a + 3, b - 1], [a, b + 2])
     }
-  } else if (site.kind === 'battery') {
-    aura(c, 0, 0, 32, col + '65')
-    for (let i = 0; i < 3; i++) {
-      c.rotate(tau / 3)
-      shape(c, '#476489', [-8, 8], [-4, 19], [4, 19], [8, 8])
-      line(c, -3, 18, 3, 18, col, 3)
-      line(c, 0, 12, 0, 6, '#a2aec3', 3)
-    }
-    disc(c, 0, 0, 11, '#132546', '#93b3d5', 2)
-    shape(c, col, [-6, -5], [0, -7], [6, -5], [5, 3], [0, 8], [-5, 3])
-  }
-  if (built && site.kind !== 'battery') panel(c, col)
+  } else if (site.kind === 'battery') bastion(c, col, built, progress)
+  else if (built && site.kind === 'mine') extractor(c, col, progress)
   c.restore()
 }
-// A faceted hull floats above its footprint. The two engine plumes and
-// the keel remain readable against the planet and the nebula at map scale.
-function shipToken(c, x, y, r, f, p, focused, attackable, target, facing) {
+function jets(c, f, tint, time) {
+  if (f.kind === 'hexeract') {
+    c.rotate(time * 0.48)
+    for (let j = 0; j < 3; j++) {
+      c.rotate(tau / 3)
+      ellipse(c, 22, 22, 0, 1.25, tint, 1.05)
+      disc(c, 22, 0, 1.7, '#ffffff')
+    }
+    return
+  }
+  const pod = f.kind === 'lander' ? 11 : 7
+  const x = f.kind === 'lander' ? -10 : -14
+  for (const side of [-1, 1]) {
+    const y = pod * side
+    const trail = f.spent ? 3 : 11 + 2 * Math.sin(10 * time + side + (f.id ?? 0))
+    const fire = f.hp < f.max * 0.45 && side === 1 ? '#ff793c' : tint
+    aura(c, x - 2, y, 10, fire + 'b0')
+    shape(c, fire + 'ba', [x, y - 3.3], [x - trail * 1.4, y], [x, y + 3.3])
+    shape(c, '#eeffff', [x, y - 1.7], [x - trail * 0.9, y], [x, y + 1.7])
+  }
+}
+function shipToken(c, x, y, r, f, p, focused, attackable, target, facing, ambient) {
   const side = f.owner ? danger : ready
   const { color, dark } = faction(p)
   c.save()
@@ -15445,14 +15915,35 @@ function shipToken(c, x, y, r, f, p, focused, attackable, target, facing) {
   c.save()
   c.rotate(facing)
   c.scale(r / 20, r / 20)
-  if (f.spent) c.globalAlpha = 0.72
+  const damaged = f.hp < f.max * 0.75
+  const critical = f.hp < f.max * 0.45
+  if (f.spent) c.globalAlpha *= 0.72
+  if (ambient)
+    ambient.push((time, fx) => {
+      fx.translate(x, y)
+      fx.rotate(facing)
+      fx.scale(r / 20, r / 20)
+      jets(fx, f, side, time)
+      if (critical) {
+        for (let i = 0; i < 5; i++) {
+          const k = (time * 1.3 + 0.2 * i) % 1
+          fx.globalAlpha = 1 - k
+          disc(fx, -6 - k * 22, 5 - k * (5 + 3 * i), 1.4 + k * 3, i % 2 ? '#fbb052' : '#472e46')
+        }
+      }
+    })
+  else {
+    c.save()
+    jets(c, f, side, 0)
+    c.restore()
+  }
   if (f.kind === 'hexeract') {
     aura(c, 0, 0, 36, '#982fffcc')
     // Three projections of a folded hull around a bright central core.
     for (let i = 0; i < 3; i++) {
       c.rotate(tau / 3)
-      shape(c, '#49329d', [0, -7], [24, 0], [0, 7], [-8, 0])
-      shape(c, '#b895ff', [0, -7], [24, 0], [-8, 0])
+      shape(c, dark, [0, -7], [24, 0], [0, 7], [-8, 0])
+      shape(c, color, [0, -7], [24, 0], [-8, 0])
       shape(c, '#503884', [0, -5], [15, 0], [-7, 0])
       line(c, 7, 3, 22, 0, '#5dffff', 1.6)
       ellipse(c, 21, 8, 0, tau, '#bcadffcc', 1)
@@ -15470,38 +15961,63 @@ function shipToken(c, x, y, r, f, p, focused, attackable, target, facing) {
     }
     disc(c, 0, 0, 3.6, '#fff')
   } else if (f.kind === 'lander') {
+    // A short cargo fuselage cradled by two gold landing pods.
+    shape(c, '#0a1530', [-13, -9], [6, -11], [19, -5], [19, 5], [6, 11], [-13, 9])
     for (const d of [-1, 1]) {
-      shape(c, side + 'a0', [-10, 4 * d], [-36, 10 * d], [-12, 12 * d])
-      shape(c, dark, [17, 0], [-17, 14 * d], [-8, 0])
-      shape(c, '#ffc360', [17, 0], [-13, 10 * d], [-6, 0])
-      line(c, -10, 9 * d, -5, 3 * d, '#fff7bb', 2)
-    }
-    shape(c, '#d6efff', [-8, -4], [21, 0], [-8, 4])
-    disc(c, 0, 0, 3.5, dark, side, 1)
-  } else {
-    shape(c, '#040e20d9', [-20, -13], [24, 2], [-16, 14], [-10, 4])
-    for (const sign of [-1, 1]) {
       c.save()
-      c.scale(1, sign)
-      const trail = f.spent ? 20 : 33
-      shape(c, side + '6f', [-11, 3], [-trail, 7], [-12, 9])
-      shape(c, '#dcffff', [-11, 5], [-trail + 6, 7], [-11, 8])
-      shape(c, dark, [-18, 13], [-8, 1], [12, 0], [2, 6])
-      shape(c, color, [-18, 11], [-9, 1], [13, 0], [-4, 6])
-      shape(c, '#a6e5ff', [-17, 10], [-10, 3], [1, 3])
-      line(c, -13, 6, -16, 10, side, 2)
+      c.scale(1, d)
+      shape(c, dark, [-12, 4], [12, 5], [6, 15], [-10, 16])
+      shape(c, '#f09037', [-11, 9], [4, 7], [13, 11], [6, 15], [-10, 15])
+      shape(c, '#ffde77', [-11, 8], [6, 6], [13, 11], [-11, 11])
+      shape(c, '#334465', [-12, 8], [-6, 8], [-6, 14], [-12, 14])
+      line(c, -11, 9, -11, 13, side, 2)
+      line(c, 4, 9, 8, 11, '#fffadd', 1.6)
       c.restore()
     }
-    shape(c, '#35507a', [-12, 4], [-9, -6], [23, 0], [-4, 7])
-    shape(c, '#e2f7ff', [-14, -1], [-7, -7], [23, 0], [-8, 2])
-    shape(c, '#88adcd', [-8, 2], [23, 0], [-5, 5])
-    shape(c, dark, [11, 0], [-3, -4], [-8, 0])
-    line(c, -5, -1, 3, -1, side, 1.8)
+    shape(c, dark, [-10, -7], [13, -6], [19, -3], [19, 4], [10, 8], [-10, 7])
+    shape(c, '#eafaff', [-11, -7], [8, -8], [19, -3], [10, 3], [-11, 4])
+    shape(c, color, [-8, -7], [1, -8], [1, 3], [-8, 4])
+    line(c, -5, -6, -5, 3, dark, 1.4)
+    shape(c, '#152c50', [7, -6], [14, -4], [16, 0], [6, 2])
+    line(c, 8, -4, 13, -3, '#8affff', 1.8)
+    line(c, -8, 5, 0, 5, color, 2.3)
+  } else {
+    // Split swept wings, recessed nacelles and a long armored bow.
+    for (const d of [-1, 1]) {
+      c.save()
+      c.scale(1, d)
+      shape(c, '#071427', [14, 2], [-16, 17], [-11, 7], [-16, 4], [1, 0])
+      shape(c, dark, [12, 3], [-16, 15], [-7, 3], [0, 1])
+      shape(c, color, [10, 3], [-15, 13], [-5, 3])
+      shape(c, '#b4d4ef', [-14, 11], [-8, 3], [1, 4])
+      shape(c, '#e4f3ff', [-16, 15], [-10, 9], [-5, 10])
+      shape(c, '#2b4260', [-16, 4], [-5, 3], [1, 7], [-16, 10])
+      shape(c, color, [-14, 4], [-6, 3], [3, 6], [-14, 7])
+      line(c, -15, 5, -15, 9, side, 2)
+      c.restore()
+    }
+    shape(c, '#344666', [-12, 4], [-8, -6], [24, 0], [2, 7], [-6, 7])
+    shape(c, '#f2fcff', [-13, 0], [-6, -7], [24, 0], [-5, 2])
+    shape(c, '#98bcdc', [-5, 2], [24, 0], [1, 5])
+    shape(c, color, [-4, -6], [21, 0], [4, -1], [-10, 2])
+    shape(c, '#122441', [11, 0], [-2, -4], [-7, 0], [-2, 2])
+    line(c, -3, -1, 3, -1, '#94faff', 1.9)
+    line(c, 12, 1, 21, 0, '#fff', 1.3)
+  }
+  if (damaged) {
+    shape(c, '#262238', [-9, 4], [-1, 2], [-3, 7], [-8, 9])
+    line(c, -7, 7, -4, 4, '#ff883d', 1.6)
+    if (critical) {
+      shape(c, '#221e31', [-6, -5], [5, -3], [-1, 0], [-10, -1])
+      aura(c, -6, 5, 10, '#ff6c25ef')
+      disc(c, -6, 5, 2, '#ffde65')
+    }
   }
   c.restore()
   if (f.max) {
-    line(c, -r * 0.64, r * 0.81, r * 0.64, r * 0.81, '#071129', 4)
-    line(c, -r * 0.64, r * 0.81, r * ((1.28 * f.hp) / f.max - 0.64), r * 0.81, f.hp < 8 ? danger : side, 2)
+    const y = r * (f.kind === 'lander' ? 1.03 : 0.88)
+    line(c, -r * 0.64, y, r * 0.64, y, '#071129', 4)
+    line(c, -r * 0.64, y, r * ((1.28 * f.hp) / f.max - 0.64), y, critical ? danger : damaged ? gold : side, 2)
   }
   if (f.cargo) disc(c, r * 0.67, -r * 0.77, Math.max(2.5, r * 0.18), gold, '#342338', 1)
   c.restore()
@@ -15521,7 +16037,7 @@ function paintHull(canvas, p, kind) {
     -0.34,
   )
 }
-const hullSize = (v) => Math.max(7, Math.min(28, 13 * v.k))
+const hullSize = (v) => Math.max(10, Math.min(34, 16 * v.k, 10 + v.k * 5))
 const heading = (f) => (f.owner ? Math.PI : 0) - Math.atan(surfaceTilt)
 function paintFlight(c, s, v, f, x, y, facing = heading(f)) {
   shipToken(c, x, y, hullSize(v), f, s.players[f.owner], false, false, false, facing)
@@ -15559,6 +16075,86 @@ function label(c, x, y, name, color, size) {
   c.strokeText(name, x, y)
   c.fillStyle = color
   c.fillText(name, x, y)
+}
+
+// The overview keeps small pips on occupied sectors. Zooming separates the
+// ships at their real positions, so orders still use the same hex grid.
+function focusFormation(v, center) {
+  v.formationZoom = true
+  v.k = Math.max(2.2, v.base * 2.35)
+  const [x, y] = systemPoint(v, center)
+  v.x += v.x - x
+  v.y += v.y - y
+}
+function formations(v, map, fleets, obstacles, active, enemyId) {
+  v.groups = []
+  const packed = new Map()
+  if (v.k >= 1.85) return packed
+  const orbits = new Map()
+  for (const f of fleets) {
+    const n = map.nodes[f.node]
+    const center = n.barren ? map.anchors[2] : map.planets.find((q) => q.id === n.world)
+    if (!center || v.moving?.has(f.id)) continue
+    if (!orbits.has(center)) orbits.set(center, [])
+    orbits.get(center).push(f)
+  }
+  for (const [center, members] of orbits) {
+    if (members.length < 2) continue
+    const [cx, cy] = systemPoint(v, center)
+    const r = Math.min(21, 14 + v.k * 5)
+    const offset = 23 + 26 * v.k
+    const angle = Math.atan2(cy - v.y, cx - v.x)
+    let best
+    for (let i = 0; i < 16; i++) {
+      const a = angle + (Math.ceil(i / 2) * (i % 2 ? 1 : -1) * tau) / 16
+      const x = cx + offset * Math.cos(a),
+        y = cy + offset * Math.sin(a)
+      let score = Math.min(x, v.width - x - 8, y - 60, v.height - y - 82, 34)
+      for (const q of obstacles)
+        if (q.r > 4 && (q.x !== cx || q.y !== cy)) score = Math.min(score, Math.hypot(x - q.x, y - q.y) - q.r)
+      score -= i * 0.6
+      if (!best || score > best.score) best = { x, y, score }
+    }
+    const leader =
+      members.find((f) => f === active || f.id === enemyId) ??
+      members.find((f) => !f.owner && !f.spent) ??
+      members[0]
+    const group = { ...best, r, members, leader, center, cx, cy }
+    v.groups.push(group)
+    for (const f of members) packed.set(f, group)
+    obstacles.push({ x: group.x, y: group.y, r: r + 7 })
+  }
+  return packed
+}
+function groupMarker(c, s, v, group, active, enemyId) {
+  const { x, y, cx, cy, r, members, leader } = group
+  const selected = v.jumpPicker
+    ? members.filter((f) => v.jumpPicker.ids.has(f.id)).length
+    : members.some((f) => f === active || f.id === enemyId)
+  const hostile = members.filter((f) => f.owner).length
+  const tint = selected ? gold : hostile ? danger : ready
+  const a = Math.atan2(y - cy, x - cx)
+  line(c, cx + Math.cos(a) * 24 * v.k, cy + Math.sin(a) * 24 * v.k, x, y, tint + 'af', 1.5)
+  disc(c, x, y, r + 3, '#0a1936f5', tint, 1.7)
+  shipToken(
+    c,
+    x,
+    y,
+    r * 0.85,
+    leader,
+    s.players[leader.owner],
+    false,
+    false,
+    false,
+    heading(leader),
+    v.ambient,
+  )
+  const count = (dx, n, col) => {
+    disc(c, x + dx, y - r * 0.8, 10, '#0a1c32', col, 1.5)
+    label(c, x + dx, y - r * 0.8, n, col, 12)
+  }
+  if (hostile) count(-r * 0.86, hostile, danger)
+  if (members.length > hostile) count(r * 0.86, members.length - hostile, ready)
 }
 
 // Ease bodies along their orbital arcs, with each escort keeping its offset.
@@ -15599,8 +16195,8 @@ function paintSystem(c, s, v, starId, shipId, planetId, enemyId, siteId = null, 
   skyDust(c, v, starId)
   const hole = s.stars[starId].kind === 'blackhole'
   if (hole) {
-    singularity(c, sx, sy, size * 0.78)
-    label(c, sx, sy + 69 * size, s.stars[starId].name, '#ffdaba', 12)
+    singularity(c, v, sx, sy, size * 1.14)
+    label(c, sx, sy + 85 * size, s.stars[starId].name, '#ffdaba', 12)
   } else orbitalTracks(c, v, bodies, sites, starId)
   const names = [],
     obstacles = []
@@ -15623,8 +16219,9 @@ function paintSystem(c, s, v, starId, shipId, planetId, enemyId, siteId = null, 
     }
     if (reachable.length) patch(c, v, [map.nodes[active.node], ...reachable], '#37ebcd29', '#75ffe1bc')
     if (v.pointer) {
-      const id = sectorAt(v, map, v.pointer.x, v.pointer.y)?.id
-      if (previous.has(id)) {
+      const hover = pickSystem(s, v, starId, shipId, v.pointer.x, v.pointer.y, reachable)
+      if (hover.startsWith('fly:')) {
+        const id = Number(hover.slice(4))
         c.beginPath()
         for (let k = id; k != null; k = previous.get(k)) {
           const pos = systemPoint(v, map.nodes[k])
@@ -15642,23 +16239,17 @@ function paintSystem(c, s, v, starId, shipId, planetId, enemyId, siteId = null, 
       }
     }
   }
-  if (!hole) starCore(c, sx, sy, sunRadius * size, suns[starId % suns.length])
+  if (!hole) {
+    const radius = sunRadius * size
+    solarArt(c, v, sx, sy, radius, starId, sites[0]?.owner, assembly(c, v, sx, sy, radius, 'site', 0))
+  }
   for (const site of sites) {
     const [x, y] = systemPoint(v, site)
     const focus = site.id === siteId
     const solar = site.kind === 'solar'
-    const r = (solar ? sunRadius : site.kind === 'relic' ? 19 : site.kind === 'mine' ? 18 : 16) * size
-    siteArt(c, site, x, y, r, focus, sx, sy)
-    if (solar && site.owner != null) {
-      c.save()
-      c.translate(x, y)
-      c.setLineDash([r * 0.32, 3])
-      for (const a of [-0.55, 1.1]) {
-        c.rotate(a)
-        ellipse(c, 1.4 * r, r * 0.39, 0, tau, '#81e7ff', 2.8 * size)
-      }
-      c.restore()
-    }
+    const r = siteRadius[site.kind] * size
+    const progress = solar ? 1 : assembly(c, v, x, y, r, 'site', site.id)
+    siteArt(c, site, x, y, r, focus, sx, sy, progress)
     const name = solar ? s.stars[starId].name : site.name
     const color = focus
       ? gold
@@ -15673,7 +16264,7 @@ function paintSystem(c, s, v, starId, shipId, planetId, enemyId, siteId = null, 
     names.push({
       x,
       y,
-      r,
+      r: solar && site.owner != null ? r * 1.35 : site.kind === 'relic' ? r * 1.25 : r,
       name,
       color,
       font: Math.max(10, Math.min(13, 12 * size)),
@@ -15683,27 +16274,16 @@ function paintSystem(c, s, v, starId, shipId, planetId, enemyId, siteId = null, 
   for (const body of bodies) {
     const w = s.worlds[body.id],
       [x, y] = systemPoint(v, body)
-    const cities = w.tiles.filter((t) => t.seen && t.city && !t.city.offline)
     const focused = body.id === planetId && siteId == null
-    const radius = size * (w.id % 2 ? 17 : 19)
-    worldGlobe(
-      c,
-      w,
-      x,
-      y,
-      radius,
-      focused,
-      cities.some((t) => t.city.sentries),
-      cities.some((t) => t.city.lances),
-      sx,
-      sy,
-    )
+    const radius = size * (w.id % 2 ? 18 : 20)
+    worldGlobe(c, v, w, x, y, radius, focused, sx, sy)
     const mine = planetMineOwner(s, w)
     if (mine != null) {
       c.save()
-      c.translate(x + radius * 0.3, y - radius * 0.4)
+      const progress = assembly(c, v, x, y, radius, 'world', w.id)
+      c.translate(x, y)
       c.scale(size, size)
-      panel(c, mine ? danger : ready)
+      extractor(c, mine ? danger : ready, progress)
       c.restore()
     }
     obstacles.push({ x, y, r: radius })
@@ -15718,9 +16298,15 @@ function paintSystem(c, s, v, starId, shipId, planetId, enemyId, siteId = null, 
       order: 'planet:' + body.id + ':map',
     })
   }
+  const packed = formations(v, map, motion ? [] : fleets, obstacles, active, enemyId)
   for (const f of fleets) {
     if (v.moving?.has(f.id)) continue
     const [x, y] = systemPoint(v, pointForFleet(f))
+    if (packed.has(f)) {
+      const tint = f === active || v.jumpPicker?.ids.has(f.id) ? gold : f.owner ? danger : ready
+      disc(c, x, y, Math.max(2.1, v.k * 3.4), tint, '#061226', 1)
+      continue
+    }
     const r = hullSize(v)
     obstacles.push({ x, y, r: r + 4 })
     const selected = v.jumpPicker?.ids.has(f.id)
@@ -15740,9 +16326,11 @@ function paintSystem(c, s, v, starId, shipId, planetId, enemyId, siteId = null, 
       !!(active && f.owner && canDuel(s, p, active, f)),
       enemyId === f.id,
       heading(f),
+      v.jumpPicker && !jumpReady(s, p, f) ? null : v.ambient,
     )
     if (v.jumpPicker) c.restore()
   }
+  for (const group of v.groups) groupMarker(c, s, v, group, active, enemyId)
   placeNames(c, v, names, obstacles)
   c.restore()
 }
@@ -15761,26 +16349,42 @@ function sectorAt(v, map, x, y) {
   }
   if (dist <= (pitch * pitch) / 3) return best
 }
-function pickSystem(s, v, starId, shipId, x, y) {
+function pickSystem(s, v, starId, shipId, x, y, reachable) {
   const map = orbitalMap(s, starId),
     fleets = fleetAt(s, starId)
   const active = fleets.find((f) => !f.owner && f.id === shipId)
   const node = sectorAt(v, map, x, y)
   let closest = null
-  function consider(n, r, order) {
+  function consider(n, r, order, fleet) {
     const [u, w] = systemPoint(v, n)
     const d = Math.hypot(u - x, w - y)
-    if (d <= r && (!closest || d < closest.d)) closest = { d, order }
+    if (d <= r && (!closest || d < closest.d)) closest = { d, order, fleet }
   }
   const size = Math.max(0.55, Math.min(1.65, v.k))
   for (const f of fleets)
-    consider(map.nodes[f.node], Math.max(15, hullSize(v) * 1.1), (f.owner ? 'contact:' : 'fleet:') + f.id)
+    consider(map.nodes[f.node], Math.max(15, hullSize(v) * 1.1), (f.owner ? 'contact:' : 'fleet:') + f.id, f)
+  for (const g of v.groups ?? []) {
+    if (
+      Math.hypot(g.x - x, g.y - y) <= g.r + 7 ||
+      (Math.abs(g.x - x) <= g.r + 9 && Math.abs(g.y - g.r * 0.8 - y) <= 10)
+    )
+      return 'formation:' + g.leader.id
+  }
   if (v.jumpPicker) return closest?.order ?? ''
   for (const body of map.planets) consider(body, Math.max(16, 20 * size), 'planet:' + body.id + ':map')
   for (const site of orbitSites(s, starId))
-    consider(site, Math.max(15, (site.id ? 18 : sunRadius) * size), 'site:' + site.id)
+    consider(site, Math.max(15, siteRadius[site.kind] * size), 'site:' + site.id)
+  if (closest?.fleet) {
+    const [u, w] = node ? systemPoint(v, node) : [Infinity, Infinity]
+    const centered = Math.hypot(u - x, w - y) <= 3 * v.k
+    // A deliberate tap at the center of a neighboring sector can still fly.
+    if (!centered || closest.d < Math.min(19 * v.k, hullSize(v))) {
+      const group = v.groups?.find((g) => g.members.includes(closest.fleet))
+      return group ? 'formation:' + group.leader.id : closest.order
+    }
+  }
   if (closest && closest.d < Math.min(9, 10 * v.k)) return closest.order
-  const canFly = active && node && orbitMoves(s, human(s), active).includes(node)
+  const canFly = active && node && (reachable ?? orbitMoves(s, human(s), active)).includes(node)
   const label = v.labels?.find((q) => Math.abs(q.x - x) < q.half && Math.abs(q.y - y) < 8)
   if (label) return label.order
   if (canFly) return 'fly:' + node.id
@@ -15792,11 +16396,24 @@ function pickSystem(s, v, starId, shipId, x, y) {
 function fleetName(s, f) {
   return faction(s.players[f.owner]).name + ' #' + f.id
 }
-const siteIcon = { solar: 'sun', battery: 'shield', mine: 'peak', belt: 'gear', relic: 'portal' }
-function orbitCard(button, glyph, name, tag, detail, actions, focus = false) {
+function paintOrbitPortrait(c, s, id, planetId, siteId, shipId) {
+  c.save()
+  c.lineCap = c.lineJoin = 'round'
+  c.translate(48, 48)
+  const site = orbitSites(s, id)[siteId]
+  const w = s.worlds[planetId]
+  const f = fleetAt(s, id).find((f) => f.id === shipId)
+  if (site?.kind === 'solar') solarArt(c, {}, 0, 0, 31, id, site.owner, 1)
+  else if (site) siteArt(c, site, 0, 0, site.kind === 'mine' ? 28 : 33, false, -90, -60, 1)
+  else if (w) worldGlobe(c, {}, w, 0, 0, w.id % 2 ? 29 : 36, false, -90, -60)
+  else if (f) shipToken(c, 0, 0, 29, f, s.players[f.owner], false, false, false, heading(f))
+  c.restore()
+}
+function orbitCard(button, name, tag, detail, actions, focus = false) {
+  const portrait = '<canvas class="orbitPortrait" width="96" height="96" aria-hidden="true"></canvas>'
   return `<section class="orders orbitOrders" aria-label="${name}">
     <div class="headerInfo">
-      ${focus ? button('focusFleet', icon('aim', 22), 'round focusFleet', false, 'Zoom to fleet or fit system') : '<span class="orbitSymbol">' + icon(glyph, 26) + '</span>'}
+      ${focus ? button('focusFleet', portrait + icon('aim', 15), 'round focusFleet', false, 'Zoom to fleet or fit system') : '<span class="orbitSymbol">' + portrait + '</span>'}
       <div class="grow"><div class="cardTitle"><h2>${name}</h2>${tag ? '<small>' + tag + '</small>' : ''}</div>${detail ? '<div class="tileStats">' + detail + '</div>' : ''}</div>
       ${button('deselect', icon('down'), 'round fold', false, 'Deselect')}
     </div>
@@ -15851,7 +16468,7 @@ function sitePanel(s, id, site, f, button, price) {
       else order = button(action + ':' + site.id, label, 'yellow')
     }
   }
-  return orbitCard(button, siteIcon[kind], site.name, status, details[kind], order)
+  return orbitCard(button, site.name, status, details[kind], order)
 }
 function systemControls(s, id, ship, planetId, contact, button, price, siteId = null) {
   const p = human(s),
@@ -15878,7 +16495,6 @@ function systemControls(s, id, ship, planetId, contact, button, price, siteId = 
     if (canDuel(s, p, f, enemy)) actions = button('duel:' + enemy.id, icon('burst', 18) + 'Attack', 'warn')
     return orbitCard(
       button,
-      'fleet',
       fleetName(s, enemy),
       hint,
       shipClasses[enemy.kind].name +
@@ -15947,7 +16563,7 @@ function systemControls(s, id, ship, planetId, contact, button, price, siteId = 
           blocked || 'Mine for 3 crowns and 2 fuel per turn',
         )
     }
-    return orbitCard(button, 'planet', w.name, body.period + ' turn orbit', detail, actions)
+    return orbitCard(button, w.name, body.period + ' turn orbit', detail, actions)
   }
   if (!f) return ''
   const adjacent = s.worlds[map.nodes[f.node].world]
@@ -15995,7 +16611,6 @@ function systemControls(s, id, ship, planetId, contact, button, price, siteId = 
   }
   return orbitCard(
     button,
-    'fleet',
     shipClasses[f.kind].name + ' · Fleet ' + f.id,
     info,
     '<span class="unitStats">' +
@@ -16055,7 +16670,7 @@ function defenseControls(s, w, t, button, price) {
   </div>`
 }
 
-return {systemView,systemPoint,paintHull,paintFlight,paintSystem,pickSystem,systemControls,defenseControls}
+return {systemView,systemPoint,paintHull,paintFlight,focusFormation,paintSystem,pickSystem,paintOrbitPortrait,systemControls,defenseControls}
 })();
 const uiModule=(()=>{
 const { negotiate, atPeace, hasContact, embassyPrice, embassyGold } = diplomacyModule
@@ -16223,6 +16838,7 @@ const {
   paintAmbient,
   paintVault,
   paintGalaxy,
+  galaxyPoint,
   sky,
   portrait,
   paintMover,
@@ -16233,10 +16849,13 @@ const {
   paintSystem,
   paintFlight,
   paintHull,
+  paintOrbitPortrait,
   pickSystem,
+  focusFormation,
   systemControls,
   defenseControls,
 } = systemModule
+const { hyperspace } = cosmosModule
 const { icon, techArt } = iconsModule
 const { configure, contactMusic, enableSound, play, fadeTheme, theme } = soundModule
 const {
@@ -16294,6 +16913,8 @@ let width,
   view,
   moveAnim = null,
   jumpAnim = null,
+  construction = null,
+  warps = [],
   draft,
   activeTech = 'writing',
   page = '',
@@ -16594,7 +17215,8 @@ function defaults(overview = false) {
     view = systemView(width, height)
     return
   }
-  let narrow = width < 610,
+  let rotated = false
+  const narrow = width < 610,
     short = height < 500
   const w = world(),
     center = w.tiles.find((t) => t.city?.owner === 0)
@@ -16628,10 +17250,16 @@ function defaults(overview = false) {
   if (space) {
     const routes = jumpPicker?.routes
     const extent = routes ? state.stars.filter((a) => a.id === star || routes[a.id].direct) : state.stars
-    const xs = extent.map((a) => a.x),
+    let xs = extent.map((a) => a.x),
       ys = extent.map((a) => a.y)
     const dim = (v) => Math.max(...v) - Math.min(...v)
     const mid = (v) => (Math.max(...v) + Math.min(...v)) / 2
+    rotated = !routes && !showSide && height > width * 1.24 && dim(xs) > dim(ys) * 1.15
+    if (rotated) {
+      const old = xs
+      xs = ys.map((y) => -y)
+      ys = old
+    }
     const sidePicker = routes && width > 600 && height <= 500
     const wide = width - (sidePicker ? 250 : narrow || !showSide ? 0 : 335),
       high = height - (narrow && showSide ? height * 0.33 : 0)
@@ -16639,10 +17267,10 @@ function defaults(overview = false) {
       (wide - (routes ? 96 : 125)) / dim(xs),
       (high - (sidePicker ? 190 : routes ? 310 : 273)) / dim(ys),
     )
-    k = Math.min(115, Math.max(scale, routes ? 36 : narrow || short ? 40 : 36))
+    k = Math.min(115, Math.max(scale, routes ? 36 : !showSide ? 29 : narrow || short ? 40 : 36))
     x = wide / 2 - mid(xs) * k
     y = high / 2 - mid(ys) * k - (routes && !sidePicker ? 60 : 0)
-    if ((narrow || short) && !routes) {
+    if ((narrow || short) && !routes && showSide) {
       x = wide / 2 - state.stars[star].x * k
       y = high / 2 - state.stars[star].y * k
     } else if (routes && scale < k) {
@@ -16654,7 +17282,7 @@ function defaults(overview = false) {
       y += Math.min(high - (sidePicker ? 80 : 172), Math.max(100, v)) - v
     }
   }
-  view = { x, y, k, base: k, dest: new Set(), victims: new Set(), selected: chosen, star }
+  view = { x, y, k, rotated, base: k, dest: new Set(), victims: new Set(), selected: chosen, star }
 }
 function resize(event) {
   // The screen can extend below WebKit's drawable area. Bound the entire
@@ -16695,6 +17323,7 @@ function draw() {
   view.reduced = prefs.reduced
   view.star = star
   view.jumpPicker = jumpPicker
+  view.construction = construction
   view.selected = chosen
   view.tileOnly = tileOnly
   const frame = sequence?.frame
@@ -16709,23 +17338,22 @@ function draw() {
     if (frame.ship) view.moving.add(frame.ship.id)
     if (frame.u && !frame.u.expedition && (frame.path || !frame.ranged)) view.moving.add(frame.u.id)
   }
+  view.width = width
+  view.height = height
+  view.animate = !frame && !view.reduced
+  view.ambient = view.animate ? [] : null
   if (space === 'orbit') {
     if (frame) paintSystem(ctx, snapshot, view, star, null, null, null, null, frame.motion)
     else if (jumpPicker) paintSystem(ctx, state, view, star, null, null, null)
     else paintSystem(ctx, state, view, star, activeShip(), planetId, contactId, siteId)
   } else if (space) paintGalaxy(ctx, snapshot, view)
-  else {
-    view.width = width
-    view.height = height
-    view.animate = !frame && !view.reduced
-    paintBoard(ctx, snapshot, snapshot.worlds[worldId], view)
-    lastAmbient = -Infinity
-    if (page && hasAmbient()) {
-      fx.clearRect(0, 0, width, height)
-      paintAmbient(fx, view, performance.now())
-    }
-    if (showFires() || hasAmbient()) requestEffects()
+  else paintBoard(ctx, snapshot, snapshot.worlds[worldId], view)
+  lastAmbient = -Infinity
+  if (page && hasAmbient()) {
+    fx.clearRect(0, 0, width, height)
+    paintAmbient(fx, view, performance.now())
   }
+  if (construction || showFires() || hasAmbient()) requestEffects()
 }
 function activeShip() {
   return !jumpPicker && planetId == null && siteId == null && contactId == null ? ship : null
@@ -16763,7 +17391,7 @@ const point = (t) => {
   let [x, y] = pos(t)
   return [view.x + x * view.k, view.y + (y - 15) * view.k]
 }
-const starPoint = (q) => [view.x + state.stars[q].x * view.k, view.y + state.stars[q].y * view.k]
+const starPoint = (q) => galaxyPoint(view, state.stars[q])
 function center(t) {
   let [x, y] = pos(t)
   view.x = width * 0.5 - x * view.k
@@ -16789,7 +17417,7 @@ function zoom(n, x = width / 2, y = height / 2) {
         changeLayer()
         return chart(star)
       }
-      if (n > 1 && scale > view.base * 2.85) {
+      if (n > 1 && scale > (view.formationZoom ? Math.max(2.75, view.base * 2.85) : view.base * 2.85)) {
         const body = orbitalMap(state, star).planets.find((q) => {
           const [u, v] = systemPoint(view, q)
           return Math.hypot(x - u, y - v) < view.k * 135
@@ -16814,7 +17442,7 @@ function zoom(n, x = width / 2, y = height / 2) {
   }
   let next =
     space === 'orbit'
-      ? Math.max(view.base * 0.5, Math.min(view.base * 3.8, scale))
+      ? Math.max(view.base * 0.5, Math.min(Math.max(view.base * 3.8, view.formationZoom ? 3 : 0), scale))
       : Math.max(space ? 26 : 0.03, Math.min(space ? Math.max(320, view.base * 3.4) : 3.6, scale))
   view.x = x + ((view.x - x) * next) / view.k
   view.y = y + ((view.y - y) * next) / view.k
@@ -17051,9 +17679,9 @@ function animateReplay(time) {
 
 // Static terrain and buildings stay on the map canvas between actions.
 const showFires = () => !space && !prefs.reduced && view?.fires?.length
-const hasAmbient = () => !space && !prefs.reduced && view?.ambient?.length
+const hasAmbient = () => !prefs.reduced && view?.ambient?.length
 const activeEffects = () =>
-  autoAnim || links.length || moveAnim || jumpAnim || particles.length ||
+  autoAnim || links.length || moveAnim || jumpAnim || construction || warps.length || particles.length ||
   flares.length || sequence || cityPulse || growth.size || showFires()
 let lastAmbient = 0
 function requestEffects() {
@@ -17113,6 +17741,11 @@ function animate(time) {
     }
     draw()
   }
+  if (construction) {
+    construction.progress = Math.max(0, (time - construction.start) / 820)
+    if (prefs.reduced || construction.progress >= 1 || space !== 'orbit') construction = null
+    draw()
+  }
   if (hasAmbient()) {
     lastAmbient = time
     paintAmbient(fx, view, time)
@@ -17153,6 +17786,12 @@ function animate(time) {
       else burst([a.u, a.v], '', a.color)
     }
   }
+  warps = warps.filter((jump) => {
+    const t = Math.max(0, (time - jump.start) / 950)
+    if (prefs.reduced || space !== true || t >= 1) return false
+    hyperspace(fx, starPoint(jump.from), starPoint(jump.to), t, jump)
+    return true
+  })
   particles = particles.filter((a) => {
     let f = (time - a.start) / 685
     if (f >= 1) return false
@@ -17313,6 +17952,12 @@ function drawHUD() {
     ${card || navBar}${!card || cycling ? endButton : ''}
     ${space === true && showSide ? systemPanel() : ''}`
   faces(hud)
+  if (orbit)
+    hud
+      .querySelectorAll('.orbitPortrait')
+      .forEach((el) =>
+        paintOrbitPortrait(el.getContext('2d'), state, star, planetId, siteId, contactId ?? ship),
+      )
   hud.querySelectorAll('.tileFace').forEach((el) => tilePortrait(el.getContext('2d'), state, w, selected()))
 }
 function earlyTip() {
@@ -17623,7 +18268,18 @@ function convoy(f) {
 }
 const turnsText = (n) => n + (n === 1 ? ' turn' : ' turns')
 const starName = (a) => a.known ? a.name : a.kind === 'blackhole' ? 'Black hole' : 'Uncharted ' + (a.id + 1)
-const camera = () => ({ width, height, position: { x: view.x, y: view.y, k: view.k, base: view.base } })
+const camera = () => ({
+  width,
+  height,
+  position: {
+    x: view.x,
+    y: view.y,
+    k: view.k,
+    base: view.base,
+    formationZoom: view.formationZoom,
+    rotated: view.rotated,
+  },
+})
 
 function jumpControls() {
   const { ids, routes } = jumpPicker
@@ -17728,8 +18384,20 @@ function sendFleets(group) {
       const next = ready.find((q) => !jumpBlock(state, player(), [q], star)) ?? ready[0]
       ship = next?.id ?? null
       exhaustedFrom = next ? null : origin
-      beam(starPoint(origin), starPoint(star))
-      toast(first.transit ? group.length + ' in transit · ' + turnsText(first.transit.remaining) + ' left' : '')
+      if (!prefs.reduced) {
+        warps.push({
+          from: origin,
+          to: star,
+          start: performance.now(),
+          count: group.length,
+          transit: !!first.transit,
+          color: faction(player()).color,
+        })
+        requestEffects()
+      }
+      toast(
+        first.transit ? group.length + ' in transit · ' + turnsText(first.transit.remaining) + ' left' : '',
+      )
     },
   )
 }
@@ -19137,7 +19805,8 @@ function clearEffects() {
   autoAnim = null
   links = []
   moveAnim = null
-  jumpAnim = null
+  jumpAnim = construction = null
+  warps = []
   particles = []
   flares = []
   cityPulse = null
@@ -19966,6 +20635,8 @@ function act(action) {
             : () => salvageSite(state, p, f, i)
       doOrder(order, a === 'station' ? 'build' : 'coin', () => {
         const at = systemPoint(view, site)
+        if (a === 'station' && !prefs.reduced)
+          construction = { site: i, start: performance.now(), progress: 0 }
         burst(at, a === 'station' ? 'Online' : a === 'strip' ? 'Salvaged' : '+24')
         toast(state.events[0].msg)
       })
@@ -19976,7 +20647,10 @@ function act(action) {
         doOrder(
           () => minePlanet(state, p, state.worlds[i]),
           'build',
-          () => toast('Mining outpost · +3 crowns and +2 fuel per turn'),
+          () => {
+            if (!prefs.reduced) construction = { world: i, start: performance.now(), progress: 0 }
+            toast('Mining outpost · +3 crowns and +2 fuel per turn')
+          },
         )
       break
     case 'chooseShips':
@@ -20008,14 +20682,12 @@ function act(action) {
     case 'focusFleet': {
       if (space !== 'orbit' || !f || f.transit || f.star !== star) break
       const initial = systemView(width, height)
-      const [x, y] = systemLocation(f)
-      const zoomed = view.k > view.base * 1.15 && Math.hypot(x - initial.x, y - initial.y) < 40
+      const zoomed = view.k > view.base * 1.15
       view = initial
       if (!zoomed) {
-        view.k *= 2.35
-        const [a, b] = systemLocation(f)
-        view.x += view.x - a
-        view.y += view.y - b
+        const map = orbitalMap(state, star),
+          node = map.nodes[f.node]
+        focusFormation(view, map.planets.find((b) => b.id === node.world) ?? node)
       }
       draw()
       break
@@ -20216,7 +20888,13 @@ function act(action) {
 function mapTap(x, y) {
   if (space === 'orbit') {
     const order = pickSystem(state, view, star, activeShip(), x, y)
-    if (order) act(order)
+    if (order.startsWith('formation:')) {
+      const group = view.groups.find((g) => g.leader.id === Number(order.split(':')[1]))
+      view = systemView(width, height)
+      focusFormation(view, group.center)
+      if (jumpPicker) draw()
+      else act((group.leader.owner ? 'contact:' : 'fleet:') + group.leader.id)
+    } else if (order) act(order)
     else act('deselect')
     return
   }
