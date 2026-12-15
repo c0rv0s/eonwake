@@ -860,6 +860,78 @@ strong {
 .modal.medium {
   width: min(100%, 800px);
 }
+#honors:not(:empty) {
+  margin-bottom: 9px;
+}
+.honors {
+  width: min(350px, 100vw - var(--l) - var(--r));
+  max-width: 100%;
+  margin: auto;
+  padding: 6px 8px;
+  pointer-events: auto;
+  border-color: #ffd16fbb;
+  background: linear-gradient(115deg, #493551, #22375b 55%, #101e37);
+  animation: recharged 0.82s;
+}
+.honors b {
+  color: var(--gold);
+}
+.honors button {
+  padding: 4px;
+  min-width: 34px;
+}
+.honors canvas {
+  width: 62px;
+  height: 62px;
+  background: radial-gradient(circle, #ffe98761, #ffca5c22 48%, transparent 70%);
+  animation: unveil 0.6s ease-out;
+}
+.orders button canvas[data-monument] {
+  height: 29px;
+  width: 29px;
+  margin: -4px 0;
+}
+@keyframes unveil {
+  0% { transform: translateY(14px) scale(0.6); opacity: 0; }
+  62% { transform: scale(1.08); filter: brightness(1.45); }
+}
+.monumentRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-top: 1px solid #6587aa4a;
+  padding-top: 10px;
+}
+.monumentRow canvas {
+  width: 58px;
+  height: 58px;
+}
+.monumentRow.locked canvas {
+  filter: saturate(0.55);
+}
+.monumentRow button,
+.monumentRow > span {
+  padding: 6px 9px;
+  gap: 5px;
+  font-size: 13px;
+}
+.goalMeter {
+  height: 4px;
+  border-radius: 4px;
+  margin-top: 5px;
+  background: #40567b;
+}
+.goalMeter i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--gold);
+}
+@media (max-width: 480px) {
+  .monumentRow { gap: 7px; }
+  .monumentRow canvas { width: 43px; height: 43px; }
+  .monumentRow button { padding: 5px; font-size: 12px; }
+}
 .modal > header,
 .modal > footer {
   padding: 19px 22px;
@@ -945,6 +1017,18 @@ form {
   min-height: 36px;
   font-size: 13px;
   padding: 7px 11px;
+}
+@media (max-width: 505px) {
+  .empirePanel .tabrow {
+    padding-inline: 4px;
+    gap: 2px;
+    flex-wrap: wrap;
+  }
+  .empirePanel .tabrow button {
+    flex: 1 0 auto;
+    padding-inline: 2px;
+    font-size: clamp(11px, 3.15vw, 13px);
+  }
 }
 .avatars {
   display: grid;
@@ -2738,6 +2822,7 @@ html,
 <div id="forecast" role="status"></div>
 <main id="hud"></main>
 <div id="alerts">
+<aside id="honors" role="status" aria-atomic="true"></aside>
 <aside id="introductions" role="status" aria-atomic="true"></aside>
 <aside id="briefing" role="status" aria-atomic="true"></aside>
 <aside id="notice" role="status"></aside>
@@ -3280,7 +3365,112 @@ function createCultures({
 
 return {cultures,cultureOf,createCultures}
 })();
+const monumentsModule=(()=>{
+// Each campaign awards one of each monument to the human player.
+const monuments = {
+  spire: {
+    name: 'Crown Spire',
+    tech: 'masonry',
+    goal: 'Have a level 5 city',
+    target: 5,
+    progress: (s) => bestLevel(s, 'city'),
+  },
+  exchange: {
+    name: 'Grand Exchange',
+    tech: 'trade',
+    goal: 'Connect 5 cities to your capital',
+    target: 5,
+    progress: (s) => s.worlds[0].tiles.find((t) => t.city?.founder === 0 && !t.city.owner)?.city.trade || 0,
+  },
+  flame: {
+    name: 'Eternal Flame',
+    tech: 'lore',
+    goal: 'Have a level 5 temple',
+    target: 5,
+    progress: (s) => bestLevel(s, 'temple'),
+  },
+  arch: {
+    name: 'Victory Arch',
+    tech: 'steel',
+    goal: 'Defeat 10 enemy units',
+    target: 10,
+    progress: (s) => s.players[0].monuments.kills,
+  },
+  bell: {
+    name: 'Stillwater Bell',
+    tech: 'diplomacy',
+    goal: 'Go 5 turns without starting hostilities',
+    target: 5,
+    progress: (s) => s.players[0].monuments.peace,
+  },
+  harvest: {
+    name: 'Sun Granary',
+    tech: 'irrigation',
+    goal: 'Own 6 farms',
+    target: 6,
+    progress(s) {
+      let count = 0
+      for (const w of s.worlds)
+        for (const t of w.tiles) if (t.work === 'farm' && w.tiles[t.parent]?.city?.owner === 0) count++
+      return count
+    },
+  },
+  compass: {
+    name: 'Star Compass',
+    tech: 'optics',
+    goal: 'Explore 3 ancient vaults',
+    target: 3,
+    progress: (s) => s.players[0].monuments.vaults,
+  },
+}
+function bestLevel(s, kind) {
+  let level = 0
+  for (const w of s.worlds)
+    for (const t of w.tiles) {
+      if (kind === 'city') {
+        if (t.city?.owner === 0) level = Math.max(level, t.city.level)
+      } else if (t.work === 'temple' && w.tiles[t.parent]?.city?.owner === 0)
+        level = Math.max(level, t.templeLevel || 1)
+    }
+  return level
+}
+const monumentIds = Object.keys(monuments)
+const monumentForTech = Object.fromEntries(monumentIds.map((id) => [monuments[id].tech, id]))
+function initMonuments(s) {
+  const p = s.players[0]
+  if (p.monuments) return
+  p.monuments = { kills: 0, peace: 0, vaults: 0, earned: {} }
+  for (const id of monumentIds) checkMonument(s, id)
+}
+function checkMonument(s, id) {
+  const p = s.players[0]
+  if (!p.monuments || p.monuments.earned[id]) return
+  const m = monuments[id]
+  if (p.tech.includes(m.tech) && m.progress(s) >= m.target) p.monuments.earned[id] = 'new'
+}
+function recordKill(s, owner) {
+  if (owner !== 0) return
+  const m = s.players[0].monuments
+  if (m.earned.arch) return
+  m.kills++
+  checkMonument(s, 'arch')
+}
+function breakPeace(s, p) {
+  if (p.id || p.monuments.earned.bell) return
+  p.monuments.peace = 0
+  p.monuments.lastHostility = s.turn
+}
+function finishPeaceTurn(s) {
+  const m = s.players[0].monuments
+  if (m.earned.bell || m.lastHostility === s.turn || !s.players[0].tech.includes(monuments.bell.tech)) return
+  m.peace++
+  checkMonument(s, 'bell')
+}
+
+return {monuments,monumentIds,monumentForTech,initMonuments,checkMonument,recordKill,breakPeace,finishPeaceTurn}
+})();
 const contentModule=(()=>{
+const { monuments, monumentIds } = monumentsModule
 const { cultures: allCultures, cultureOf: nativeCulture } = culturesModule
 const cultures = allCultures
 const cultureOf = nativeCulture
@@ -3452,6 +3642,65 @@ const tribes = families.flatMap((family, f) =>
     bonus: customs[i][1],
   })),
 )
+
+// Compare colors in OKLab so similar-looking hues stay apart on the map.
+function oklab(color) {
+  const [r, g, b] = color.slice(1).match(/../g).map((hex) => {
+    const v = parseInt(hex, 16) / 255
+    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4
+  })
+  const l = Math.cbrt(0.41222 * r + 0.53633 * g + 0.05145 * b)
+  const m = Math.cbrt(0.2119 * r + 0.6807 * g + 0.1074 * b)
+  const s = Math.cbrt(0.0883 * r + 0.28172 * g + 0.62998 * b)
+  return [
+    0.21045 * l + 0.79362 * m - 0.00407 * s,
+    1.978 * l - 2.42859 * m + 0.45059 * s,
+    0.0259 * l + 0.78277 * m - 0.80867 * s,
+  ]
+}
+const liveries = new Map(tribes.map(({ color }) => [color, oklab(color)]))
+// Extend the tribe palette for 100-player games, avoiding grays and neon.
+const channels = ['40', '60', '80', 'a0', 'c0', 'e0', 'ff']
+for (const r of channels)
+  for (const g of channels)
+    for (const b of channels) {
+      const color = '#' + r + g + b
+      const lab = oklab(color)
+      const chroma = Math.hypot(lab[1], lab[2])
+      if (lab[0] >= 0.64 && lab[0] < 0.92 && chroma >= 0.08 && chroma <= 0.21) liveries.set(color, lab)
+    }
+
+function assignLiveries(players) {
+  const used = []
+  for (const p of players) {
+    const original = p.livery?.color ?? tribes[p.tribe].color
+    let chosen = liveries.get(original) ?? oklab(original)
+    const separation = ([l, a, b]) => {
+      let nearest = Infinity
+      for (const other of used) {
+        const d2 = (l - other.l) ** 2 + (a - other.a) ** 2 + (b - other.b) ** 2
+        // Prioritize the player and tribes sharing a starting world.
+        nearest = Math.min(nearest, other.id && other.home !== p.home ? 16 * d2 : d2)
+      }
+      return nearest
+    }
+    let best = separation(chosen)
+    if (best < 0.15 ** 2) {
+      let color = original
+      for (const [candidate, lab] of liveries) {
+        const score = separation(lab)
+        if (score <= best) continue
+        color = candidate
+        chosen = lab
+        best = score
+      }
+      if (color !== original) p.livery = { ...p.livery, color, dark: shadow(color) }
+    }
+    const [l, a, b] = chosen
+    used.push({ id: p.id, home: p.home, l, a, b })
+  }
+}
+
 const ages = [
   'Dawn',
   'Classical',
@@ -4058,6 +4307,9 @@ const bonusChoices = (level) =>
         ? ['borders', 'population']
         : ['park', 'colossus']
 const works = {
+  ...Object.fromEntries(monumentIds.map((id) => [
+    id, [monuments[id].name, 0, monuments[id].tech, 'monument', 3, 0, 'star'],
+  ])),
   hive: ['Brood nest', 0, 'brood', 'native', 1, 1, 'wheat'],
   reef: ['Living reef', 0, 'coral', 'native', 2, 3, 'sail'],
   farm: ['Farm', 4, 'cultivation', 'plain', 2, 0, 'wheat'],
@@ -4099,9 +4351,11 @@ const settings = {
   galaxy: { name: 'Galaxy', desc: 'Choose from 1 to 32 star systems.', systems: 32, players: 100 },
 }
 
-return {cultures,cultureOf,families,customs,tribes,ages,techs,quantum,treeFor,techById,shipClasses,boats,troops,eliteOf,airborne,unitName,expeditionSteps,rewardInfo,cityBonuses,bonusChoices,works,starNames,worldNames,towns,landscapes,resources,settings}
+return {cultures,cultureOf,families,customs,tribes,assignLiveries,ages,techs,quantum,treeFor,techById,shipClasses,boats,troops,eliteOf,airborne,unitName,expeditionSteps,rewardInfo,cityBonuses,bonusChoices,works,starNames,worldNames,towns,landscapes,resources,settings}
 })();
 const diplomacyModule=(()=>{
+const { breakPeace } = monumentsModule
+
 // Treaties are reciprocal. Embassies are paid for by one tribe and can
 // continue operating when a peace agreement ends.
 const atPeace = (p, id) => !!p.peace?.includes(id)
@@ -4146,6 +4400,7 @@ function negotiate(s, p, other, order) {
       ;(p.peace ??= []).push(id)
       ;(other.peace ??= []).push(p.id)
     } else if (order === 'break' && atPeace(p, id)) {
+      breakPeace(s, p)
       p.peace = p.peace.filter((v) => v !== id)
       other.peace = other.peace.filter((v) => v !== p.id)
     } else return false
@@ -4160,6 +4415,7 @@ return {atPeace,hostile,embassyPrice,embassyGold,hasContact,negotiate}
 })();
 const economyModule=(()=>{
 const { works } = contentModule
+const { monuments, checkMonument } = monumentsModule
 
 // Level counts neighboring sources, not their population. Three mines
 // support a level-three forge even though it provides six population.
@@ -4213,6 +4469,7 @@ function isCoast(w, t) {
 
 function workFits(t, key) {
   if (t.city || t.work || t.site || t.bridge) return false
+  if (monuments[key]) return !t.res && (t.type === 'plain' || t.type === 'water')
   if (key === 'gather') return ['fruit', 'game', 'fish'].includes(t.res)
   if (key === 'mine') return t.type === 'peak' && t.res === 'ore'
   if (key === 'farm') return t.type === 'plain' && t.res === 'wheat'
@@ -4221,6 +4478,10 @@ function workFits(t, key) {
 }
 function fitsHere(w, p, t, key, home = w.tiles[t.claim]) {
   if (!workFits(t, key)) return false
+  if (monuments[key]) {
+    const status = p.monuments?.earned[key]
+    return (status === 'new' || status === 'ready') && (t.type === 'plain' || isCoast(w, t))
+  }
   if (key === 'port') return isCoast(w, t)
   if (!inputs[key] && key !== 'market') return true
   return workLevel(w, t, key, p.id) > 0 && !w.tiles.some((v) => v.parent === home?.i && v.work === key)
@@ -4249,6 +4510,7 @@ function matureTemples(s, w, p, logEvent) {
     if (++t.templeTurns < templeSteps) continue
     t.templeTurns = 0
     t.templeLevel++
+    if (!p.id && t.templeLevel === templeCap) checkMonument(s, 'flame')
     if (!p.id)
       logEvent(
         s,
@@ -4314,6 +4576,7 @@ return {inputs,workName,workLevel,workPopulation,workGold,isCoast,workFits,fitsH
 })();
 const espionageModule=(()=>{
 const { hostile } = diplomacyModule
+const { breakPeace } = monumentsModule
 function createEspionage({
   airborne,
   around,
@@ -4385,6 +4648,7 @@ function createEspionage({
       return false
     const enemy = s.players[t.city.owner]
     const tiles = rallyTiles(w, t, p, u)
+    breakPeace(s, p)
     u.moved = u.acted = true
     w.units.splice(w.units.indexOf(u), 1)
     const take = steal(p, enemy, has(p, 'signals') ? 24 : 18)
@@ -4434,6 +4698,7 @@ function createEspionage({
   }
   function mission(s, w, p, t, kind) {
     if (missionBlock(s, w, p, t, kind)) return false
+    if (kind !== 'scan') breakPeace(s, p)
     const enemy = s.players[t.city.owner]
     p.gold -= remoteFee(kind, p)
     ;(p.operations ??= []).push(w.id + '/' + t.i)
@@ -4659,6 +4924,7 @@ return {pitch,systemRadius,sectorDistance,orbitalMap,advanceOrbits}
 })();
 const orbitModule=(()=>{
 const { shipClasses } = contentModule
+const { breakPeace, recordKill } = monumentsModule
 const { hostile: isRival, atPeace } = diplomacyModule
 const { orbitalMap, sectorDistance, advanceOrbits } = sectorsModule
 
@@ -5085,7 +5351,7 @@ function createOrbits({
     }
     const owner = stationOwner(s, s.stars[id], 'battery')
     if (isRival(p, owner)) {
-      hit(s, f, 8)
+      hit(s, f, 8, owner)
       if (!p.id || !owner) {
         meet(s, p.id ? p : s.players[owner], null, id)
         logEvent(
@@ -5170,9 +5436,12 @@ function createOrbits({
     if (nodeOf(s, f).world !== oldWorld) onEntry(s, f, journeys)
     return true
   }
-  function hit(s, f, amount) {
+  function hit(s, f, amount, attacker) {
     f.hp = Math.max(0, f.hp - amount)
-    if (!f.hp) s.fleets.splice(s.fleets.indexOf(f), 1)
+    if (!f.hp) {
+      s.fleets.splice(s.fleets.indexOf(f), 1)
+      recordKill(s, attacker)
+    }
   }
   function canDuel(s, p, f, b) {
     return (
@@ -5185,9 +5454,10 @@ function createOrbits({
     const ours = p.id ? b : f
     const before = ours.hp,
       targetHealth = b.hp
-    hit(s, b, Math.max(1, shipPower(p, f) - shield(other, b)))
+    breakPeace(s, p)
+    hit(s, b, Math.max(1, shipPower(p, f) - shield(other, b)), p.id)
     if (b.hp && orbitDistance(s, f, b) === 1)
-      hit(s, f, Math.max(1, Math.ceil(shipPower(other, b) * 0.65) - shield(p, f)))
+      hit(s, f, Math.max(1, Math.ceil(shipPower(other, b) * 0.65) - shield(p, f)), other.id)
     f.spent = true
     if (!p.id || !other.id) {
       meet(s, p.id ? p : other, null, f.star)
@@ -5291,6 +5561,7 @@ function createOrbits({
   }
   function strike(s, p, f, w, t) {
     if (!t || !canStrike(s, p, f, w, t)) return false
+    breakPeace(s, p)
     const u = hostileUnit(w, p, t)
     const city = hostileCity(p, t)
     const damage = strikeDamage(p, f, w, t)
@@ -5298,7 +5569,10 @@ function createOrbits({
     if (city) t.city.offline = shielded ? 2 : 3
     if (u) {
       u.hp = Math.max(0, u.hp - damage)
-      if (!u.hp) w.units.splice(w.units.indexOf(u), 1)
+      if (!u.hp) {
+        w.units.splice(w.units.indexOf(u), 1)
+        recordKill(s, p.id)
+      }
     }
     f.spent = true
     if (!p.id || u?.owner === 0 || (city && t.city.owner === 0)) {
@@ -5394,7 +5668,7 @@ function createOrbits({
       return
     }
     const amount = key === 'sentries' ? 4 : 8
-    hit(s, f, amount)
+    hit(s, f, amount, p.id)
     if (!p.id || !f.owner) {
       meet(s, p.id ? p : s.players[f.owner], w)
       logEvent(
@@ -5410,6 +5684,7 @@ function createOrbits({
   }
   function fire(s, p, w, t, f) {
     if (!canFire(s, p, w, t, f)) return false
+    breakPeace(s, p)
     t.city.firedTurn = s.turn
     respond(s, p, w, t, f, 'lances')
     return true
@@ -5741,6 +6016,15 @@ return {createOrbits}
 const engineModule=(()=>{
 const { atPeace, hostile, embassyGold } = diplomacyModule
 const {
+  monuments,
+  monumentForTech,
+  initMonuments,
+  checkMonument,
+  recordKill,
+  breakPeace,
+  finishPeaceTurn,
+} = monumentsModule
+const {
   workGold: tileGold,
   workFits: tileFits,
   fitsHere,
@@ -5757,6 +6041,7 @@ const {
 const { createOrbits } = orbitModule
 const {
   tribes,
+  assignLiveries,
   ages,
   treeFor,
   cultureOf,
@@ -5799,8 +6084,6 @@ function shuffle(xs, rng) {
 const distance = (a, b) => Math.max(Math.abs(a.q - b.q), Math.abs(a.r - b.r))
 const has = (p, key) => !key || p.tech.includes(key)
 const faction = (p) => (p.livery ? { ...tribes[p.tribe], ...p.livery } : tribes[p.tribe])
-// Current tribes all have unique colors. Continue to honor alternate colors
-// recorded in previous campaigns via faction().
 const trait = (p, i) => p.tribe % 10 === i
 const human = (s) => s.players[0]
 const cities = (w, id) => w.tiles.filter((t) => t.city && t.city.owner === id)
@@ -6397,7 +6680,9 @@ function newGame({
         }
     }
   }
+  assignLiveries(s.players)
   findContacts(s)
+  initMonuments(s)
   return s
 }
 
@@ -6477,7 +6762,9 @@ function restore(data) {
     }
     if ((s.rules || 0) < 7) syncTrade(s, w)
   }
+  assignLiveries(s.players)
   orbits.restoreOrbit(s)
+  initMonuments(s)
   s.rules = 7
   return s
 }
@@ -6632,6 +6919,7 @@ function unlock(s, p, t) {
   if (key === 'navigation') for (const w of s.worlds) syncTrade(s, w)
   if (key === 'orbit') p.fuel += 3
   if (!p.id && key === 'orbit') for (let w of s.worlds) if (cities(w, 0).length) seeStar(s, w.star)
+  if (!p.id && monumentForTech[key]) checkMonument(s, monumentForTech[key])
   return true
 }
 const capacity = (c) => c.level + 1
@@ -6647,6 +6935,7 @@ function grow(s, w, t, value) {
     if (!c.owner) {
       s.rewards.push({ world: w.id, tile: t.i, level: c.level })
       logEvent(s, c.name + ' grew to level ' + c.level + '.', w.id)
+      if (c.level === 5) checkMonument(s, 'spire')
     } else {
       const p = s.players[c.owner]
       const threatened = w.units.some(
@@ -6824,31 +7113,22 @@ function travelCost(w, p) {
 const harborRange = 5
 
 // Each connected harbor starts a fresh crossing. Only harbors join the road network.
-function linkHarbors(w, p, start, harbor, network, links) {
+function linkHarbors(w, p, start, harbor, network) {
   const navigation = has(p, 'navigation')
   const seen = new Set([start])
-  const previous = links && new Map()
   let frontier = [start]
   for (let step = 0; step < harborRange && frontier.length; step++) {
     const next = []
     for (const t of frontier) {
       for (const i of t.n) {
         const v = w.tiles[i]
-        if (seen.has(v) || (links && !v.seen)) continue
+        if (seen.has(v)) continue
         seen.add(v)
         if (v.type !== 'ice') {
           if (v.type !== 'water' && !v.bridge) continue
           if (!navigation && !isCoast(w, v)) continue
         }
-        previous?.set(v, t)
-        if (!network.has(v) && harbor(v)) {
-          network.add(v)
-          if (links) {
-            const path = [v]
-            for (let a = t; a !== start; a = previous.get(a)) path.push(a)
-            links.set(v, { from: start, path: [...path, start], sea: true })
-          }
-        }
+        if (harbor(v)) network.add(v)
         next.push(v)
       }
     }
@@ -6856,42 +7136,19 @@ function linkHarbors(w, p, start, harbor, network, links) {
   }
 }
 
-// A map preview records the path and stays inside surveyed territory.
-function tradeNetwork(w, p, capital, seats, links) {
+function tradeNetwork(w, p, capital, seats) {
   const harbor = (t) =>
     t.work === 'port' && w.tiles[t.parent]?.city?.owner === p.id && (has(p, 'navigation') || isCoast(w, t))
   const network = new Set([capital])
   for (const tile of network) {
-    if (harbor(tile)) linkHarbors(w, p, tile, harbor, network, links)
+    if (harbor(tile)) linkHarbors(w, p, tile, harbor, network)
     for (const v of around(w, tile)) {
-      if (network.has(v) || (links && !v.seen)) continue
+      if (network.has(v)) continue
       if (!roadAccess(w, p, v, seats) && !harbor(v)) continue
       network.add(v)
-      links?.set(v, { from: tile, path: [v, tile], sea: false })
     }
   }
   return network
-}
-
-function tradeRoutes(w, p, selected) {
-  if (!selected?.seen || selected.city?.owner !== p.id) return []
-  const seats = w.tiles.filter((t) => t.city)
-  const capital = seats.find((t) =>
-    t.seen && t.city.home && t.city.owner === p.id && t.city.founder === p.id,
-  )
-  if (!capital) return []
-  const links = new Map(), routes = []
-  const network = tradeNetwork(w, p, capital, seats, links)
-  for (let t of network) {
-    if (!t.city || (selected !== capital && t !== selected)) continue
-    while (links.has(t)) {
-      const link = links.get(t)
-      routes.push(link)
-      links.delete(t)
-      t = link.from
-    }
-  }
-  return routes
 }
 
 // Keep a net grant per city so loops and reconnecting never farm rewards.
@@ -6920,6 +7177,7 @@ function syncTrade(s, w) {
     if (!t.city.owner) changes.push({ tile: t.i, delta })
   }
   if (changes.length) {
+    checkMonument(s, 'exchange')
     const capital = seats.find((t) => t.city.home && t.city.founder === 0 && !t.city.owner)
     const label = changes.map(
       ({ tile, delta }) => w.tiles[tile].city.name + ' ' + (delta > 0 ? '+' : '') + delta,
@@ -6934,16 +7192,16 @@ function syncTrade(s, w) {
   }
 }
 const harvestPrice = () => 2
-const workPrice = (p, k) =>
-  k === 'temple'
-    ? 20
-    : Math.max(
-        1,
-        works[k][1] -
-          (trait(p, 8) ? 2 : 0) -
-          (has(p, 'matter') ? 2 : 0) -
-          (k === 'market' && has(p, 'banking') ? 2 : 0),
-      )
+function workPrice(p, k) {
+  if (monuments[k] || k === 'temple') return works[k][1]
+  return Math.max(
+    1,
+    works[k][1] -
+      (trait(p, 8) ? 2 : 0) -
+      (has(p, 'matter') ? 2 : 0) -
+      (k === 'market' && has(p, 'banking') ? 2 : 0),
+  )
+}
 const workFits = tileFits
 function unlockedWork(w, p, t, key, home) {
   if (home?.city.owner !== p.id || (!p.id && !t.seen) || !fitsHere(w, p, t, key, home)) return false
@@ -6957,7 +7215,7 @@ function canDevelop(w, p, t, key, home = influence(w, t)) {
   )
 }
 const workKeys = Object.keys(works)
-const cityOrders = ['gather', ...workKeys]
+const cityOrders = ['gather', ...workKeys.filter((key) => !monuments[key])]
 // A map hint is a planning aid. The action itself checks the treasury.
 function developmentHint(s, w, p, t, home = influence(w, t)) {
   if (!t.seen || t.city || t.site || home?.city.owner !== p.id) return null
@@ -7038,6 +7296,7 @@ function develop(s, w, p, t, key) {
     grow(s, w, a, 1 + (trait(p, 5) ? 1 : 0))
   } else {
     p.gold -= workPrice(p, key)
+    if (monuments[key]) p.monuments.earned[key] = 'placed'
     if (key === 'mine' || key === 'farm') t.res = null
     if (key === 'temple') Object.assign(t, { templeLevel: 1, templeTurns: 0 })
     t.work = key
@@ -7046,6 +7305,7 @@ function develop(s, w, p, t, key) {
     if (t.grant) grow(s, w, a, t.grant)
     syncProcessors(s, w, grow)
     if (key === 'port') syncTrade(s, w)
+    if (!p.id && key === 'farm') checkMonument(s, 'harvest')
   }
   return true
 }
@@ -7361,7 +7621,11 @@ function explore(s, w, p, u) {
   }
   // A blocked spawn, unreachable fog or completed tree still yields treasure.
   if (result.kind === 'crowns') p.gold += vaultCrowns
-  if (!p.id) logEvent(s, 'Ancient vault · ' + result.name, w.id)
+  if (!p.id) {
+    p.monuments.vaults++
+    checkMonument(s, 'compass')
+    logEvent(s, 'Ancient vault · ' + result.name, w.id)
+  }
   return result
 }
 function capture(s, w, p, u) {
@@ -7383,6 +7647,12 @@ function capture(s, w, p, u) {
       })
     t.city.owner = p.id
     t.city.offline = 0
+    if (!p.id) {
+      breakPeace(s, p)
+      checkMonument(s, 'spire')
+      checkMonument(s, 'harvest')
+      checkMonument(s, 'flame')
+    }
     if (!p.id) survey(s, w, t, 3)
     if (!cities(w, old).length) w.units = w.units.filter((a) => a.owner !== old)
     if (!p.id && controlled(w) === 0)
@@ -7501,6 +7771,7 @@ function wound(s, w, a, b, n) {
   }
   if (b.hp > 0) return false
   w.units.splice(w.units.indexOf(b), 1)
+  recordKill(s, a.owner)
   // Counterattacks also count. The owner's next turn is the only point
   // at which an earned promotion becomes available, even for chain kills.
   if (earnsVeterancy(a) && ++a.kills === 3 && !a.veteran) a.promotion = 'pending'
@@ -7538,6 +7809,7 @@ function combatPreview(s, w, p, u, enemy) {
 function fight(s, w, p, u, enemy) {
   const result = combatPreview(s, w, p, u, enemy)
   if (!result) return false
+  breakPeace(s, p)
   const from = w.tiles[u.tile],
     to = w.tiles[enemy.tile]
   const melee = range(u) === 1
@@ -7621,6 +7893,7 @@ function power(s, w, p, t) {
       grow(s, w, near, 2)
       break
     case 2:
+      if (foes.length) breakPeace(s, p)
       for (let u of foes) u.hp = Math.max(1, u.hp - 5)
       break
     case 3:
@@ -7652,6 +7925,7 @@ function power(s, w, p, t) {
       break
     }
     case 8:
+      if (foes.length) breakPeace(s, p)
       for (let u of foes) u.frozen = 2
       break
     case 9:
@@ -8170,6 +8444,7 @@ function checkEnd(s) {
 }
 function endTurn(s, journeys) {
   if (s.outcome || s.rewards.length) return
+  finishPeaceTurn(s)
   s.turn++
   orbits.advanceOrbits(s, journeys)
   for (let p of s.players.slice(1)) {
@@ -8185,7 +8460,7 @@ function endTurn(s, journeys) {
   checkEnd(s)
 }
 
-return {random,shuffle,distance,has,faction,trait,human,cities,controlled,starOwner,at,around,unitAt,canSeeUnit,visibleUnitAt,nativeOptions,nativeAction,mission,missionBlock,spyTargets,raid,capital,recruit,forms,diameters,openingSight,localCapacity,localCount,campaignPopulation,climateNames,reconnect,newGame,serialize,restore,logEvent,sightTiles,contactReward,survey,seeStar,influence,cityGold,cityPoints,workGold,income,researchPrice,research,capacity,grow,scoutSight,rewardBlock,claimReward,roadPrice,roadSite,buildRoad,roadAccess,harborRange,tradeRoutes,syncTrade,harvestPrice,workPrice,workFits,canDevelop,developmentHint,selectableTile,buildBridge,shape,canDemolish,demolish,develop,recruitHealth,recruitPrice,train,refund,disband,role,stationary,mobile,range,sight,upgradeBoat,enters,awaitingMove,moves,targets,heading,move,occupation,atRuin,canCapture,canExplore,explore,capture,attackValue,defenseBonus,defenseValue,matchup,damage,earnsVeterancy,canPromote,promote,combatPreview,fight,rest,power,sabotage,orbitalMap,fuelIncome,jumpCost,interceptionZones,flightPath,approachSector,orbitDistance,orbitSites,buildStation,stationBlock,stripBelt,stripBlock,stripDiscount,orbitIncome,orbitSpeed,salvageBlock,salvageSite,planetMineBlock,minePlanet,planetMineOwner,orbitMoves,fly,canDuel,duel,canStrike,strike,canInstallDefense,installDefense,defensePrice,defenseRange,canFire,fire,canLand,land,dropSites,canResupply,resupply,launch,jump,jumpReady,hasJumpRoute,jumpTurns,jumpBlock,jumpGroup,strikeDamage,fleetPrice,fleetAt,shipPower,hullHealth,autoWorld,checkEnd,endTurn}
+return {random,shuffle,distance,has,faction,trait,human,cities,controlled,starOwner,at,around,unitAt,canSeeUnit,visibleUnitAt,nativeOptions,nativeAction,mission,missionBlock,spyTargets,raid,capital,recruit,forms,diameters,openingSight,localCapacity,localCount,campaignPopulation,climateNames,reconnect,newGame,serialize,restore,logEvent,sightTiles,contactReward,survey,seeStar,influence,cityGold,cityPoints,workGold,income,researchPrice,research,capacity,grow,scoutSight,rewardBlock,claimReward,roadPrice,roadSite,buildRoad,roadAccess,harborRange,syncTrade,harvestPrice,workPrice,workFits,canDevelop,developmentHint,selectableTile,buildBridge,shape,canDemolish,demolish,develop,recruitHealth,recruitPrice,train,refund,disband,role,stationary,mobile,range,sight,upgradeBoat,enters,awaitingMove,moves,targets,heading,move,occupation,atRuin,canCapture,canExplore,explore,capture,attackValue,defenseBonus,defenseValue,matchup,damage,earnsVeterancy,canPromote,promote,combatPreview,fight,rest,power,sabotage,orbitalMap,fuelIncome,jumpCost,interceptionZones,flightPath,approachSector,orbitDistance,orbitSites,buildStation,stationBlock,stripBelt,stripBlock,stripDiscount,orbitIncome,orbitSpeed,salvageBlock,salvageSite,planetMineBlock,minePlanet,planetMineOwner,orbitMoves,fly,canDuel,duel,canStrike,strike,canInstallDefense,installDefense,defensePrice,defenseRange,canFire,fire,canLand,land,dropSites,canResupply,resupply,launch,jump,jumpReady,hasJumpRoute,jumpTurns,jumpBlock,jumpGroup,strikeDamage,fleetPrice,fleetAt,shipPower,hullHealth,autoWorld,checkEnd,endTurn}
 })();
 const playbackModule=(()=>{
 // Turn processing stays synchronous. Only the visible part of the current map
@@ -9880,10 +10155,10 @@ const {
   awaitingMove,
   canPromote,
   occupation,
-  tradeRoutes,
 } = engineModule
 const { skyDust, starCore, suns, singularity } = cosmosModule
 const { isCoast, workLevel } = economyModule
+const { monuments } = monumentsModule
 const { miniature } = miniaturesModule
 const { tribes, boats, airborne, troops } = contentModule
 let c
@@ -9922,101 +10197,112 @@ function localPalette(zone) {
   tones.set(zone, value)
   return value
 }
-// Elevations differ on coasts and ridges. Each participant in the same
-// corner contributes its height and inset to one shared screen position.
+const landHeight = 11
+const sides = [[0, -1], [1, 0], [0, 1], [-1, 0]]
+
 function borderGeometry(visible, w, dom) {
   const groups = new Map()
   const seats = w.tiles.filter((v) => v.city)
-  const sides = [
-    [0, -1],
-    [1, 0],
-    [0, 1],
-    [-1, 0],
-  ]
   for (const t of visible) {
     const own = dom[t.i]
     if (!own || !t.seen) continue
+    let g = groups.get(own.owner)
+    if (!g) {
+      g = { own, tiles: [], vertices: new Map(), edges: [] }
+      groups.set(own.owner, g)
+    }
     const [x, y] = pos(t)
-    for (let i = 0; i < 4; i++) {
-      const [dq, dr] = sides[i]
+    g.tiles.push([x, y - landHeight])
+    function joint([a, b]) {
+      const key = x + a + ',' + (y + b)
+      if (!g.vertices.has(key)) g.vertices.set(key, { x: x + a, y: y + b - landHeight, n: 0 })
+      const v = g.vertices.get(key)
+      v.n++
+      return v
+    }
+    for (const [i, [dq, dr]] of sides.entries()) {
       const adj = at(w, t.q + dq, t.r + dr)
-      // Do not close a frontier along the visibility mask. Look up only
-      // continuity here, never the color or positions of concealed cities.
+      // Check continuity across fog without revealing the neighboring tribe.
       const other = adj?.seen ? dom[adj.i] : null
-      if (other?.owner === own.owner || (adj && !other && influence(w, adj, seats)?.city.owner === own.owner))
-        continue
-      let g = groups.get(own.owner)
-      if (!g) {
-        g = { own, vertices: new Map(), edges: [] }
-        groups.set(own.owner, g)
-      }
-      const inset = other ? 0.89 : 0.98
-      function joint([a, b]) {
-        // Key by unprojected elevation so land, water and peaks meet.
-        const key = x + a + ',' + (y + b)
-        if (!g.vertices.has(key)) g.vertices.set(key, { x: 0, y: 0, n: 0 })
-        const v = g.vertices.get(key)
-        v.x += x + a * inset
-        v.y += y + b * inset - elevation(t)
-        v.n++
-        return v
-      }
+      if (adj && (other?.owner ?? influence(w, adj, seats)?.city.owner) === own.owner) continue
       g.edges.push([joint(corners[i]), joint(corners[(i + 1) % 4])])
     }
   }
-  for (const g of groups.values())
-    for (const v of g.vertices.values()) {
-      v.x /= v.n
-      v.y /= v.n
-    }
   return groups
 }
-function drawBorders(visible, w, dom, plan) {
-  if (plan)
-    for (const t of visible) {
-      const own = dom[t.i]
-      if (!own || !t.seen) continue
-      const [x, y] = pos(t)
-      group(x, y - elevation(t), 1, () => poly(corners, own.color + '69'))
+
+function borderPath(tiles) {
+  c.beginPath()
+  for (const [x, y] of tiles) {
+    c.moveTo(x, y - step)
+    c.lineTo(x + halfWidth, y)
+    c.lineTo(x, y + step)
+    c.lineTo(x - halfWidth, y)
+    c.closePath()
+  }
+}
+
+function borderStroke(edges, ink, width, fadeInward = false) {
+  function stroke() {
+    // Build a smooth falloff without stacking extra color at the corners.
+    if (fadeInward) {
+      for (let i = 8; i > 0; i--) {
+        c.globalAlpha = 1 / (i + 1)
+        c.lineWidth = width + i * 1.45
+        c.stroke()
+      }
+      c.globalAlpha = 1
     }
-  // Stroke the whole boundary at each weight. Independent outlines would
-  // cut dark seams into the colored line at every segment end.
+    c.lineWidth = width
+    c.stroke()
+  }
+  c.beginPath()
+  for (const [a, b] of edges) {
+    if (a.n === 1 || b.n === 1) continue
+    c.moveTo(a.x, a.y)
+    c.lineTo(b.x, b.y)
+  }
+  c.strokeStyle = ink
+  stroke()
+  // Taper open ends at the fog line.
+  for (const [a, b] of edges) {
+    if (a.n !== 1 && b.n !== 1) continue
+    const fade = c.createLinearGradient(a.x, a.y, b.x, b.y)
+    fade.addColorStop(0, a.n === 1 ? ink + '00' : ink)
+    fade.addColorStop(0.32, ink)
+    fade.addColorStop(0.68, ink)
+    fade.addColorStop(1, b.n === 1 ? ink + '00' : ink)
+    c.beginPath()
+    c.moveTo(a.x, a.y)
+    c.lineTo(b.x, b.y)
+    c.strokeStyle = fade
+    stroke()
+  }
+}
+
+function drawBorders(visible, w, dom, territory, seat, { plan, k }) {
   const groups = borderGeometry(visible, w, dom)
-  for (const layer of ['outline', 'shade', 'color', 'light']) {
-    for (const { own, edges } of groups.values()) {
-      const [ink, weight, dy] = {
-        outline: ['#170f21', plan ? 9.5 : 7.5, 0],
-        shade: [own.dark, plan ? 7.9 : 6.1, 0],
-        color: [own.color, plan ? 5.6 : 4.3, 0],
-        light: ['#ffffff82', 0.9, -1.25],
-      }[layer]
-      c.beginPath()
-      for (const [a, b] of edges) {
-        if (a.n === 1 || b.n === 1) continue
-        c.moveTo(a.x, a.y + dy)
-        c.lineTo(b.x, b.y + dy)
-      }
-      c.strokeStyle = ink
-      c.lineWidth = weight
-      c.stroke()
-      // An open end fades over the last third of the tile at the fog line.
-      for (const [a, b] of edges) {
-        if (a.n !== 1 && b.n !== 1) continue
-        const fade = c.createLinearGradient(a.x, a.y + dy, b.x, b.y + dy)
-        fade.addColorStop(0, a.n === 1 ? 'transparent' : ink)
-        fade.addColorStop(0.32, ink)
-        fade.addColorStop(0.68, ink)
-        fade.addColorStop(1, b.n === 1 ? 'transparent' : ink)
-        line(
-          [
-            [a.x, a.y + dy],
-            [b.x, b.y + dy],
-          ],
-          fade,
-          weight,
-        )
-      }
+  const width = Math.max(1.8, Math.min(3, 1.95 / k))
+  const seams = []
+  for (const g of groups.values()) {
+    seams.push(...g.edges)
+    c.save()
+    borderPath(g.tiles)
+    if (plan) {
+      c.fillStyle = g.own.color + '69'
+      c.fill()
     }
+    // Each side of a shared edge only colors its own tiles.
+    c.clip()
+    borderStroke(g.edges, g.own.color, width * 2, true)
+    c.restore()
+  }
+  borderStroke(seams, '#162339', width * 0.5)
+  if (seat?.seen && seat.city) {
+    const selected = { owner: 'selectedCity' }
+    const area = territory.map((t) => (t === seat ? selected : null))
+    const focus = borderGeometry(visible, w, area).get(selected.owner)
+    if (focus) borderStroke(focus.edges, '#fff13b', Math.min(4, 2.5 / k))
   }
 }
 function palm(x, y, s, pal) {
@@ -11549,7 +11835,112 @@ function paintVault(ctx, view, t, progress) {
     }
   })
 }
+function monument(id) {
+  const gold = '#ffc044', ivory = '#fff3c5', bronze = '#a45727', jade = '#138783', ink = '#303761'
+  disk(2, 5, 33, 13, '#22304e63')
+  box(0, 16, 60, 6, 31, ink, '#7985ae')
+  box(0, 10, 56, 3, 28, bronze, gold)
+  box(0, 7, 48, 5, 24, '#ceb691', ivory)
+  const jewel = (x, y, r, color = '#42eee3') => {
+    facet(x, y, r, r * 1.2, color, 4, 0)
+    disk(x - r * 0.26, y - r * 0.4, r * 0.22, r * 0.21, '#ffffec')
+  }
+  const column = (x, y, h, color) => {
+    box(x, y, 13, 4, 9, bronze, gold)
+    box(x, y - 4, 9, h, 7, color)
+    box(x, y - h - 3, 13, 4, 9, gold, ivory)
+  }
+  if (id === 'spire') {
+    for (const d of [-1, 1]) {
+      column(d * 15, -3, 15, jade)
+      cone(d * 15, -25, 7, 10, gold)
+    }
+    box(0, 1, 26, 8, 14, ink, gold)
+    poly([[-10, -12], [-6, -48], [6, -49], [10, -13], [0, -8]], ivory, bronze, 1)
+    poly([[0, -8], [0, -46], [6, -49], [10, -13]], '#b7987f')
+    cone(0, -44, 7, 18, gold)
+    line([[-11, -45], [0, -41], [11, -46]], bronze, 5)
+    poly([[-14, -55], [-5, -48], [0, -56], [6, -48], [14, -55], [10, -44], [0, -40], [-10, -44]], gold, ivory, 1.3)
+    jewel(0, -44, 4)
+    jewel(0, -21, 5, jade)
+  } else if (id === 'exchange') {
+    column(0, -13, 19, ink)
+    for (const d of [-1, 1]) column(d * 17, -4, 20, ivory)
+    column(0, 2, 20, ivory)
+    box(0, -24, 52, 5, 26, jade, gold)
+    cone(0, -31, 29, 19, jade, 3)
+    for (const d of [-1, 1]) line([[d * 29, -40], [3, -50], [d * 7, -31]], gold, 2)
+    disk(2, -51, 9, 9, bronze, ivory, 1)
+    disk(0, -52, 7.6, 7.6, gold, ivory, 1.4)
+    jewel(0, -52, 3, bronze)
+  } else if (id === 'bell') {
+    for (const d of [-1, 1]) column(d * 17, -3, 29, '#c8563a')
+    disk(0, -10, 4, 5, bronze)
+    disk(0, -30, 8, 8, gold)
+    poly([[-8, -30], [-10, -20], [-14, -15], [14, -15], [10, -20], [8, -30]], gold)
+    poly([[3, -36], [8, -30], [10, -20], [14, -15], [6, -15]], '#d87725')
+    disk(0, -15, 14, 3.3, bronze, '#ffe678', 2)
+    line([[-5, -31], [-7, -21]], ivory, 2.7)
+    box(0, -38, 46, 5, 10, ink, gold)
+    poly([[-30, -49], [-15, -48], [0, -57], [15, -48], [30, -49], [23, -41], [0, -39], [-23, -41]], jade, gold, 1.6)
+    jewel(0, -55, 5, gold)
+  } else if (id === 'arch') {
+    for (const d of [-1, 1]) {
+      const x = d * 15
+      column(x, -1, 27, ivory)
+      poly([[x - 4, -29], [x + 4, -29], [x + 4, -15], [x, -11], [x - 4, -15]], '#be3152', gold, 1)
+    }
+    poly([[-20, -29], [-20, -42], [20, -42], [20, -29], [10, -19], [7, -25], [0, -28], [-7, -25], [-10, -19]], '#edd5a4')
+    box(0, -33, 49, 9, 12, ink, gold)
+    for (const d of [-1, 1])
+      for (let i = 0; i < 3; i++)
+        poly([[0, -35], [d * (14 + i * 4), -56 + i * 5], [d * (12 + i * 4), -48 + i * 5]], gold, ivory, 0.8)
+    disk(0, -42, 10, 10, '#bd3048', gold, 3)
+    group(0, -42, 1, () => poly(glint, ivory))
+  } else if (id === 'harvest') {
+    box(0, 0, 34, 13, 17, '#b65430', '#ffd372')
+    cone(0, -14, 21, 15, jade)
+    for (const d of [-1, 0, 1]) group(0, -7, d ? 0.88 : 1, () => {
+      c.rotate(d * 0.48)
+      line([[0, 0], [0, -46]], bronze, 5)
+      line([[0, 0], [0, -46]], gold, 2)
+      for (let j = 0; j < 4; j++)
+        for (const sign of [-1, 1]) {
+          const y = -17 - 6 * j
+          poly([[0, y], [sign * 6, y - 4], [sign * 7, y - 11], [0, y - 6]], sign < 0 ? '#ffed78' : gold, bronze, 0.8)
+        }
+      jewel(0, -46, 5, gold)
+    })
+    jewel(0, -13, 6)
+  } else if (id === 'compass') {
+    box(0, 0, 28, 9, 16, ink, gold)
+    disk(0, -33, 21, 21, '#15496e', bronze, 6)
+    disk(0, -34, 21, 21, null, gold, 3)
+    for (let i = 0; i < 8; i++) group(0, -34, i % 2 ? 0.56 : 1, () => {
+      c.rotate(i * tau / 8)
+      poly([[-6, -5], [0, -28], [6, -5], [0, 0]], ivory)
+      poly([[0, -28], [6, -5], [0, 0]], gold)
+    })
+    jewel(0, -34, 6)
+  } else if (id === 'flame') {
+    column(0, -1, 12, ink)
+    poly([[-21, -28], [0, -20], [21, -28], [10, -14], [0, -10], [-10, -14]], ink, gold, 2)
+    disk(0, -27, 21, 6, bronze, gold, 3)
+    poly([[-14, -29], [-17, -46], [-10, -39], [1, -63], [7, -40], [15, -49], [14, -31], [4, -23], [-6, -24]], '#ff5033', '#ffae27', 2)
+    poly([[-8, -25], [-11, -38], [-4, -33], [2, -49], [8, -31], [5, -23], [-2, -22]], '#ffdf37')
+    jewel(0, -28, 5, ivory)
+    for (const x of [-16, 13]) group(x, -54 + x * 0.3, 0.57, () => poly(glint, gold))
+  }
+}
+function monumentPortrait(context, id) {
+  c = context
+  group(c.canvas.width / 2, c.canvas.height * 0.76, c.canvas.width / 92, () => {
+    c.lineJoin = c.lineCap = 'round'
+    monument(id)
+  })
+}
 function structure(t, pal, motion) {
+  if (monuments[t.work]) return monument(t.work)
   if (t.site === 'village') return village(t, pal)
   if (t.site === 'ruin') return vault(pal, motion)
   if (t.work === 'temple') temple(t, pal)
@@ -13631,7 +14022,7 @@ function portrait(context, f, type = 'guard', scale = 1) {
   model(f, { type })
   c.restore()
 }
-const elevation = (t) => (!t.seen ? 11 : t.type === 'water' ? 0 : t.type === 'peak' ? 16 : 11)
+const elevation = (t) => (!t.seen ? landHeight : t.type === 'water' ? 0 : t.type === 'peak' ? 16 : landHeight)
 // Reuse irregular triangle fans so the ground stays fixed while panning and zooming.
 const groundPatterns = Array.from({ length: 128 }, (_, i) => {
   const rng = random(9587 + i)
@@ -13917,7 +14308,7 @@ function feature(s, w, t, pal, harvestable, view) {
     const motion = tileMotion(s, w, t, view, front)
     // Leave a chimney or roof visible beside the higher city in front.
     if (front?.seen && front.city?.level >= 3 && view.selected !== t.i && t.type !== 'water' &&
-        (industries[t.work] || t.site || t.work === 'school')) {
+        (industries[t.work] || t.site || t.work === 'school' || monuments[t.work])) {
       c.translate(-19, -6)
       c.scale(0.86, 0.86)
     }
@@ -13944,7 +14335,7 @@ function tilePortrait(context, s, w, t) {
   c = context
   const [x, y] = pos(t),
     pal = localPalette(t.zone)
-  const landmark = industries[t.work] || t.work === 'temple'
+  const landmark = industries[t.work] || t.work === 'temple' || monuments[t.work]
   let [baseline, scale] = landmark ? [0.68, 1] : [0.63, 1.16]
   if (t.city) {
     const size = citySize(t.city.level)
@@ -13984,13 +14375,15 @@ function cityLabelOffset(t, w, viewer, span, dest) {
   return [x, y, width]
 }
 const cityFont = '600 11.5px -apple-system, BlinkMacSystemFont, sans-serif'
+const tradeSpace = (city) => (city?.owner === 0 && city.trade > 0 ? 14 : 0)
+const cityLabelWidth = (text, city) => c.measureText(text).width + (city.home ? 24 : 12) + tradeSpace(city)
 function cityNameplate(s, w, t, x, y, k, dest) {
   const city = t.city
   const zoom = Math.min(1.15, Math.max(0.64, 1 / k))
   const name = k < 0.55 ? city.name.slice(0, 3) : city.name
   let text = name + ' ' + city.level
   c.font = cityFont
-  const measure = () => (c.measureText(text).width + (city.home ? 24 : 12)) * zoom
+  const measure = () => cityLabelWidth(text, city) * zoom
   let span = measure()
   const [dx, dy, width] = cityLabelOffset(t, w, human(s), span, dest)
   if (span > width * 1.4) {
@@ -14007,7 +14400,7 @@ function label(x, y, text, color, size = 13, bg = '#13253ddd', emblem = false, c
   c.save()
   c.translate(x, y)
   c.font = city ? cityFont : 'bold ' + size + 'px -apple-system, BlinkMacSystemFont, sans-serif'
-  const width = c.measureText(text).width + (city ? (emblem ? 24 : 12) : emblem ? 34 : 19),
+  const width = city ? cityLabelWidth(text, city) : c.measureText(text).width + (emblem ? 34 : 19),
     h = city ? 17 : size + 10
   c.shadowColor = '#091b3e74'
   c.shadowBlur = city ? 2 : 5
@@ -14023,7 +14416,13 @@ function label(x, y, text, color, size = 13, bg = '#13253ddd', emblem = false, c
   c.textAlign = 'center'
   c.textBaseline = 'middle'
   c.fillStyle = '#fffce9'
-  c.fillText(text, emblem ? (city ? 6 : 7) : 0, 0.3)
+  const trade = tradeSpace(city)
+  c.fillText(text, (emblem ? (city ? 6 : 7) : 0) - trade / 2, 0.3)
+  if (trade) {
+    const x = width / 2 - 10
+    for (const d of [-1, 1])
+      line([[x - 4.5 * d, -2 * d], [x + 4.5 * d, -2 * d], [x + 2 * d, -4.5 * d]], '#65ffd0', 1.8)
+  }
   if (emblem)
     group(-width / 2 + (city ? 9 : 14), -0.6, city ? 0.57 : 0.76, () =>
       poly(
@@ -14131,28 +14530,6 @@ function drawRoads(s, w, visible, territory) {
       c.lineWidth = width
       c.stroke()
     }
-  }
-  c.restore()
-}
-function drawTrade(routes) {
-  const ends = new Set()
-  const stop = (t) => {
-    const [x, y] = ground(t)
-    return [x, y + (t.city ? 7 : t.work === 'port' ? 5 : 0)]
-  }
-  c.save()
-  for (const { path, sea } of routes) {
-    const points = path.map(stop)
-    line(points, sea ? '#114775b8' : '#673719bc', 7)
-    if (sea) c.setLineDash([6, 7])
-    line(points, sea ? '#ccffff' : '#ffde56', 3.8)
-    c.setLineDash([])
-    for (const t of [path[0], path.at(-1)]) if (t.city || t.work === 'port') ends.add(t)
-  }
-  for (const t of ends) {
-    const [x, y] = stop(t)
-    disk(x, y, 6, 5, t.city ? '#ffce40' : '#58ebff', '#172d4e', 2)
-    disk(x, y, 2.5, 2, '#ffffff')
   }
   c.restore()
 }
@@ -14308,17 +14685,8 @@ function paintBoard(ctx, s, w, view) {
         c.restore()
       })
   }
-  drawBorders(visible, w, dom, view.plan)
   const seat = w.tiles[selected]
-  if (seat?.seen && seat.city) {
-    const focus = { owner: 'selectedCity', color: '#ffde75', dark: '#985523' }
-    drawBorders(
-      visible,
-      w,
-      territory.map((t) => (t === seat ? focus : null)),
-      true,
-    )
-  }
+  drawBorders(visible, w, dom, territory, seat, view)
   view.fires = []
   view.ambient = view.animate && !view.reduced && !view.plan && k >= 0.48 ? [] : null
   for (let row = -2 * w.radius; row <= 2 * w.radius; row++) {
@@ -14358,8 +14726,6 @@ function paintBoard(ctx, s, w, view) {
         c.globalAlpha = 1
       }
   }
-  if (seat?.city && (view.tileOnly || !visibleUnitAt(w, human(s), seat)))
-    drawTrade(tradeRoutes(w, human(s), seat))
   // Keep small pieces legible behind the trees and rooftops one row ahead.
   for (const t of sorted) {
     if (!t.seen) continue
@@ -15395,7 +15761,7 @@ function titleScene(ctx, w, h) {
   })
 }
 
-return {step,surfaceTilt,pos,borderGeometry,citySize,paintVault,portrait,elevation,fogRim,tilePortrait,cityLabelOffset,paintAmbient,paintFires,paintBoard,unitScale,targetOffset,garrison,piecePortrait,paintMover,sky,galaxyPoint,paintGalaxy,orbitScene,titleScene}
+return {step,surfaceTilt,pos,borderGeometry,citySize,paintVault,monumentPortrait,portrait,elevation,fogRim,tilePortrait,cityLabelOffset,paintAmbient,paintFires,paintBoard,unitScale,targetOffset,garrison,piecePortrait,paintMover,sky,galaxyPoint,paintGalaxy,orbitScene,titleScene}
 })();
 const iconsModule=(()=>{
 const symbols = {
@@ -17403,6 +17769,7 @@ return {systemView,systemPoint,paintHull,paintFlight,focusFormation,paintSystem,
 })();
 const uiModule=(()=>{
 const { negotiate, atPeace, hasContact, embassyPrice, embassyGold } = diplomacyModule
+const { monuments, monumentIds, monumentForTech } = monumentsModule
 const {
   workName,
   workLevel,
@@ -17559,6 +17926,7 @@ const {
   unitScale,
   elevation,
   tilePortrait,
+  monumentPortrait,
   targetOffset,
   garrison,
   titleScene,
@@ -17673,6 +18041,9 @@ const avatar = (id, type = 'guard', owner = '') =>
 const unitPicture = (p, type, veteran = false) =>
   `<canvas class="face" width="120" height="130" data-owner="${p.id}" data-face="${p.tribe}" data-unit="${type}" data-piece="${veteran ? 'veteran' : 'normal'}"></canvas>`
 function faces(root) {
+  root.querySelectorAll('canvas[data-monument]').forEach((el) => {
+    monumentPortrait(el.getContext('2d'), el.dataset.monument)
+  })
   root.querySelectorAll('canvas[data-face]').forEach((el) => {
     const { owner, face, unit, piece } = el.dataset
     const f = owner ? faction(state.players[owner]) : tribes[face]
@@ -17887,6 +18258,7 @@ function showReports() {
 function goToReport(id) {
   const e = state.events.find((e) => e.id === id)
   if (!e) return empire('events')
+  dismissMonuments()
   dismissBrief()
   dismissContacts()
   toast('')
@@ -18111,6 +18483,7 @@ function redraw() {
   orders()
   draw()
   drawHUD()
+  showMonuments()
   showContacts()
   showReports()
   requestEffects()
@@ -18940,8 +19313,9 @@ function infoCard() {
           if (has(p, b[2]))
             actions += btn(
               'work:' + id,
-              icon(b[6], 16) + workName(t, id) + yieldText + ' ' + gold(workPrice(p, id)),
-              ['farm', 'mine', 'camp'].includes(id) ? 'yellow' : '',
+              (monuments[id] ? monumentArt(id) : icon(b[6], 16)) + workName(t, id) + yieldText +
+                (monuments[id] ? '' : ' ' + gold(workPrice(p, id))),
+              monuments[id] || ['farm', 'mine', 'camp'].includes(id) ? 'yellow' : '',
               !canDevelop(w, p, t, id, holder),
             )
           else if (id !== 'temple' || !actions)
@@ -18964,8 +19338,10 @@ function infoCard() {
           'cyan',
           p.gold < bridgePrice,
         )
-      if (canDemolish(w, p, t))
-        actions += btn('demolish', 'Remove ' + (t.work ? workName(t) : t.bridge ? 'bridge' : 'road'), '')
+      if (canDemolish(w, p, t)) {
+        const name = t.work ? workName(t) : t.bridge ? 'bridge' : 'road'
+        actions += btn('demolish', 'Remove ' + name + (monuments[t.work] ? ' permanently' : ''))
+      }
       if (t.road) notes.push(own || !holder ? 'Road · 2× movement' : 'Enemy road')
       else if (roadSite(w, p, t, holder)) {
         actions += btn(
@@ -19290,10 +19666,11 @@ const closeBtn = () => cmd('close', 'close', 'Close', 'sq')
 function modal(id, sub, title, content, footer = '', style = '', tabs = '') {
   page = id
   hud.inert = true
+  dismissMonuments()
   dismissContacts()
   dismissBrief()
   toast('')
-  popup.innerHTML = `<div class="modal ${style}" role="dialog" aria-modal="true" aria-label="${title}"><header class="split"><div><div class="over gold">${sub}</div><h2>${title}</h2></div>${['result', 'reward'].includes(id) ? '' : closeBtn()}</header>${tabs}<div class="scroll">${content}</div>${footer ? '<footer class="split">' + footer + '</footer>' : ''}</div>`
+  popup.innerHTML = `<div class="modal ${style}" role="dialog" aria-modal="true" aria-label="${title}"><header class="split"><div>${sub ? '<div class="over gold">' + sub + '</div>' : ''}<h2>${title}</h2></div>${['result', 'reward'].includes(id) ? '' : closeBtn()}</header>${tabs}<div class="scroll">${content}</div>${footer ? '<footer class="split">' + footer + '</footer>' : ''}</div>`
   faces(popup)
 }
 function rememberResearch() {
@@ -19317,6 +19694,7 @@ function close() {
 
 function home() {
   onTitle = true
+  dismissMonuments()
   dismissContacts()
   dismissBrief()
   fadeTheme()
@@ -19395,9 +19773,10 @@ function fieldGuide() {
     <h3>Close combat</h3><p>Melee attackers advance into a defeated enemy’s tile when they can enter it. Horsemen can move once more after attacking. Knights can keep hitting adjacent enemies until one survives. All super units except the Brood Queen are Slow. They must stay still to attack, as do Catapults, Bombards and Battleships. Artillery can move and fire in the same turn. Guards stop cavalry. Cavalry hunts archers and siege units. Archers beat line troops, who in turn break guards. Units that stay still recover health. After three ground kills, select Veteran from your next turn onward for a full heal and +5 maximum HP. This one-time promotion is free even after you act. Boat kills never count. Giants, lineage guardians, spies and aircraft cannot promote. Mysticism unlocks Mindbenders. Stay still and tap an adjacent enemy to convert it. Logistics lets you disband a unit for half its cost, rounded down.</p>
     <p>Move a ground unit onto a village or enemy city. On your next turn, select the unit and choose Capture. This takes its entire turn. Moving away ends the occupation. Defend occupied cities before ending your turn. Mountains stop movement after entry. Research Mining for mountains.</p>
     <h3>Cross the ocean</h3><p>Light blue water next to land is Coast. Research Sailing, harvest any fish, then build a Harbor on your coast. Research Navigation to enter darker Ocean tiles. All frozen water is walkable. Step onto your active Harbor to board an unarmed raft. Upgrade it to a ranged Scout ship, melee Rammer or armored Battleship after researching the corresponding hull. Scouts outrange Rammers, Rammers break Battleships, and Battleships outrange Scouts. A refit lets you move immediately. Battleships deal 3 splash damage to enemies around the target. Landing restores the original passenger.</p>
+    <h3>Monuments</h3><p>Track seven goals in Empire → Monuments. Each needs its own technology. Once unlocked, select a clear meadow or coast in your territory to build for free. The city gains 3 population. Removing it costs 3 population. You cannot rebuild it.</p>
     <h3>Diplomacy</h3><p>Open Empire → Rivals to make peace with a known tribe or end a treaty. You can change each treaty once per turn. Embassies earn two crowns per turn, doubled during peace.</p>
     <h3>Espionage</h3><p>Move a Spy beside a rival city and tap the city to raid it. The spy is lost. Take up to 18 crowns and raise up to two dissidents who act next turn. Only ending a move on a spy’s tile reveals it. Cyber Warfare lets you sabotage a city, steal, raise dissidents, intercept maps or jam defenders. Target each city once per turn. Each extra mission adds 4 crowns to the price until next turn. Encryption blocks remote missions. You can still send a spy.</p>
-    <h3>Build an economy</h3><p>Usable resources glow even while you save up crowns. Harvest fruit, fish or wildlife. Research Mining to build mines on mountains with Crystal deposits. Farm wheat and log forests. With Forestry, chop a bare forest for 1 crown. Connect a city to your original capital for 1 population at each end. Select your capital to trace all routes. Dashes mark sea crossings. Friendly harbors link across up to ${harborRange} water moves. Ocean crossings require Navigation. A harbor must touch a city or its road network. Each city can have one of each processor and one market. Place windmills by farms, sawmills by lumber mills, and forges by mines. Markets earn a crown per adjacent processing level. Temples gain 100 points every three turns up to level five. Growth raises income. Pick a bonus each time a city grows. Choose income or scouting at level 2, five crowns or city walls at level 3, and a second ring or three population at level 4. From level 5 on, take a Garden for income and 250 points or summon a Giant. Starred lineages have a unique guardian instead. Crowns pay for research, construction, troops and fleets. Tap the crown counter to review income.</p>
+    <h3>Build an economy</h3><p>Usable resources glow even while you save up crowns. Harvest fruit, fish or wildlife. Research Mining to build mines on mountains with Crystal deposits. Farm wheat and log forests. With Forestry, chop a bare forest for 1 crown. Connect a city to your original capital for 1 population at each end. Green arrows beside a city name mark active trade. Friendly harbors link across up to ${harborRange} water moves. Ocean crossings require Navigation. A harbor must touch a city or its road network. Each city can have one of each processor and one market. Place windmills by farms, sawmills by lumber mills, and forges by mines. Markets earn a crown per adjacent processing level. Temples gain 100 points every three turns up to level five. Growth raises income. Pick a bonus each time a city grows. Choose income or scouting at level 2, five crowns or city walls at level 3, and a second ring or three population at level 4. From level 5 on, take a Garden for income and 250 points or summon a Giant. Starred lineages have a unique guardian instead. Crowns pay for research, construction, troops and fleets. Tap the crown counter to review income.</p>
     <h3>Lineage powers</h3><p>Tap one of your units or cities and choose the sparkling action. Each civilization combines a special power with a permanent tradition. Starred lineages have a separate research branch. Select resources and terrain for their special actions.</p>
     <h3>Reach the stars</h3><p>Research Spaceflight and launch at a city. Zoom out or press O for System. Choose Select ships, tap ready ships or Select all, then choose Jump to new system. Tap a highlighted star to send the group. For one ship, tap Jump on its card.</p>
     <p>Zoom out again or press G for Galaxy. Pick a source and destination. Tap Send 1 fleet repeatedly to send more ships along that route. Warp drives allow direct jumps. Each fleet uses 1 fuel per travel turn, paid at departure. Local flight is free. Each planet with an active city produces 1 fuel per turn.</p>
@@ -19408,7 +19787,7 @@ function fieldGuide() {
     <h3>System sites</h3><p>Build a Dyson sphere for 3 fuel per turn and one extra sector of local flight, a gate bastion to hit incoming fleets for 8 damage or a mine for 3 crowns and 2 fuel per turn. A fleet in orbit can mine an uninhabited planet until settlement. Tap an enemy station and choose Approach to bring a ship close enough to capture it.</p>
     <p>Strip mine within one sector of an asteroid for 4 fuel, 10 hull repairs and 8 off the next local launch. Reach a megastructure and spend the next turn salvaging it for 24 crowns. Black holes have no landing sites. Send a fleet through one to investigate.</p>
     <h3>Research</h3><p>Drag to explore the whole web. Research remembers your position and zoom. Tap an age to jump to it. Gold dots mark ages where you can learn something now. Select a locked discovery and follow its requirements to earlier ages. Some tribes have a separate path marked with a star.</p>
-    <h3>Read the map</h3><p>Ground color and forests reflect each founding tribe. Select a city for a gold outline of its permanent territory. Flames mark occupation. First contact pays 3 crowns plus 1 per 25% lead the other tribe has in city points, up to 12 crowns total. Open the campaign menu to highlight territory, center the map or undo an order.</p>
+    <h3>Read the map</h3><p>Ground color and forests reflect each founding tribe. A yellow line outlines the selected city’s territory. Flames mark occupation. First contact pays 3 crowns plus 1 per 25% lead the other tribe has in city points, up to 12 crowns total. Open the campaign menu to highlight territory, center the map or undo an order.</p>
     <h3>Controls</h3><p>Drag to pan. Pinch or scroll to zoom. Hold End turn to cycle through units with moves left. Tap it to end the turn. Undo is available until you end the turn. On a keyboard use N for the next unit, R for research, G for the star chart and Return to end your turn. In Settings, Sound effects and Menu &amp; era themes work independently. Themes play once when you visit the menu, start a game or enter an age.</p>
     </div>`,
     btn('close', onTitle ? 'Main menu' : 'Back to game', 'yellow'),
@@ -19651,6 +20030,7 @@ function setupAction(a, arg, more) {
         draft = null
         close()
       } else close()
+      showMonuments()
       showContacts()
       showReports()
       break
@@ -19781,7 +20161,7 @@ function takeReward(key) {
   const name = rewardInfo(player(), key)[0]
   function complete() {
     if (state.rewards.length) rewardPanel()
-    else toast(t.city.name + ' · ' + name + (route.length ? ' · ' + route.length + ' steps' : ''))
+    else if (!by('honors').innerHTML) toast(t.city.name + ' · ' + name + (route.length ? ' · ' + route.length + ' steps' : ''))
   }
   if (route.length) return showExpedition(w, t, route, seen, complete)
   if (worldId === w.id && !space) burst(point(t), name, '#ffe694', 42)
@@ -19883,6 +20263,59 @@ function missionPanel(w, t) {
   )
 }
 
+const monumentArt = (id) =>
+  `<canvas width="200" height="200" data-monument="${id}" aria-hidden="true"></canvas>`
+
+let monumentTimer
+function dismissMonuments() {
+  clearTimeout(monumentTimer)
+  by('honors').replaceChildren()
+}
+function showMonuments() {
+  if (onTitle || page || busy || state.outcome || state.rewards.length) return
+  const { earned } = player().monuments
+  const fresh = monumentIds.filter((id) => earned[id] === 'new')
+  if (!fresh.length) return
+  for (const id of fresh) earned[id] = 'ready'
+  save()
+  play('milestone')
+  const panel = by('honors')
+  const rows = fresh.map((id) =>
+    `<div class="line">${monumentArt(id)}<div><b>${monuments[id].name} unlocked!</b><small>New improvement · +3 population</small></div></div>`,
+  )
+  panel.innerHTML = `<div class="pill honors line"><div class="grow">${rows.join('')}</div>
+    ${cmd('dismissMonuments', 'close', 'Dismiss monument award', 'flat')}</div>`
+  faces(panel)
+  const rect = panel.getBoundingClientRect()
+  burst([rect.left + rect.width / 2, rect.top + rect.height / 2], '', '#ffdf78', 35)
+  clearTimeout(monumentTimer)
+  monumentTimer = setTimeout(dismissMonuments, 5200)
+}
+
+function monumentList() {
+  const earned = player().monuments.earned
+  function rank(id) {
+    if (earned[id]) return earned[id] === 'placed' ? 3 : 0
+    return has(player(), monuments[id].tech) ? 1 : 2
+  }
+  const rows = [...monumentIds].sort((a, b) => rank(a) - rank(b)).map((id) => {
+    const m = monuments[id], unlocked = earned[id], learned = has(player(), m.tech)
+    const value = !unlocked && learned ? Math.min(m.target, m.progress(state)) : 0
+    const status = unlocked === 'placed'
+      ? '<span class="mint line">' + icon('check', 16) + 'Built</span>'
+      : unlocked
+        ? '<b class="gold">Ready</b>'
+        : !learned
+          ? btn('tech:' + m.tech, icon('lock', 14) + techById[m.tech].name)
+          : `<b class="gold">${value} / ${m.target}</b>`
+    return `<div class="monumentRow${learned ? '' : ' locked'}">
+      ${monumentArt(id)}<div class="grow"><b>${m.name}</b><small>${m.goal}</small>
+      ${unlocked || !learned ? '' : `<div class="goalMeter"><i style="width:${100 * value / m.target}%"></i></div>`}</div>
+      ${status}</div>`
+  })
+  return '<p>Build each monument once on a clear meadow or coast for <strong>+3 population</strong>.</p>' + rows.join('')
+}
+
 function empire(id = 'cities') {
   let worlds = state.worlds.filter((w) => cities(w, 0).length),
     p = player(),
@@ -19891,11 +20324,16 @@ function empire(id = 'cities') {
   let metrics = `<div class="row"><span class="metric">${icon('empire')}${g.count} cities</span><span class="metric">${icon('star')}${cityPoints(state, p)} city points</span><span class="metric">${icon('galaxy')}${count} / ${state.stars.filter((a) => starOwner(state, a) !== -1).length} inhabited systems</span><span class="metric">${icon('shield')}${state.players.filter((v) => v.alive).length} alive</span></div>`
   const tabs = [
     ['cities', 'Cities'],
+    ['monuments', 'Monuments'],
     ['events', 'Chronicle'],
     ['rivals', 'Rivals'],
     ['budget', 'Income'],
   ]
   let content = ''
+  if (id === 'monuments') {
+    metrics = ''
+    content = monumentList()
+  }
   if (id === 'cities')
     content =
       (worlds.length > 1 ? btn('coordinate', 'Auto-order troops on all worlds', 'mint') : '') +
@@ -19991,11 +20429,11 @@ function empire(id = 'cities') {
       btn('tech', 'Open research')
   modal(
     'empire',
-    faction(p).name + ' · Turn ' + state.turn,
+    '',
     'Empire',
     `<div class="col">${metrics}${content}</div>`,
     '',
-    '',
+    'empirePanel',
     `<div class="tabrow">${tabs.map(([k, l]) => btn('empire:' + k, l, id === k ? 'active' : '')).join('')}</div>`,
   )
 }
@@ -20270,9 +20708,14 @@ function researchPanel(id, pan = false) {
     return `<button type="button" data-a="chapter:${i}" class="eraBtn ${special ? 'culturePath' : ''} ${index === i ? 'active' : ''}" aria-label="${hint}" title="${hint}" aria-pressed="${i === index}">${special ? icon('spark', 16) : ''}${name}${mark}</button>`
   }
   const learned = tree.filter((t) => has(p, t.id)).length
+  const monument = monumentForTech[tech.id]
+  const goal = monument
+    ? `<small class="gold">${monuments[monument].name} · ${p.monuments.earned[monument] ? 'Unlocked' : monuments[monument].goal}</small>`
+    : ''
   const turnGold = budget.gold
   page = 'tech'
   hud.inert = true
+  dismissMonuments()
   dismissContacts()
   dismissBrief()
   toast('')
@@ -20296,7 +20739,7 @@ function researchPanel(id, pan = false) {
     </div></div></div>
     <div class="webZoom"><button data-zoom="0.8" aria-label="Zoom out">−</button><button data-zoom="all">Fit all</button><button data-zoom="1.25" aria-label="Zoom in">+</button></div>
     <div class="legend"><span>Learned</span><span>Available</span><span>Need crowns</span><span>Locked</span></div>
-    <footer><div class="details"><div aria-live="polite"><h3>${tech.name} <small>${pathName(index)}</small></h3><p>${tech.desc}</p></div>
+    <footer><div class="details"><div aria-live="polite"><h3>${tech.name} <small>${pathName(index)}</small></h3><p>${tech.desc}</p>${goal}</div>
       ${btn('learn:' + tech.id, statusLabel + ' ' + (has(p, tech.id) ? icon('check', 16) : gold(price(tech))), 'yellow', status(tech) !== 'ready')}
       </div>${facts}</footer></div>`
   faces(popup)
@@ -20862,6 +21305,7 @@ function finishTurn() {
   tileOnly = false
   landing = bombing = contactId = null
   if (!space) siteId = null
+  dismissMonuments()
   dismissBrief()
   dismissContacts()
   shownHits.clear()
@@ -20896,7 +21340,7 @@ function finishTurn() {
       if (state.outcome) return outcome()
       if (state.rewards.length) return rewardPanel()
       showTurnGains(healing, repairs, collected)
-      if (by('briefing').innerHTML || introductions.length) return toast('')
+      if (by('honors').innerHTML || by('briefing').innerHTML || introductions.length) return toast('')
       const msg = state.events.find((e) => e.turn === state.turn && !e.kind && !e.contactBonus)
       const status = siteOrder
         ? selected().site === 'ruin'
@@ -20909,6 +21353,7 @@ function finishTurn() {
 }
 function act(action) {
   cycling = false
+  if (action === 'dismissMonuments') return dismissMonuments()
   if (action === 'dismissContacts') return dismissContacts()
   if (sequence && (action === 'skip' || (action === 'undo' && ['vault', 'scout'].includes(sequence.frame.kind)))) {
     finishReplay(true)
@@ -20965,6 +21410,7 @@ function act(action) {
       state = restore(last.before)
       reported = latestEvent()
       readEvent = Math.min(readEvent, reported)
+      dismissMonuments()
       dismissBrief()
       rememberContacts()
       worldId = last.worldId
@@ -21105,7 +21551,7 @@ function act(action) {
         () => develop(state, w, p, t, arg),
         arg === 'gather' ? 'coin' : 'build',
         () => {
-          burst(point(t), arg === 'gather' ? '+ Population' : workName(t))
+          burst(point(t), monuments[arg] ? '+3 population' : arg === 'gather' ? '+ Population' : workName(t))
           if (holder.city.level > old) toast(holder.city.name + ' reached level ' + holder.city.level + '!')
         },
         industryLevels(w),

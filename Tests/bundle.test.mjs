@@ -33,6 +33,7 @@ function runGame(saved, width = 1280, height = 800) {
     'fx',
     'hud',
     'notice',
+    'honors',
     'introductions',
     'briefing',
     'modal',
@@ -1499,4 +1500,60 @@ test('capturing the last city announces the defeated tribe in play and on final 
     if (remaining === 'other tribe') assert(a.brief().includes(message))
     if (remaining === 'none') assert(result.includes('Victory') && result.includes(message))
   }
+})
+
+test('monuments wait through rewards and reload, then use the regular tile order and undo', () => {
+  const { s, w, p, at } = reportCampaign()
+  p.tech.push('masonry')
+  at(0).city.level = 4
+  at(1).type = 'water'
+  E.grow(s, w, at(0), 5)
+  const a = reportUI(s, true)
+  assert.match(a.elements.modal.innerHTML, /reward:colossus/)
+  assert.equal(a.elements.honors.innerHTML, '')
+  a.action('reward:park')
+  assert.equal(a.elements.modal.innerHTML, '')
+  assert.match(a.elements.honors.innerHTML, /Crown Spire unlocked!/)
+  for (const fn of a.timers) fn()
+  assert.equal(a.elements.honors.innerHTML, '')
+  a.action('end')
+  const b = runGame(a.store.save, 390, 844)
+  const read = () => JSON.parse(b.store.save).state
+  b.action('continue')
+  assert.equal(b.elements.honors.innerHTML, '')
+  b.action('empire:monuments')
+  assert.match(b.elements.modal.innerHTML, /Crown Spire[^]*Ready/)
+  assert.match(b.elements.modal.innerHTML, /tech:optics/)
+  assert.equal(b.elements.modal.innerHTML.match(/data-monument=/g).length, 7)
+  b.action('close')
+  b.action('tile:' + at(1).i)
+  assert.match(b.elements.hud.innerHTML, /data-a="work:spire"[^]*Crown Spire · \+3 pop/)
+  b.action('work:spire')
+  assert.equal(read().worlds[0].tiles[at(1).i].work, 'spire')
+  assert.equal(read().worlds[0].tiles[at(0).i].city.pop, 3)
+  b.action('tile:' + at(-1).i)
+  assert.doesNotMatch(b.elements.hud.innerHTML, /work:spire/)
+  b.action('undo')
+  assert.equal(read().worlds[0].tiles[at(0).i].city.pop, 0)
+  assert.match(b.elements.hud.innerHTML, /work:spire/)
+  b.action('tile:' + at(-1).i)
+  b.action('work:spire')
+  assert.equal(read().worlds[0].tiles[at(-1).i].work, 'spire')
+  assert.equal(read().players[0].monuments.earned.spire, 'placed')
+})
+
+test('researching an already met goal announces it once when returning to the board', () => {
+  const { s, p, at } = reportCampaign()
+  p.tech.push('mining')
+  at(0).city.level = 5
+  const a = reportUI(s)
+  a.action('tech:masonry')
+  assert.match(a.elements.modal.innerHTML, /Crown Spire · Have a level 5 city/)
+  a.action('learn:masonry')
+  assert.equal(a.elements.honors.innerHTML, '')
+  a.action('close')
+  assert.match(a.elements.honors.innerHTML, /Crown Spire unlocked!/)
+  a.action('dismissMonuments')
+  a.action('fit')
+  assert.equal(a.elements.honors.innerHTML, '')
 })

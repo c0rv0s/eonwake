@@ -86,7 +86,7 @@ All eight neighbors count. Each city can have one of each processing building an
 
 Cities grow taller with each level. From the Modern age, each lineage has its own high-rises. Select a tile behind a city to see through the skyline.
 
-Select a city to outline its working area in gold and trace its trade route. Select your original capital to see all routes. Solid gold lines follow roads and dashed blue lines cross water. Roads change from dirt to cobblestone in the Medieval age and pavement in the Industrial age.
+A yellow line outlines the selected city’s working area. Green arrows beside your city names mark active trade with your original capital. Roads change from dirt to cobblestone in the Medieval age and pavement in the Industrial age.
 
 Cities claim free tiles only. Capture transfers the entire territory intact. Flames mark a city under occupation.
 
@@ -103,6 +103,22 @@ Each of the 100 tribes has a lineage, a traditional bonus and a visual identity.
 | Tidecallers | Grow reefs, heal ships and raise islands | Leviathan |
 | Ironclad | Consume crystals to grow cities and awaken golems | Forge Titan |
 | Rimewalkers | Freeze water, open routes and thaw them again | Glacier Wyrm |
+
+### Monuments
+
+Track progress in **Empire → Monuments**. Once you meet a goal and learn its technology, the monument stays in your improvement list until you build it. Select a clear meadow or coast inside your borders. Each monument costs nothing and adds 3 population immediately. You can build it once per campaign. Removing it takes back the population and does not restore the build.
+
+| Monument | Technology | Goal |
+| --- | --- | --- |
+| Crown Spire | Masonry | Own a level 5 city |
+| Grand Exchange | Commerce | Connect 5 other cities to your original capital at once |
+| Eternal Flame | Mysticism | Own a level 5 temple |
+| Victory Arch | Steel | Defeat 10 enemy units, including fleets |
+| Stillwater Bell | Diplomacy | Complete 5 consecutive peaceful turns after learning Diplomacy |
+| Sun Granary | Irrigation | Own 6 farms |
+| Star Compass | Optics | Explore 3 ancient vaults |
+
+Attacking, taking a rival city, breaking a treaty, using an offensive power, raiding or running a hostile mission resets the peace streak. Counterattacks and automatic defenses count toward Victory Arch and preserve the streak.
 
 ## Battles and espionage
 

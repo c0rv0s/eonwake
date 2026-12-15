@@ -1,5 +1,14 @@
 import { atPeace, hostile, embassyGold } from './diplomacy.mjs'
 import {
+  monuments,
+  monumentForTech,
+  initMonuments,
+  checkMonument,
+  recordKill,
+  breakPeace,
+  finishPeaceTurn,
+} from './monuments.mjs'
+import {
   workGold as tileGold,
   workFits as tileFits,
   fitsHere,
@@ -16,6 +25,7 @@ import {
 import { createOrbits } from './orbit.mjs'
 import {
   tribes,
+  assignLiveries,
   ages,
   treeFor,
   cultureOf,
@@ -58,8 +68,6 @@ export function shuffle(xs, rng) {
 export const distance = (a, b) => Math.max(Math.abs(a.q - b.q), Math.abs(a.r - b.r))
 export const has = (p, key) => !key || p.tech.includes(key)
 export const faction = (p) => (p.livery ? { ...tribes[p.tribe], ...p.livery } : tribes[p.tribe])
-// Current tribes all have unique colors. Continue to honor alternate colors
-// recorded in previous campaigns via faction().
 export const trait = (p, i) => p.tribe % 10 === i
 export const human = (s) => s.players[0]
 export const cities = (w, id) => w.tiles.filter((t) => t.city && t.city.owner === id)
@@ -656,7 +664,9 @@ export function newGame({
         }
     }
   }
+  assignLiveries(s.players)
   findContacts(s)
+  initMonuments(s)
   return s
 }
 
@@ -736,7 +746,9 @@ export function restore(data) {
     }
     if ((s.rules || 0) < 7) syncTrade(s, w)
   }
+  assignLiveries(s.players)
   orbits.restoreOrbit(s)
+  initMonuments(s)
   s.rules = 7
   return s
 }
@@ -891,6 +903,7 @@ function unlock(s, p, t) {
   if (key === 'navigation') for (const w of s.worlds) syncTrade(s, w)
   if (key === 'orbit') p.fuel += 3
   if (!p.id && key === 'orbit') for (let w of s.worlds) if (cities(w, 0).length) seeStar(s, w.star)
+  if (!p.id && monumentForTech[key]) checkMonument(s, monumentForTech[key])
   return true
 }
 export const capacity = (c) => c.level + 1
@@ -906,6 +919,7 @@ export function grow(s, w, t, value) {
     if (!c.owner) {
       s.rewards.push({ world: w.id, tile: t.i, level: c.level })
       logEvent(s, c.name + ' grew to level ' + c.level + '.', w.id)
+      if (c.level === 5) checkMonument(s, 'spire')
     } else {
       const p = s.players[c.owner]
       const threatened = w.units.some(
@@ -1083,31 +1097,22 @@ function travelCost(w, p) {
 export const harborRange = 5
 
 // Each connected harbor starts a fresh crossing. Only harbors join the road network.
-function linkHarbors(w, p, start, harbor, network, links) {
+function linkHarbors(w, p, start, harbor, network) {
   const navigation = has(p, 'navigation')
   const seen = new Set([start])
-  const previous = links && new Map()
   let frontier = [start]
   for (let step = 0; step < harborRange && frontier.length; step++) {
     const next = []
     for (const t of frontier) {
       for (const i of t.n) {
         const v = w.tiles[i]
-        if (seen.has(v) || (links && !v.seen)) continue
+        if (seen.has(v)) continue
         seen.add(v)
         if (v.type !== 'ice') {
           if (v.type !== 'water' && !v.bridge) continue
           if (!navigation && !isCoast(w, v)) continue
         }
-        previous?.set(v, t)
-        if (!network.has(v) && harbor(v)) {
-          network.add(v)
-          if (links) {
-            const path = [v]
-            for (let a = t; a !== start; a = previous.get(a)) path.push(a)
-            links.set(v, { from: start, path: [...path, start], sea: true })
-          }
-        }
+        if (harbor(v)) network.add(v)
         next.push(v)
       }
     }
@@ -1115,42 +1120,19 @@ function linkHarbors(w, p, start, harbor, network, links) {
   }
 }
 
-// A map preview records the path and stays inside surveyed territory.
-function tradeNetwork(w, p, capital, seats, links) {
+function tradeNetwork(w, p, capital, seats) {
   const harbor = (t) =>
     t.work === 'port' && w.tiles[t.parent]?.city?.owner === p.id && (has(p, 'navigation') || isCoast(w, t))
   const network = new Set([capital])
   for (const tile of network) {
-    if (harbor(tile)) linkHarbors(w, p, tile, harbor, network, links)
+    if (harbor(tile)) linkHarbors(w, p, tile, harbor, network)
     for (const v of around(w, tile)) {
-      if (network.has(v) || (links && !v.seen)) continue
+      if (network.has(v)) continue
       if (!roadAccess(w, p, v, seats) && !harbor(v)) continue
       network.add(v)
-      links?.set(v, { from: tile, path: [v, tile], sea: false })
     }
   }
   return network
-}
-
-export function tradeRoutes(w, p, selected) {
-  if (!selected?.seen || selected.city?.owner !== p.id) return []
-  const seats = w.tiles.filter((t) => t.city)
-  const capital = seats.find((t) =>
-    t.seen && t.city.home && t.city.owner === p.id && t.city.founder === p.id,
-  )
-  if (!capital) return []
-  const links = new Map(), routes = []
-  const network = tradeNetwork(w, p, capital, seats, links)
-  for (let t of network) {
-    if (!t.city || (selected !== capital && t !== selected)) continue
-    while (links.has(t)) {
-      const link = links.get(t)
-      routes.push(link)
-      links.delete(t)
-      t = link.from
-    }
-  }
-  return routes
 }
 
 // Keep a net grant per city so loops and reconnecting never farm rewards.
@@ -1179,6 +1161,7 @@ export function syncTrade(s, w) {
     if (!t.city.owner) changes.push({ tile: t.i, delta })
   }
   if (changes.length) {
+    checkMonument(s, 'exchange')
     const capital = seats.find((t) => t.city.home && t.city.founder === 0 && !t.city.owner)
     const label = changes.map(
       ({ tile, delta }) => w.tiles[tile].city.name + ' ' + (delta > 0 ? '+' : '') + delta,
@@ -1193,16 +1176,16 @@ export function syncTrade(s, w) {
   }
 }
 export const harvestPrice = () => 2
-export const workPrice = (p, k) =>
-  k === 'temple'
-    ? 20
-    : Math.max(
-        1,
-        works[k][1] -
-          (trait(p, 8) ? 2 : 0) -
-          (has(p, 'matter') ? 2 : 0) -
-          (k === 'market' && has(p, 'banking') ? 2 : 0),
-      )
+export function workPrice(p, k) {
+  if (monuments[k] || k === 'temple') return works[k][1]
+  return Math.max(
+    1,
+    works[k][1] -
+      (trait(p, 8) ? 2 : 0) -
+      (has(p, 'matter') ? 2 : 0) -
+      (k === 'market' && has(p, 'banking') ? 2 : 0),
+  )
+}
 export const workFits = tileFits
 function unlockedWork(w, p, t, key, home) {
   if (home?.city.owner !== p.id || (!p.id && !t.seen) || !fitsHere(w, p, t, key, home)) return false
@@ -1216,7 +1199,7 @@ export function canDevelop(w, p, t, key, home = influence(w, t)) {
   )
 }
 const workKeys = Object.keys(works)
-const cityOrders = ['gather', ...workKeys]
+const cityOrders = ['gather', ...workKeys.filter((key) => !monuments[key])]
 // A map hint is a planning aid. The action itself checks the treasury.
 export function developmentHint(s, w, p, t, home = influence(w, t)) {
   if (!t.seen || t.city || t.site || home?.city.owner !== p.id) return null
@@ -1297,6 +1280,7 @@ export function develop(s, w, p, t, key) {
     grow(s, w, a, 1 + (trait(p, 5) ? 1 : 0))
   } else {
     p.gold -= workPrice(p, key)
+    if (monuments[key]) p.monuments.earned[key] = 'placed'
     if (key === 'mine' || key === 'farm') t.res = null
     if (key === 'temple') Object.assign(t, { templeLevel: 1, templeTurns: 0 })
     t.work = key
@@ -1305,6 +1289,7 @@ export function develop(s, w, p, t, key) {
     if (t.grant) grow(s, w, a, t.grant)
     syncProcessors(s, w, grow)
     if (key === 'port') syncTrade(s, w)
+    if (!p.id && key === 'farm') checkMonument(s, 'harvest')
   }
   return true
 }
@@ -1620,7 +1605,11 @@ export function explore(s, w, p, u) {
   }
   // A blocked spawn, unreachable fog or completed tree still yields treasure.
   if (result.kind === 'crowns') p.gold += vaultCrowns
-  if (!p.id) logEvent(s, 'Ancient vault · ' + result.name, w.id)
+  if (!p.id) {
+    p.monuments.vaults++
+    checkMonument(s, 'compass')
+    logEvent(s, 'Ancient vault · ' + result.name, w.id)
+  }
   return result
 }
 export function capture(s, w, p, u) {
@@ -1642,6 +1631,12 @@ export function capture(s, w, p, u) {
       })
     t.city.owner = p.id
     t.city.offline = 0
+    if (!p.id) {
+      breakPeace(s, p)
+      checkMonument(s, 'spire')
+      checkMonument(s, 'harvest')
+      checkMonument(s, 'flame')
+    }
     if (!p.id) survey(s, w, t, 3)
     if (!cities(w, old).length) w.units = w.units.filter((a) => a.owner !== old)
     if (!p.id && controlled(w) === 0)
@@ -1760,6 +1755,7 @@ function wound(s, w, a, b, n) {
   }
   if (b.hp > 0) return false
   w.units.splice(w.units.indexOf(b), 1)
+  recordKill(s, a.owner)
   // Counterattacks also count. The owner's next turn is the only point
   // at which an earned promotion becomes available, even for chain kills.
   if (earnsVeterancy(a) && ++a.kills === 3 && !a.veteran) a.promotion = 'pending'
@@ -1797,6 +1793,7 @@ export function combatPreview(s, w, p, u, enemy) {
 export function fight(s, w, p, u, enemy) {
   const result = combatPreview(s, w, p, u, enemy)
   if (!result) return false
+  breakPeace(s, p)
   const from = w.tiles[u.tile],
     to = w.tiles[enemy.tile]
   const melee = range(u) === 1
@@ -1880,6 +1877,7 @@ export function power(s, w, p, t) {
       grow(s, w, near, 2)
       break
     case 2:
+      if (foes.length) breakPeace(s, p)
       for (let u of foes) u.hp = Math.max(1, u.hp - 5)
       break
     case 3:
@@ -1911,6 +1909,7 @@ export function power(s, w, p, t) {
       break
     }
     case 8:
+      if (foes.length) breakPeace(s, p)
       for (let u of foes) u.frozen = 2
       break
     case 9:
@@ -2429,6 +2428,7 @@ export function checkEnd(s) {
 }
 export function endTurn(s, journeys) {
   if (s.outcome || s.rewards.length) return
+  finishPeaceTurn(s)
   s.turn++
   orbits.advanceOrbits(s, journeys)
   for (let p of s.players.slice(1)) {

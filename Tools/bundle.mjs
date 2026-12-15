@@ -18,6 +18,7 @@ function module(name) {
 }
 let js = [
   'cultures',
+  'monuments',
   'content',
   'diplomacy',
   'economy',

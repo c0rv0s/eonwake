@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { tribes, troops, airborne } from '../Game/content.mjs'
+import { tribes, troops, airborne, assignLiveries } from '../Game/content.mjs'
 import { isCoast } from '../Game/economy.mjs'
 import * as E from '../Game/engine.mjs'
 
@@ -121,6 +121,32 @@ test('Each tribe has a distinct color and a crest for its tradition', () => {
     for (const c of [t.color, t.dark, t.trim]) assert.match(c, /^#[0-9a-f]{6}$/)
     assert.equal(t.trait, t.id % 10)
   }
+})
+
+test('near-matching teal rivals get contrasting colors in new and existing campaigns', () => {
+  const s = E.newGame({ size: 'hearth', seed: 102, locals: 2, tribe: 0 })
+  const [player, rival] = s.players
+  assert.equal(rival.tribe, 66)
+  assert.equal(E.faction(player).color, tribes[0].color)
+  const color = E.faction(rival).color
+  assert(parseInt(color.slice(1, 3), 16) > 200)
+  assert.notEqual(E.faction(rival).dark, tribes[66].dark)
+  assert.equal(E.faction(rival).trim, tribes[66].trim)
+  const saved = E.serialize(s)
+  delete rival.livery
+  assert.equal(E.serialize(E.restore(E.serialize(s))), saved)
+  assert.equal(E.serialize(E.restore(saved)), saved)
+})
+
+test('a full galaxy keeps distinct colors and an existing player livery', () => {
+  const players = tribes.map(({ id }) => ({ id, tribe: id, home: Math.floor(id / 4) }))
+  players[0].livery = { color: '#43cfce', dark: '#127e91' }
+  assignLiveries(players)
+  const colors = players.map((p) => E.faction(p).color)
+  assert.equal(colors[0], '#43cfce')
+  assert.equal(new Set(colors).size, 100)
+  assignLiveries(players)
+  assert.deepEqual(players.map((p) => E.faction(p).color), colors)
 })
 
 test('a fast land unit follows the route around a water tile instead of jumping over it', () => {

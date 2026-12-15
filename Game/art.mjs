@@ -23,10 +23,10 @@ import {
   awaitingMove,
   canPromote,
   occupation,
-  tradeRoutes,
 } from './engine.mjs'
 import { skyDust, starCore, suns, singularity } from './cosmos.mjs'
 import { isCoast, workLevel } from './economy.mjs'
+import { monuments } from './monuments.mjs'
 import { miniature } from './miniatures.mjs'
 import { tribes, boats, airborne, troops } from './content.mjs'
 let c
@@ -65,101 +65,112 @@ function localPalette(zone) {
   tones.set(zone, value)
   return value
 }
-// Elevations differ on coasts and ridges. Each participant in the same
-// corner contributes its height and inset to one shared screen position.
+const landHeight = 11
+const sides = [[0, -1], [1, 0], [0, 1], [-1, 0]]
+
 export function borderGeometry(visible, w, dom) {
   const groups = new Map()
   const seats = w.tiles.filter((v) => v.city)
-  const sides = [
-    [0, -1],
-    [1, 0],
-    [0, 1],
-    [-1, 0],
-  ]
   for (const t of visible) {
     const own = dom[t.i]
     if (!own || !t.seen) continue
+    let g = groups.get(own.owner)
+    if (!g) {
+      g = { own, tiles: [], vertices: new Map(), edges: [] }
+      groups.set(own.owner, g)
+    }
     const [x, y] = pos(t)
-    for (let i = 0; i < 4; i++) {
-      const [dq, dr] = sides[i]
+    g.tiles.push([x, y - landHeight])
+    function joint([a, b]) {
+      const key = x + a + ',' + (y + b)
+      if (!g.vertices.has(key)) g.vertices.set(key, { x: x + a, y: y + b - landHeight, n: 0 })
+      const v = g.vertices.get(key)
+      v.n++
+      return v
+    }
+    for (const [i, [dq, dr]] of sides.entries()) {
       const adj = at(w, t.q + dq, t.r + dr)
-      // Do not close a frontier along the visibility mask. Look up only
-      // continuity here, never the color or positions of concealed cities.
+      // Check continuity across fog without revealing the neighboring tribe.
       const other = adj?.seen ? dom[adj.i] : null
-      if (other?.owner === own.owner || (adj && !other && influence(w, adj, seats)?.city.owner === own.owner))
-        continue
-      let g = groups.get(own.owner)
-      if (!g) {
-        g = { own, vertices: new Map(), edges: [] }
-        groups.set(own.owner, g)
-      }
-      const inset = other ? 0.89 : 0.98
-      function joint([a, b]) {
-        // Key by unprojected elevation so land, water and peaks meet.
-        const key = x + a + ',' + (y + b)
-        if (!g.vertices.has(key)) g.vertices.set(key, { x: 0, y: 0, n: 0 })
-        const v = g.vertices.get(key)
-        v.x += x + a * inset
-        v.y += y + b * inset - elevation(t)
-        v.n++
-        return v
-      }
+      if (adj && (other?.owner ?? influence(w, adj, seats)?.city.owner) === own.owner) continue
       g.edges.push([joint(corners[i]), joint(corners[(i + 1) % 4])])
     }
   }
-  for (const g of groups.values())
-    for (const v of g.vertices.values()) {
-      v.x /= v.n
-      v.y /= v.n
-    }
   return groups
 }
-function drawBorders(visible, w, dom, plan) {
-  if (plan)
-    for (const t of visible) {
-      const own = dom[t.i]
-      if (!own || !t.seen) continue
-      const [x, y] = pos(t)
-      group(x, y - elevation(t), 1, () => poly(corners, own.color + '69'))
+
+function borderPath(tiles) {
+  c.beginPath()
+  for (const [x, y] of tiles) {
+    c.moveTo(x, y - step)
+    c.lineTo(x + halfWidth, y)
+    c.lineTo(x, y + step)
+    c.lineTo(x - halfWidth, y)
+    c.closePath()
+  }
+}
+
+function borderStroke(edges, ink, width, fadeInward = false) {
+  function stroke() {
+    // Build a smooth falloff without stacking extra color at the corners.
+    if (fadeInward) {
+      for (let i = 8; i > 0; i--) {
+        c.globalAlpha = 1 / (i + 1)
+        c.lineWidth = width + i * 1.45
+        c.stroke()
+      }
+      c.globalAlpha = 1
     }
-  // Stroke the whole boundary at each weight. Independent outlines would
-  // cut dark seams into the colored line at every segment end.
+    c.lineWidth = width
+    c.stroke()
+  }
+  c.beginPath()
+  for (const [a, b] of edges) {
+    if (a.n === 1 || b.n === 1) continue
+    c.moveTo(a.x, a.y)
+    c.lineTo(b.x, b.y)
+  }
+  c.strokeStyle = ink
+  stroke()
+  // Taper open ends at the fog line.
+  for (const [a, b] of edges) {
+    if (a.n !== 1 && b.n !== 1) continue
+    const fade = c.createLinearGradient(a.x, a.y, b.x, b.y)
+    fade.addColorStop(0, a.n === 1 ? ink + '00' : ink)
+    fade.addColorStop(0.32, ink)
+    fade.addColorStop(0.68, ink)
+    fade.addColorStop(1, b.n === 1 ? ink + '00' : ink)
+    c.beginPath()
+    c.moveTo(a.x, a.y)
+    c.lineTo(b.x, b.y)
+    c.strokeStyle = fade
+    stroke()
+  }
+}
+
+function drawBorders(visible, w, dom, territory, seat, { plan, k }) {
   const groups = borderGeometry(visible, w, dom)
-  for (const layer of ['outline', 'shade', 'color', 'light']) {
-    for (const { own, edges } of groups.values()) {
-      const [ink, weight, dy] = {
-        outline: ['#170f21', plan ? 9.5 : 7.5, 0],
-        shade: [own.dark, plan ? 7.9 : 6.1, 0],
-        color: [own.color, plan ? 5.6 : 4.3, 0],
-        light: ['#ffffff82', 0.9, -1.25],
-      }[layer]
-      c.beginPath()
-      for (const [a, b] of edges) {
-        if (a.n === 1 || b.n === 1) continue
-        c.moveTo(a.x, a.y + dy)
-        c.lineTo(b.x, b.y + dy)
-      }
-      c.strokeStyle = ink
-      c.lineWidth = weight
-      c.stroke()
-      // An open end fades over the last third of the tile at the fog line.
-      for (const [a, b] of edges) {
-        if (a.n !== 1 && b.n !== 1) continue
-        const fade = c.createLinearGradient(a.x, a.y + dy, b.x, b.y + dy)
-        fade.addColorStop(0, a.n === 1 ? 'transparent' : ink)
-        fade.addColorStop(0.32, ink)
-        fade.addColorStop(0.68, ink)
-        fade.addColorStop(1, b.n === 1 ? 'transparent' : ink)
-        line(
-          [
-            [a.x, a.y + dy],
-            [b.x, b.y + dy],
-          ],
-          fade,
-          weight,
-        )
-      }
+  const width = Math.max(1.8, Math.min(3, 1.95 / k))
+  const seams = []
+  for (const g of groups.values()) {
+    seams.push(...g.edges)
+    c.save()
+    borderPath(g.tiles)
+    if (plan) {
+      c.fillStyle = g.own.color + '69'
+      c.fill()
     }
+    // Each side of a shared edge only colors its own tiles.
+    c.clip()
+    borderStroke(g.edges, g.own.color, width * 2, true)
+    c.restore()
+  }
+  borderStroke(seams, '#162339', width * 0.5)
+  if (seat?.seen && seat.city) {
+    const selected = { owner: 'selectedCity' }
+    const area = territory.map((t) => (t === seat ? selected : null))
+    const focus = borderGeometry(visible, w, area).get(selected.owner)
+    if (focus) borderStroke(focus.edges, '#fff13b', Math.min(4, 2.5 / k))
   }
 }
 function palm(x, y, s, pal) {
@@ -1692,7 +1703,112 @@ export function paintVault(ctx, view, t, progress) {
     }
   })
 }
+function monument(id) {
+  const gold = '#ffc044', ivory = '#fff3c5', bronze = '#a45727', jade = '#138783', ink = '#303761'
+  disk(2, 5, 33, 13, '#22304e63')
+  box(0, 16, 60, 6, 31, ink, '#7985ae')
+  box(0, 10, 56, 3, 28, bronze, gold)
+  box(0, 7, 48, 5, 24, '#ceb691', ivory)
+  const jewel = (x, y, r, color = '#42eee3') => {
+    facet(x, y, r, r * 1.2, color, 4, 0)
+    disk(x - r * 0.26, y - r * 0.4, r * 0.22, r * 0.21, '#ffffec')
+  }
+  const column = (x, y, h, color) => {
+    box(x, y, 13, 4, 9, bronze, gold)
+    box(x, y - 4, 9, h, 7, color)
+    box(x, y - h - 3, 13, 4, 9, gold, ivory)
+  }
+  if (id === 'spire') {
+    for (const d of [-1, 1]) {
+      column(d * 15, -3, 15, jade)
+      cone(d * 15, -25, 7, 10, gold)
+    }
+    box(0, 1, 26, 8, 14, ink, gold)
+    poly([[-10, -12], [-6, -48], [6, -49], [10, -13], [0, -8]], ivory, bronze, 1)
+    poly([[0, -8], [0, -46], [6, -49], [10, -13]], '#b7987f')
+    cone(0, -44, 7, 18, gold)
+    line([[-11, -45], [0, -41], [11, -46]], bronze, 5)
+    poly([[-14, -55], [-5, -48], [0, -56], [6, -48], [14, -55], [10, -44], [0, -40], [-10, -44]], gold, ivory, 1.3)
+    jewel(0, -44, 4)
+    jewel(0, -21, 5, jade)
+  } else if (id === 'exchange') {
+    column(0, -13, 19, ink)
+    for (const d of [-1, 1]) column(d * 17, -4, 20, ivory)
+    column(0, 2, 20, ivory)
+    box(0, -24, 52, 5, 26, jade, gold)
+    cone(0, -31, 29, 19, jade, 3)
+    for (const d of [-1, 1]) line([[d * 29, -40], [3, -50], [d * 7, -31]], gold, 2)
+    disk(2, -51, 9, 9, bronze, ivory, 1)
+    disk(0, -52, 7.6, 7.6, gold, ivory, 1.4)
+    jewel(0, -52, 3, bronze)
+  } else if (id === 'bell') {
+    for (const d of [-1, 1]) column(d * 17, -3, 29, '#c8563a')
+    disk(0, -10, 4, 5, bronze)
+    disk(0, -30, 8, 8, gold)
+    poly([[-8, -30], [-10, -20], [-14, -15], [14, -15], [10, -20], [8, -30]], gold)
+    poly([[3, -36], [8, -30], [10, -20], [14, -15], [6, -15]], '#d87725')
+    disk(0, -15, 14, 3.3, bronze, '#ffe678', 2)
+    line([[-5, -31], [-7, -21]], ivory, 2.7)
+    box(0, -38, 46, 5, 10, ink, gold)
+    poly([[-30, -49], [-15, -48], [0, -57], [15, -48], [30, -49], [23, -41], [0, -39], [-23, -41]], jade, gold, 1.6)
+    jewel(0, -55, 5, gold)
+  } else if (id === 'arch') {
+    for (const d of [-1, 1]) {
+      const x = d * 15
+      column(x, -1, 27, ivory)
+      poly([[x - 4, -29], [x + 4, -29], [x + 4, -15], [x, -11], [x - 4, -15]], '#be3152', gold, 1)
+    }
+    poly([[-20, -29], [-20, -42], [20, -42], [20, -29], [10, -19], [7, -25], [0, -28], [-7, -25], [-10, -19]], '#edd5a4')
+    box(0, -33, 49, 9, 12, ink, gold)
+    for (const d of [-1, 1])
+      for (let i = 0; i < 3; i++)
+        poly([[0, -35], [d * (14 + i * 4), -56 + i * 5], [d * (12 + i * 4), -48 + i * 5]], gold, ivory, 0.8)
+    disk(0, -42, 10, 10, '#bd3048', gold, 3)
+    group(0, -42, 1, () => poly(glint, ivory))
+  } else if (id === 'harvest') {
+    box(0, 0, 34, 13, 17, '#b65430', '#ffd372')
+    cone(0, -14, 21, 15, jade)
+    for (const d of [-1, 0, 1]) group(0, -7, d ? 0.88 : 1, () => {
+      c.rotate(d * 0.48)
+      line([[0, 0], [0, -46]], bronze, 5)
+      line([[0, 0], [0, -46]], gold, 2)
+      for (let j = 0; j < 4; j++)
+        for (const sign of [-1, 1]) {
+          const y = -17 - 6 * j
+          poly([[0, y], [sign * 6, y - 4], [sign * 7, y - 11], [0, y - 6]], sign < 0 ? '#ffed78' : gold, bronze, 0.8)
+        }
+      jewel(0, -46, 5, gold)
+    })
+    jewel(0, -13, 6)
+  } else if (id === 'compass') {
+    box(0, 0, 28, 9, 16, ink, gold)
+    disk(0, -33, 21, 21, '#15496e', bronze, 6)
+    disk(0, -34, 21, 21, null, gold, 3)
+    for (let i = 0; i < 8; i++) group(0, -34, i % 2 ? 0.56 : 1, () => {
+      c.rotate(i * tau / 8)
+      poly([[-6, -5], [0, -28], [6, -5], [0, 0]], ivory)
+      poly([[0, -28], [6, -5], [0, 0]], gold)
+    })
+    jewel(0, -34, 6)
+  } else if (id === 'flame') {
+    column(0, -1, 12, ink)
+    poly([[-21, -28], [0, -20], [21, -28], [10, -14], [0, -10], [-10, -14]], ink, gold, 2)
+    disk(0, -27, 21, 6, bronze, gold, 3)
+    poly([[-14, -29], [-17, -46], [-10, -39], [1, -63], [7, -40], [15, -49], [14, -31], [4, -23], [-6, -24]], '#ff5033', '#ffae27', 2)
+    poly([[-8, -25], [-11, -38], [-4, -33], [2, -49], [8, -31], [5, -23], [-2, -22]], '#ffdf37')
+    jewel(0, -28, 5, ivory)
+    for (const x of [-16, 13]) group(x, -54 + x * 0.3, 0.57, () => poly(glint, gold))
+  }
+}
+export function monumentPortrait(context, id) {
+  c = context
+  group(c.canvas.width / 2, c.canvas.height * 0.76, c.canvas.width / 92, () => {
+    c.lineJoin = c.lineCap = 'round'
+    monument(id)
+  })
+}
 function structure(t, pal, motion) {
+  if (monuments[t.work]) return monument(t.work)
   if (t.site === 'village') return village(t, pal)
   if (t.site === 'ruin') return vault(pal, motion)
   if (t.work === 'temple') temple(t, pal)
@@ -3774,7 +3890,7 @@ export function portrait(context, f, type = 'guard', scale = 1) {
   model(f, { type })
   c.restore()
 }
-export const elevation = (t) => (!t.seen ? 11 : t.type === 'water' ? 0 : t.type === 'peak' ? 16 : 11)
+export const elevation = (t) => (!t.seen ? landHeight : t.type === 'water' ? 0 : t.type === 'peak' ? 16 : landHeight)
 // Reuse irregular triangle fans so the ground stays fixed while panning and zooming.
 const groundPatterns = Array.from({ length: 128 }, (_, i) => {
   const rng = random(9587 + i)
@@ -4060,7 +4176,7 @@ function feature(s, w, t, pal, harvestable, view) {
     const motion = tileMotion(s, w, t, view, front)
     // Leave a chimney or roof visible beside the higher city in front.
     if (front?.seen && front.city?.level >= 3 && view.selected !== t.i && t.type !== 'water' &&
-        (industries[t.work] || t.site || t.work === 'school')) {
+        (industries[t.work] || t.site || t.work === 'school' || monuments[t.work])) {
       c.translate(-19, -6)
       c.scale(0.86, 0.86)
     }
@@ -4087,7 +4203,7 @@ export function tilePortrait(context, s, w, t) {
   c = context
   const [x, y] = pos(t),
     pal = localPalette(t.zone)
-  const landmark = industries[t.work] || t.work === 'temple'
+  const landmark = industries[t.work] || t.work === 'temple' || monuments[t.work]
   let [baseline, scale] = landmark ? [0.68, 1] : [0.63, 1.16]
   if (t.city) {
     const size = citySize(t.city.level)
@@ -4127,13 +4243,15 @@ export function cityLabelOffset(t, w, viewer, span, dest) {
   return [x, y, width]
 }
 const cityFont = '600 11.5px -apple-system, BlinkMacSystemFont, sans-serif'
+const tradeSpace = (city) => (city?.owner === 0 && city.trade > 0 ? 14 : 0)
+const cityLabelWidth = (text, city) => c.measureText(text).width + (city.home ? 24 : 12) + tradeSpace(city)
 function cityNameplate(s, w, t, x, y, k, dest) {
   const city = t.city
   const zoom = Math.min(1.15, Math.max(0.64, 1 / k))
   const name = k < 0.55 ? city.name.slice(0, 3) : city.name
   let text = name + ' ' + city.level
   c.font = cityFont
-  const measure = () => (c.measureText(text).width + (city.home ? 24 : 12)) * zoom
+  const measure = () => cityLabelWidth(text, city) * zoom
   let span = measure()
   const [dx, dy, width] = cityLabelOffset(t, w, human(s), span, dest)
   if (span > width * 1.4) {
@@ -4150,7 +4268,7 @@ function label(x, y, text, color, size = 13, bg = '#13253ddd', emblem = false, c
   c.save()
   c.translate(x, y)
   c.font = city ? cityFont : 'bold ' + size + 'px -apple-system, BlinkMacSystemFont, sans-serif'
-  const width = c.measureText(text).width + (city ? (emblem ? 24 : 12) : emblem ? 34 : 19),
+  const width = city ? cityLabelWidth(text, city) : c.measureText(text).width + (emblem ? 34 : 19),
     h = city ? 17 : size + 10
   c.shadowColor = '#091b3e74'
   c.shadowBlur = city ? 2 : 5
@@ -4166,7 +4284,13 @@ function label(x, y, text, color, size = 13, bg = '#13253ddd', emblem = false, c
   c.textAlign = 'center'
   c.textBaseline = 'middle'
   c.fillStyle = '#fffce9'
-  c.fillText(text, emblem ? (city ? 6 : 7) : 0, 0.3)
+  const trade = tradeSpace(city)
+  c.fillText(text, (emblem ? (city ? 6 : 7) : 0) - trade / 2, 0.3)
+  if (trade) {
+    const x = width / 2 - 10
+    for (const d of [-1, 1])
+      line([[x - 4.5 * d, -2 * d], [x + 4.5 * d, -2 * d], [x + 2 * d, -4.5 * d]], '#65ffd0', 1.8)
+  }
   if (emblem)
     group(-width / 2 + (city ? 9 : 14), -0.6, city ? 0.57 : 0.76, () =>
       poly(
@@ -4274,28 +4398,6 @@ function drawRoads(s, w, visible, territory) {
       c.lineWidth = width
       c.stroke()
     }
-  }
-  c.restore()
-}
-function drawTrade(routes) {
-  const ends = new Set()
-  const stop = (t) => {
-    const [x, y] = ground(t)
-    return [x, y + (t.city ? 7 : t.work === 'port' ? 5 : 0)]
-  }
-  c.save()
-  for (const { path, sea } of routes) {
-    const points = path.map(stop)
-    line(points, sea ? '#114775b8' : '#673719bc', 7)
-    if (sea) c.setLineDash([6, 7])
-    line(points, sea ? '#ccffff' : '#ffde56', 3.8)
-    c.setLineDash([])
-    for (const t of [path[0], path.at(-1)]) if (t.city || t.work === 'port') ends.add(t)
-  }
-  for (const t of ends) {
-    const [x, y] = stop(t)
-    disk(x, y, 6, 5, t.city ? '#ffce40' : '#58ebff', '#172d4e', 2)
-    disk(x, y, 2.5, 2, '#ffffff')
   }
   c.restore()
 }
@@ -4451,17 +4553,8 @@ export function paintBoard(ctx, s, w, view) {
         c.restore()
       })
   }
-  drawBorders(visible, w, dom, view.plan)
   const seat = w.tiles[selected]
-  if (seat?.seen && seat.city) {
-    const focus = { owner: 'selectedCity', color: '#ffde75', dark: '#985523' }
-    drawBorders(
-      visible,
-      w,
-      territory.map((t) => (t === seat ? focus : null)),
-      true,
-    )
-  }
+  drawBorders(visible, w, dom, territory, seat, view)
   view.fires = []
   view.ambient = view.animate && !view.reduced && !view.plan && k >= 0.48 ? [] : null
   for (let row = -2 * w.radius; row <= 2 * w.radius; row++) {
@@ -4501,8 +4594,6 @@ export function paintBoard(ctx, s, w, view) {
         c.globalAlpha = 1
       }
   }
-  if (seat?.city && (view.tileOnly || !visibleUnitAt(w, human(s), seat)))
-    drawTrade(tradeRoutes(w, human(s), seat))
   // Keep small pieces legible behind the trees and rooftops one row ahead.
   for (const t of sorted) {
     if (!t.seen) continue

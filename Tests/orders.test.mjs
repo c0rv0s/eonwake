@@ -168,19 +168,52 @@ test('unlocked lineage actions are selectable at zero crowns', () => {
   assert.equal(E.developmentHint(s, w, p, t), null)
 })
 
-test('a mixed shore and mountain border shares endpoints without breaks or interior segments', () => {
+test('borders stay on the same plane across water, peaks and partial rival frontiers', () => {
   const { w, home, at } = arena()
   const dom = w.tiles.map((t) => (E.distance(home, t) <= 1 ? { owner: 0 } : null))
+  const flat = borderGeometry(w.tiles, w, dom).get(0)
   at(-1, 0).type = 'water'
   at(-1, -1).type = 'peak'
   at(1, 1).type = 'water'
+  dom[at(2, 0).i] = { owner: 1 }
   const { vertices, edges } = borderGeometry(w.tiles, w, dom).get(0)
+  assert.deepEqual(edges, flat.edges)
   assert.equal(edges.length, 12)
   assert.equal(vertices.size, 12)
   for (const v of vertices.values()) {
     assert.equal(v.n, 2)
     assert.equal(edges.flat().filter((a) => a === v).length, 2)
   }
+})
+
+test('borders follow the tile axes and meet at a single diagonal corner', () => {
+  const { w, at } = arena()
+  const dom = []
+  for (const tile of [at(2, 2), at(2, 3), at(3, 2), at(4, 3)]) dom[tile.i] = { owner: 0 }
+  const { vertices, edges } = borderGeometry(w.tiles, w, dom).get(0)
+  assert.equal(vertices.size, 11)
+  assert.equal([...vertices.values()].filter((v) => v.n === 4).length, 1)
+  assert.equal(edges.length, 12)
+  const [dx, dy] = pos({ q: 1, r: 0 })
+  for (const [a, b] of edges) {
+    assert.equal(Math.abs(b.x - a.x), dx)
+    assert.equal(Math.abs(b.y - a.y), dy)
+  }
+})
+
+test('rival borders and the selected city share the very same shoreline', () => {
+  const { w, home, at } = arena()
+  const dom = w.tiles.map((t) => (E.distance(home, t) <= 1 ? { owner: 0 } : null))
+  const focus = dom.map((own) => own && { owner: 'selectedCity' })
+  at(1, 0).type = 'water'
+  dom[at(2, 0).i] = { owner: 1 }
+  const groups = borderGeometry(w.tiles, w, dom)
+  const city = borderGeometry(w.tiles, w, focus).get('selectedCity')
+  assert.deepEqual(city.edges, groups.get(0).edges)
+  const shared = groups.get(1).edges.filter(([a, b]) =>
+    city.edges.some(([u, v]) => u.x === b.x && u.y === b.y && v.x === a.x && v.y === a.y),
+  )
+  assert.equal(shared.length, 1)
 })
 
 test('ordinary map pieces shrink while giants stay full size, cities grow and names move clear of units', () => {

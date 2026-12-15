@@ -1,4 +1,5 @@
 import { works } from './content.mjs'
+import { monuments, checkMonument } from './monuments.mjs'
 
 // Level counts neighboring sources, not their population. Three mines
 // support a level-three forge even though it provides six population.
@@ -52,6 +53,7 @@ export function isCoast(w, t) {
 
 export function workFits(t, key) {
   if (t.city || t.work || t.site || t.bridge) return false
+  if (monuments[key]) return !t.res && (t.type === 'plain' || t.type === 'water')
   if (key === 'gather') return ['fruit', 'game', 'fish'].includes(t.res)
   if (key === 'mine') return t.type === 'peak' && t.res === 'ore'
   if (key === 'farm') return t.type === 'plain' && t.res === 'wheat'
@@ -60,6 +62,10 @@ export function workFits(t, key) {
 }
 export function fitsHere(w, p, t, key, home = w.tiles[t.claim]) {
   if (!workFits(t, key)) return false
+  if (monuments[key]) {
+    const status = p.monuments?.earned[key]
+    return (status === 'new' || status === 'ready') && (t.type === 'plain' || isCoast(w, t))
+  }
   if (key === 'port') return isCoast(w, t)
   if (!inputs[key] && key !== 'market') return true
   return workLevel(w, t, key, p.id) > 0 && !w.tiles.some((v) => v.parent === home?.i && v.work === key)
@@ -88,6 +94,7 @@ export function matureTemples(s, w, p, logEvent) {
     if (++t.templeTurns < templeSteps) continue
     t.templeTurns = 0
     t.templeLevel++
+    if (!p.id && t.templeLevel === templeCap) checkMonument(s, 'flame')
     if (!p.id)
       logEvent(
         s,

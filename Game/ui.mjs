@@ -1,4 +1,5 @@
 import { negotiate, atPeace, hasContact, embassyPrice, embassyGold } from './diplomacy.mjs'
+import { monuments, monumentIds, monumentForTech } from './monuments.mjs'
 import {
   workName,
   workLevel,
@@ -155,6 +156,7 @@ import {
   unitScale,
   elevation,
   tilePortrait,
+  monumentPortrait,
   targetOffset,
   garrison,
   titleScene,
@@ -269,6 +271,9 @@ const avatar = (id, type = 'guard', owner = '') =>
 const unitPicture = (p, type, veteran = false) =>
   `<canvas class="face" width="120" height="130" data-owner="${p.id}" data-face="${p.tribe}" data-unit="${type}" data-piece="${veteran ? 'veteran' : 'normal'}"></canvas>`
 function faces(root) {
+  root.querySelectorAll('canvas[data-monument]').forEach((el) => {
+    monumentPortrait(el.getContext('2d'), el.dataset.monument)
+  })
   root.querySelectorAll('canvas[data-face]').forEach((el) => {
     const { owner, face, unit, piece } = el.dataset
     const f = owner ? faction(state.players[owner]) : tribes[face]
@@ -483,6 +488,7 @@ function showReports() {
 function goToReport(id) {
   const e = state.events.find((e) => e.id === id)
   if (!e) return empire('events')
+  dismissMonuments()
   dismissBrief()
   dismissContacts()
   toast('')
@@ -707,6 +713,7 @@ function redraw() {
   orders()
   draw()
   drawHUD()
+  showMonuments()
   showContacts()
   showReports()
   requestEffects()
@@ -1536,8 +1543,9 @@ function infoCard() {
           if (has(p, b[2]))
             actions += btn(
               'work:' + id,
-              icon(b[6], 16) + workName(t, id) + yieldText + ' ' + gold(workPrice(p, id)),
-              ['farm', 'mine', 'camp'].includes(id) ? 'yellow' : '',
+              (monuments[id] ? monumentArt(id) : icon(b[6], 16)) + workName(t, id) + yieldText +
+                (monuments[id] ? '' : ' ' + gold(workPrice(p, id))),
+              monuments[id] || ['farm', 'mine', 'camp'].includes(id) ? 'yellow' : '',
               !canDevelop(w, p, t, id, holder),
             )
           else if (id !== 'temple' || !actions)
@@ -1560,8 +1568,10 @@ function infoCard() {
           'cyan',
           p.gold < bridgePrice,
         )
-      if (canDemolish(w, p, t))
-        actions += btn('demolish', 'Remove ' + (t.work ? workName(t) : t.bridge ? 'bridge' : 'road'), '')
+      if (canDemolish(w, p, t)) {
+        const name = t.work ? workName(t) : t.bridge ? 'bridge' : 'road'
+        actions += btn('demolish', 'Remove ' + name + (monuments[t.work] ? ' permanently' : ''))
+      }
       if (t.road) notes.push(own || !holder ? 'Road · 2× movement' : 'Enemy road')
       else if (roadSite(w, p, t, holder)) {
         actions += btn(
@@ -1886,10 +1896,11 @@ const closeBtn = () => cmd('close', 'close', 'Close', 'sq')
 function modal(id, sub, title, content, footer = '', style = '', tabs = '') {
   page = id
   hud.inert = true
+  dismissMonuments()
   dismissContacts()
   dismissBrief()
   toast('')
-  popup.innerHTML = `<div class="modal ${style}" role="dialog" aria-modal="true" aria-label="${title}"><header class="split"><div><div class="over gold">${sub}</div><h2>${title}</h2></div>${['result', 'reward'].includes(id) ? '' : closeBtn()}</header>${tabs}<div class="scroll">${content}</div>${footer ? '<footer class="split">' + footer + '</footer>' : ''}</div>`
+  popup.innerHTML = `<div class="modal ${style}" role="dialog" aria-modal="true" aria-label="${title}"><header class="split"><div>${sub ? '<div class="over gold">' + sub + '</div>' : ''}<h2>${title}</h2></div>${['result', 'reward'].includes(id) ? '' : closeBtn()}</header>${tabs}<div class="scroll">${content}</div>${footer ? '<footer class="split">' + footer + '</footer>' : ''}</div>`
   faces(popup)
 }
 function rememberResearch() {
@@ -1913,6 +1924,7 @@ function close() {
 
 function home() {
   onTitle = true
+  dismissMonuments()
   dismissContacts()
   dismissBrief()
   fadeTheme()
@@ -1991,9 +2003,10 @@ function fieldGuide() {
     <h3>Close combat</h3><p>Melee attackers advance into a defeated enemy’s tile when they can enter it. Horsemen can move once more after attacking. Knights can keep hitting adjacent enemies until one survives. All super units except the Brood Queen are Slow. They must stay still to attack, as do Catapults, Bombards and Battleships. Artillery can move and fire in the same turn. Guards stop cavalry. Cavalry hunts archers and siege units. Archers beat line troops, who in turn break guards. Units that stay still recover health. After three ground kills, select Veteran from your next turn onward for a full heal and +5 maximum HP. This one-time promotion is free even after you act. Boat kills never count. Giants, lineage guardians, spies and aircraft cannot promote. Mysticism unlocks Mindbenders. Stay still and tap an adjacent enemy to convert it. Logistics lets you disband a unit for half its cost, rounded down.</p>
     <p>Move a ground unit onto a village or enemy city. On your next turn, select the unit and choose Capture. This takes its entire turn. Moving away ends the occupation. Defend occupied cities before ending your turn. Mountains stop movement after entry. Research Mining for mountains.</p>
     <h3>Cross the ocean</h3><p>Light blue water next to land is Coast. Research Sailing, harvest any fish, then build a Harbor on your coast. Research Navigation to enter darker Ocean tiles. All frozen water is walkable. Step onto your active Harbor to board an unarmed raft. Upgrade it to a ranged Scout ship, melee Rammer or armored Battleship after researching the corresponding hull. Scouts outrange Rammers, Rammers break Battleships, and Battleships outrange Scouts. A refit lets you move immediately. Battleships deal 3 splash damage to enemies around the target. Landing restores the original passenger.</p>
+    <h3>Monuments</h3><p>Track seven goals in Empire → Monuments. Each needs its own technology. Once unlocked, select a clear meadow or coast in your territory to build for free. The city gains 3 population. Removing it costs 3 population. You cannot rebuild it.</p>
     <h3>Diplomacy</h3><p>Open Empire → Rivals to make peace with a known tribe or end a treaty. You can change each treaty once per turn. Embassies earn two crowns per turn, doubled during peace.</p>
     <h3>Espionage</h3><p>Move a Spy beside a rival city and tap the city to raid it. The spy is lost. Take up to 18 crowns and raise up to two dissidents who act next turn. Only ending a move on a spy’s tile reveals it. Cyber Warfare lets you sabotage a city, steal, raise dissidents, intercept maps or jam defenders. Target each city once per turn. Each extra mission adds 4 crowns to the price until next turn. Encryption blocks remote missions. You can still send a spy.</p>
-    <h3>Build an economy</h3><p>Usable resources glow even while you save up crowns. Harvest fruit, fish or wildlife. Research Mining to build mines on mountains with Crystal deposits. Farm wheat and log forests. With Forestry, chop a bare forest for 1 crown. Connect a city to your original capital for 1 population at each end. Select your capital to trace all routes. Dashes mark sea crossings. Friendly harbors link across up to ${harborRange} water moves. Ocean crossings require Navigation. A harbor must touch a city or its road network. Each city can have one of each processor and one market. Place windmills by farms, sawmills by lumber mills, and forges by mines. Markets earn a crown per adjacent processing level. Temples gain 100 points every three turns up to level five. Growth raises income. Pick a bonus each time a city grows. Choose income or scouting at level 2, five crowns or city walls at level 3, and a second ring or three population at level 4. From level 5 on, take a Garden for income and 250 points or summon a Giant. Starred lineages have a unique guardian instead. Crowns pay for research, construction, troops and fleets. Tap the crown counter to review income.</p>
+    <h3>Build an economy</h3><p>Usable resources glow even while you save up crowns. Harvest fruit, fish or wildlife. Research Mining to build mines on mountains with Crystal deposits. Farm wheat and log forests. With Forestry, chop a bare forest for 1 crown. Connect a city to your original capital for 1 population at each end. Green arrows beside a city name mark active trade. Friendly harbors link across up to ${harborRange} water moves. Ocean crossings require Navigation. A harbor must touch a city or its road network. Each city can have one of each processor and one market. Place windmills by farms, sawmills by lumber mills, and forges by mines. Markets earn a crown per adjacent processing level. Temples gain 100 points every three turns up to level five. Growth raises income. Pick a bonus each time a city grows. Choose income or scouting at level 2, five crowns or city walls at level 3, and a second ring or three population at level 4. From level 5 on, take a Garden for income and 250 points or summon a Giant. Starred lineages have a unique guardian instead. Crowns pay for research, construction, troops and fleets. Tap the crown counter to review income.</p>
     <h3>Lineage powers</h3><p>Tap one of your units or cities and choose the sparkling action. Each civilization combines a special power with a permanent tradition. Starred lineages have a separate research branch. Select resources and terrain for their special actions.</p>
     <h3>Reach the stars</h3><p>Research Spaceflight and launch at a city. Zoom out or press O for System. Choose Select ships, tap ready ships or Select all, then choose Jump to new system. Tap a highlighted star to send the group. For one ship, tap Jump on its card.</p>
     <p>Zoom out again or press G for Galaxy. Pick a source and destination. Tap Send 1 fleet repeatedly to send more ships along that route. Warp drives allow direct jumps. Each fleet uses 1 fuel per travel turn, paid at departure. Local flight is free. Each planet with an active city produces 1 fuel per turn.</p>
@@ -2004,7 +2017,7 @@ function fieldGuide() {
     <h3>System sites</h3><p>Build a Dyson sphere for 3 fuel per turn and one extra sector of local flight, a gate bastion to hit incoming fleets for 8 damage or a mine for 3 crowns and 2 fuel per turn. A fleet in orbit can mine an uninhabited planet until settlement. Tap an enemy station and choose Approach to bring a ship close enough to capture it.</p>
     <p>Strip mine within one sector of an asteroid for 4 fuel, 10 hull repairs and 8 off the next local launch. Reach a megastructure and spend the next turn salvaging it for 24 crowns. Black holes have no landing sites. Send a fleet through one to investigate.</p>
     <h3>Research</h3><p>Drag to explore the whole web. Research remembers your position and zoom. Tap an age to jump to it. Gold dots mark ages where you can learn something now. Select a locked discovery and follow its requirements to earlier ages. Some tribes have a separate path marked with a star.</p>
-    <h3>Read the map</h3><p>Ground color and forests reflect each founding tribe. Select a city for a gold outline of its permanent territory. Flames mark occupation. First contact pays 3 crowns plus 1 per 25% lead the other tribe has in city points, up to 12 crowns total. Open the campaign menu to highlight territory, center the map or undo an order.</p>
+    <h3>Read the map</h3><p>Ground color and forests reflect each founding tribe. A yellow line outlines the selected city’s territory. Flames mark occupation. First contact pays 3 crowns plus 1 per 25% lead the other tribe has in city points, up to 12 crowns total. Open the campaign menu to highlight territory, center the map or undo an order.</p>
     <h3>Controls</h3><p>Drag to pan. Pinch or scroll to zoom. Hold End turn to cycle through units with moves left. Tap it to end the turn. Undo is available until you end the turn. On a keyboard use N for the next unit, R for research, G for the star chart and Return to end your turn. In Settings, Sound effects and Menu &amp; era themes work independently. Themes play once when you visit the menu, start a game or enter an age.</p>
     </div>`,
     btn('close', onTitle ? 'Main menu' : 'Back to game', 'yellow'),
@@ -2247,6 +2260,7 @@ function setupAction(a, arg, more) {
         draft = null
         close()
       } else close()
+      showMonuments()
       showContacts()
       showReports()
       break
@@ -2377,7 +2391,7 @@ function takeReward(key) {
   const name = rewardInfo(player(), key)[0]
   function complete() {
     if (state.rewards.length) rewardPanel()
-    else toast(t.city.name + ' · ' + name + (route.length ? ' · ' + route.length + ' steps' : ''))
+    else if (!by('honors').innerHTML) toast(t.city.name + ' · ' + name + (route.length ? ' · ' + route.length + ' steps' : ''))
   }
   if (route.length) return showExpedition(w, t, route, seen, complete)
   if (worldId === w.id && !space) burst(point(t), name, '#ffe694', 42)
@@ -2479,6 +2493,59 @@ function missionPanel(w, t) {
   )
 }
 
+const monumentArt = (id) =>
+  `<canvas width="200" height="200" data-monument="${id}" aria-hidden="true"></canvas>`
+
+let monumentTimer
+function dismissMonuments() {
+  clearTimeout(monumentTimer)
+  by('honors').replaceChildren()
+}
+function showMonuments() {
+  if (onTitle || page || busy || state.outcome || state.rewards.length) return
+  const { earned } = player().monuments
+  const fresh = monumentIds.filter((id) => earned[id] === 'new')
+  if (!fresh.length) return
+  for (const id of fresh) earned[id] = 'ready'
+  save()
+  play('milestone')
+  const panel = by('honors')
+  const rows = fresh.map((id) =>
+    `<div class="line">${monumentArt(id)}<div><b>${monuments[id].name} unlocked!</b><small>New improvement · +3 population</small></div></div>`,
+  )
+  panel.innerHTML = `<div class="pill honors line"><div class="grow">${rows.join('')}</div>
+    ${cmd('dismissMonuments', 'close', 'Dismiss monument award', 'flat')}</div>`
+  faces(panel)
+  const rect = panel.getBoundingClientRect()
+  burst([rect.left + rect.width / 2, rect.top + rect.height / 2], '', '#ffdf78', 35)
+  clearTimeout(monumentTimer)
+  monumentTimer = setTimeout(dismissMonuments, 5200)
+}
+
+function monumentList() {
+  const earned = player().monuments.earned
+  function rank(id) {
+    if (earned[id]) return earned[id] === 'placed' ? 3 : 0
+    return has(player(), monuments[id].tech) ? 1 : 2
+  }
+  const rows = [...monumentIds].sort((a, b) => rank(a) - rank(b)).map((id) => {
+    const m = monuments[id], unlocked = earned[id], learned = has(player(), m.tech)
+    const value = !unlocked && learned ? Math.min(m.target, m.progress(state)) : 0
+    const status = unlocked === 'placed'
+      ? '<span class="mint line">' + icon('check', 16) + 'Built</span>'
+      : unlocked
+        ? '<b class="gold">Ready</b>'
+        : !learned
+          ? btn('tech:' + m.tech, icon('lock', 14) + techById[m.tech].name)
+          : `<b class="gold">${value} / ${m.target}</b>`
+    return `<div class="monumentRow${learned ? '' : ' locked'}">
+      ${monumentArt(id)}<div class="grow"><b>${m.name}</b><small>${m.goal}</small>
+      ${unlocked || !learned ? '' : `<div class="goalMeter"><i style="width:${100 * value / m.target}%"></i></div>`}</div>
+      ${status}</div>`
+  })
+  return '<p>Build each monument once on a clear meadow or coast for <strong>+3 population</strong>.</p>' + rows.join('')
+}
+
 function empire(id = 'cities') {
   let worlds = state.worlds.filter((w) => cities(w, 0).length),
     p = player(),
@@ -2487,11 +2554,16 @@ function empire(id = 'cities') {
   let metrics = `<div class="row"><span class="metric">${icon('empire')}${g.count} cities</span><span class="metric">${icon('star')}${cityPoints(state, p)} city points</span><span class="metric">${icon('galaxy')}${count} / ${state.stars.filter((a) => starOwner(state, a) !== -1).length} inhabited systems</span><span class="metric">${icon('shield')}${state.players.filter((v) => v.alive).length} alive</span></div>`
   const tabs = [
     ['cities', 'Cities'],
+    ['monuments', 'Monuments'],
     ['events', 'Chronicle'],
     ['rivals', 'Rivals'],
     ['budget', 'Income'],
   ]
   let content = ''
+  if (id === 'monuments') {
+    metrics = ''
+    content = monumentList()
+  }
   if (id === 'cities')
     content =
       (worlds.length > 1 ? btn('coordinate', 'Auto-order troops on all worlds', 'mint') : '') +
@@ -2587,11 +2659,11 @@ function empire(id = 'cities') {
       btn('tech', 'Open research')
   modal(
     'empire',
-    faction(p).name + ' · Turn ' + state.turn,
+    '',
     'Empire',
     `<div class="col">${metrics}${content}</div>`,
     '',
-    '',
+    'empirePanel',
     `<div class="tabrow">${tabs.map(([k, l]) => btn('empire:' + k, l, id === k ? 'active' : '')).join('')}</div>`,
   )
 }
@@ -2866,9 +2938,14 @@ function researchPanel(id, pan = false) {
     return `<button type="button" data-a="chapter:${i}" class="eraBtn ${special ? 'culturePath' : ''} ${index === i ? 'active' : ''}" aria-label="${hint}" title="${hint}" aria-pressed="${i === index}">${special ? icon('spark', 16) : ''}${name}${mark}</button>`
   }
   const learned = tree.filter((t) => has(p, t.id)).length
+  const monument = monumentForTech[tech.id]
+  const goal = monument
+    ? `<small class="gold">${monuments[monument].name} · ${p.monuments.earned[monument] ? 'Unlocked' : monuments[monument].goal}</small>`
+    : ''
   const turnGold = budget.gold
   page = 'tech'
   hud.inert = true
+  dismissMonuments()
   dismissContacts()
   dismissBrief()
   toast('')
@@ -2892,7 +2969,7 @@ function researchPanel(id, pan = false) {
     </div></div></div>
     <div class="webZoom"><button data-zoom="0.8" aria-label="Zoom out">−</button><button data-zoom="all">Fit all</button><button data-zoom="1.25" aria-label="Zoom in">+</button></div>
     <div class="legend"><span>Learned</span><span>Available</span><span>Need crowns</span><span>Locked</span></div>
-    <footer><div class="details"><div aria-live="polite"><h3>${tech.name} <small>${pathName(index)}</small></h3><p>${tech.desc}</p></div>
+    <footer><div class="details"><div aria-live="polite"><h3>${tech.name} <small>${pathName(index)}</small></h3><p>${tech.desc}</p>${goal}</div>
       ${btn('learn:' + tech.id, statusLabel + ' ' + (has(p, tech.id) ? icon('check', 16) : gold(price(tech))), 'yellow', status(tech) !== 'ready')}
       </div>${facts}</footer></div>`
   faces(popup)
@@ -3458,6 +3535,7 @@ function finishTurn() {
   tileOnly = false
   landing = bombing = contactId = null
   if (!space) siteId = null
+  dismissMonuments()
   dismissBrief()
   dismissContacts()
   shownHits.clear()
@@ -3492,7 +3570,7 @@ function finishTurn() {
       if (state.outcome) return outcome()
       if (state.rewards.length) return rewardPanel()
       showTurnGains(healing, repairs, collected)
-      if (by('briefing').innerHTML || introductions.length) return toast('')
+      if (by('honors').innerHTML || by('briefing').innerHTML || introductions.length) return toast('')
       const msg = state.events.find((e) => e.turn === state.turn && !e.kind && !e.contactBonus)
       const status = siteOrder
         ? selected().site === 'ruin'
@@ -3505,6 +3583,7 @@ function finishTurn() {
 }
 function act(action) {
   cycling = false
+  if (action === 'dismissMonuments') return dismissMonuments()
   if (action === 'dismissContacts') return dismissContacts()
   if (sequence && (action === 'skip' || (action === 'undo' && ['vault', 'scout'].includes(sequence.frame.kind)))) {
     finishReplay(true)
@@ -3561,6 +3640,7 @@ function act(action) {
       state = restore(last.before)
       reported = latestEvent()
       readEvent = Math.min(readEvent, reported)
+      dismissMonuments()
       dismissBrief()
       rememberContacts()
       worldId = last.worldId
@@ -3701,7 +3781,7 @@ function act(action) {
         () => develop(state, w, p, t, arg),
         arg === 'gather' ? 'coin' : 'build',
         () => {
-          burst(point(t), arg === 'gather' ? '+ Population' : workName(t))
+          burst(point(t), monuments[arg] ? '+3 population' : arg === 'gather' ? '+ Population' : workName(t))
           if (holder.city.level > old) toast(holder.city.name + ' reached level ' + holder.city.level + '!')
         },
         industryLevels(w),

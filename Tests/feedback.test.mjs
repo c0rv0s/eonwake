@@ -80,7 +80,7 @@ test('one trade report carries both ends, including losses and multiple changes 
   assert(s.events[0].id > s.events[1].id)
 })
 
-test('city selection traces only surveyed trade links back to the original capital', () => {
+test('trade status follows each completed road and harbor link to the original capital', () => {
   const { s, w, p, rival, at } = game()
   const home = at(0), bay = at(-5), fort = at(3)
   E.capital(w, p, bay, 'Bay')
@@ -90,22 +90,18 @@ test('city selection traces only surveyed trade links back to the original capit
   Object.assign(at(-1), { work: 'port', parent: home.i })
   Object.assign(at(-4), { work: 'port', parent: bay.i })
   E.syncTrade(s, w)
-  assert.equal(home.city.trade, 2)
-  const trace = (t) => E.tradeRoutes(w, p, t).map((link) => link.path.map((v) => v.q))
-  assert.deepEqual(trace(fort), [[3, 2], [2, 1], [1, 0]])
-  assert.deepEqual(trace(bay), [[-5, -4], [-4, -3, -2, -1], [-1, 0]])
-  assert.equal(trace(home).length, 6)
-  assert.equal(E.tradeRoutes(w, p, home).filter((l) => l.sea).length, 1)
-  assert.deepEqual(E.tradeRoutes(w, rival, home), [])
+  const trade = () => [home, fort, bay].map((t) => t.city.trade || 0)
+  assert.deepEqual(trade(), [2, 1, 1])
   at(-3).seen = false
-  assert.deepEqual(trace(bay), [])
-  assert.equal(trace(home).length, 3)
-  assert.equal(home.city.trade, 2)
+  E.syncTrade(s, w)
+  assert.deepEqual(trade(), [2, 1, 1])
   at(-3).seen = true
   at(-3).type = 'plain'
-  assert.deepEqual(trace(bay), [])
+  E.syncTrade(s, w)
+  assert.deepEqual(trade(), [1, 1, 0])
   home.city.owner = rival.id
-  assert.deepEqual(trace(fort), [])
+  E.syncTrade(s, w)
+  assert.deepEqual(trade(), [0, 0, 0])
 })
 
 test('the turn reports capped healing, actual income, a promotion, restored production, a temple and a recharged power once', () => {

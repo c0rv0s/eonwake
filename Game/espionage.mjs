@@ -1,4 +1,5 @@
 import { hostile } from './diplomacy.mjs'
+import { breakPeace } from './monuments.mjs'
 export function createEspionage({
   airborne,
   around,
@@ -70,6 +71,7 @@ export function createEspionage({
       return false
     const enemy = s.players[t.city.owner]
     const tiles = rallyTiles(w, t, p, u)
+    breakPeace(s, p)
     u.moved = u.acted = true
     w.units.splice(w.units.indexOf(u), 1)
     const take = steal(p, enemy, has(p, 'signals') ? 24 : 18)
@@ -119,6 +121,7 @@ export function createEspionage({
   }
   function mission(s, w, p, t, kind) {
     if (missionBlock(s, w, p, t, kind)) return false
+    if (kind !== 'scan') breakPeace(s, p)
     const enemy = s.players[t.city.owner]
     p.gold -= remoteFee(kind, p)
     ;(p.operations ??= []).push(w.id + '/' + t.i)

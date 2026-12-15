@@ -1,3 +1,4 @@
+import { monuments, monumentIds } from './monuments.mjs'
 import { cultures as allCultures, cultureOf as nativeCulture } from './cultures.mjs'
 export const cultures = allCultures
 export const cultureOf = nativeCulture
@@ -169,6 +170,65 @@ export const tribes = families.flatMap((family, f) =>
     bonus: customs[i][1],
   })),
 )
+
+// Compare colors in OKLab so similar-looking hues stay apart on the map.
+function oklab(color) {
+  const [r, g, b] = color.slice(1).match(/../g).map((hex) => {
+    const v = parseInt(hex, 16) / 255
+    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4
+  })
+  const l = Math.cbrt(0.41222 * r + 0.53633 * g + 0.05145 * b)
+  const m = Math.cbrt(0.2119 * r + 0.6807 * g + 0.1074 * b)
+  const s = Math.cbrt(0.0883 * r + 0.28172 * g + 0.62998 * b)
+  return [
+    0.21045 * l + 0.79362 * m - 0.00407 * s,
+    1.978 * l - 2.42859 * m + 0.45059 * s,
+    0.0259 * l + 0.78277 * m - 0.80867 * s,
+  ]
+}
+const liveries = new Map(tribes.map(({ color }) => [color, oklab(color)]))
+// Extend the tribe palette for 100-player games, avoiding grays and neon.
+const channels = ['40', '60', '80', 'a0', 'c0', 'e0', 'ff']
+for (const r of channels)
+  for (const g of channels)
+    for (const b of channels) {
+      const color = '#' + r + g + b
+      const lab = oklab(color)
+      const chroma = Math.hypot(lab[1], lab[2])
+      if (lab[0] >= 0.64 && lab[0] < 0.92 && chroma >= 0.08 && chroma <= 0.21) liveries.set(color, lab)
+    }
+
+export function assignLiveries(players) {
+  const used = []
+  for (const p of players) {
+    const original = p.livery?.color ?? tribes[p.tribe].color
+    let chosen = liveries.get(original) ?? oklab(original)
+    const separation = ([l, a, b]) => {
+      let nearest = Infinity
+      for (const other of used) {
+        const d2 = (l - other.l) ** 2 + (a - other.a) ** 2 + (b - other.b) ** 2
+        // Prioritize the player and tribes sharing a starting world.
+        nearest = Math.min(nearest, other.id && other.home !== p.home ? 16 * d2 : d2)
+      }
+      return nearest
+    }
+    let best = separation(chosen)
+    if (best < 0.15 ** 2) {
+      let color = original
+      for (const [candidate, lab] of liveries) {
+        const score = separation(lab)
+        if (score <= best) continue
+        color = candidate
+        chosen = lab
+        best = score
+      }
+      if (color !== original) p.livery = { ...p.livery, color, dark: shadow(color) }
+    }
+    const [l, a, b] = chosen
+    used.push({ id: p.id, home: p.home, l, a, b })
+  }
+}
+
 export const ages = [
   'Dawn',
   'Classical',
@@ -775,6 +835,9 @@ export const bonusChoices = (level) =>
         ? ['borders', 'population']
         : ['park', 'colossus']
 export const works = {
+  ...Object.fromEntries(monumentIds.map((id) => [
+    id, [monuments[id].name, 0, monuments[id].tech, 'monument', 3, 0, 'star'],
+  ])),
   hive: ['Brood nest', 0, 'brood', 'native', 1, 1, 'wheat'],
   reef: ['Living reef', 0, 'coral', 'native', 2, 3, 'sail'],
   farm: ['Farm', 4, 'cultivation', 'plain', 2, 0, 'wheat'],

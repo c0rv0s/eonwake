@@ -236,6 +236,35 @@ function boardRecorder() {
   return { ctx, operations, v }
 }
 
+test('only completed trade marks both friendly nameplates without tracing the selected route', () => {
+  const { s, w, p, one, city, at } = field()
+  const town = at(3, 0)
+  E.capital(w, p, town, 'Starling')
+  at(1, 0).road = true
+  const { ctx, v } = boardRecorder()
+  const strokes = []
+  ctx.stroke = () => strokes.push(ctx.strokeStyle)
+  const arrows = (selected) => {
+    strokes.length = 0
+    paintBoard(ctx, s, w, { ...v, selected: selected?.i })
+    assert(!strokes.includes('#ffde56') && !strokes.includes('#ccffff'))
+    return strokes.filter((color) => color === '#65ffd0').length
+  }
+  E.syncTrade(s, w)
+  assert.equal(arrows(town), 0)
+  at(2, 0).road = true
+  E.syncTrade(s, w)
+  for (const selected of [undefined, city, town]) assert.equal(arrows(selected), 4)
+  town.seen = false
+  assert.equal(arrows(), 2)
+  town.seen = true
+  at(2, 0).road = false
+  E.syncTrade(s, w)
+  assert.equal(arrows(city), 0)
+  Object.assign(town.city, { owner: one.id, trade: 1 })
+  assert.equal(arrows(town), 0)
+})
+
 test('a harbor reveals neither an unseen bank nor a hidden passenger', () => {
   const { s, w, at, city, one } = field()
   const port = Object.assign(at(1, 0), { type: 'water', work: 'port', parent: city.i })
@@ -357,6 +386,28 @@ test('unit effects follow visibility, movement and reduced motion', () => {
   unit.frozen = 0
   tile.seen = false
   assert.equal(render().ambient.length, 0)
+})
+
+test('selecting a city adds one solid yellow line and keeps the tribal fade', () => {
+  const { s, w, city, p } = field()
+  const { ctx, v } = boardRecorder()
+  const strokes = []
+  ctx.stroke = () => strokes.push({ color: ctx.strokeStyle, width: ctx.lineWidth, alpha: ctx.globalAlpha })
+  for (const plan of [false, true]) {
+    const render = (selected) => {
+      strokes.length = 0
+      paintBoard(ctx, s, w, { ...v, selected, plan })
+      return strokes.filter((s) => s.color === E.faction(p).color)
+    }
+    const tribe = render(null)
+    assert(tribe.some((s) => s.alpha < 1))
+    assert(!strokes.some((s) => s.color === '#fff13b'))
+    assert.deepEqual(render(city.i), tribe)
+    const yellow = strokes.filter((s) => s.color === '#fff13b')
+    assert.equal(yellow.length, 1)
+    assert.equal(yellow[0].alpha, 1)
+    assert.equal(yellow[0].width, 2.5)
+  }
 })
 
 test('an explored border appears before its city, without revealing the city', () => {

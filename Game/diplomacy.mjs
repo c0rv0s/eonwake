@@ -1,3 +1,5 @@
+import { breakPeace } from './monuments.mjs'
+
 // Treaties are reciprocal. Embassies are paid for by one tribe and can
 // continue operating when a peace agreement ends.
 export const atPeace = (p, id) => !!p.peace?.includes(id)
@@ -42,6 +44,7 @@ export function negotiate(s, p, other, order) {
       ;(p.peace ??= []).push(id)
       ;(other.peace ??= []).push(p.id)
     } else if (order === 'break' && atPeace(p, id)) {
+      breakPeace(s, p)
       p.peace = p.peace.filter((v) => v !== id)
       other.peace = other.peace.filter((v) => v !== p.id)
     } else return false

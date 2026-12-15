@@ -855,6 +855,78 @@ strong {
 .modal.medium {
   width: min(100%, 800px);
 }
+#honors:not(:empty) {
+  margin-bottom: 9px;
+}
+.honors {
+  width: min(350px, 100vw - var(--l) - var(--r));
+  max-width: 100%;
+  margin: auto;
+  padding: 6px 8px;
+  pointer-events: auto;
+  border-color: #ffd16fbb;
+  background: linear-gradient(115deg, #493551, #22375b 55%, #101e37);
+  animation: recharged 0.82s;
+}
+.honors b {
+  color: var(--gold);
+}
+.honors button {
+  padding: 4px;
+  min-width: 34px;
+}
+.honors canvas {
+  width: 62px;
+  height: 62px;
+  background: radial-gradient(circle, #ffe98761, #ffca5c22 48%, transparent 70%);
+  animation: unveil 0.6s ease-out;
+}
+.orders button canvas[data-monument] {
+  height: 29px;
+  width: 29px;
+  margin: -4px 0;
+}
+@keyframes unveil {
+  0% { transform: translateY(14px) scale(0.6); opacity: 0; }
+  62% { transform: scale(1.08); filter: brightness(1.45); }
+}
+.monumentRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-top: 1px solid #6587aa4a;
+  padding-top: 10px;
+}
+.monumentRow canvas {
+  width: 58px;
+  height: 58px;
+}
+.monumentRow.locked canvas {
+  filter: saturate(0.55);
+}
+.monumentRow button,
+.monumentRow > span {
+  padding: 6px 9px;
+  gap: 5px;
+  font-size: 13px;
+}
+.goalMeter {
+  height: 4px;
+  border-radius: 4px;
+  margin-top: 5px;
+  background: #40567b;
+}
+.goalMeter i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--gold);
+}
+@media (max-width: 480px) {
+  .monumentRow { gap: 7px; }
+  .monumentRow canvas { width: 43px; height: 43px; }
+  .monumentRow button { padding: 5px; font-size: 12px; }
+}
 .modal > header,
 .modal > footer {
   padding: 19px 22px;
@@ -940,6 +1012,18 @@ form {
   min-height: 36px;
   font-size: 13px;
   padding: 7px 11px;
+}
+@media (max-width: 505px) {
+  .empirePanel .tabrow {
+    padding-inline: 4px;
+    gap: 2px;
+    flex-wrap: wrap;
+  }
+  .empirePanel .tabrow button {
+    flex: 1 0 auto;
+    padding-inline: 2px;
+    font-size: clamp(11px, 3.15vw, 13px);
+  }
 }
 .avatars {
   display: grid;

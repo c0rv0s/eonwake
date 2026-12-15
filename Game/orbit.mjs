@@ -1,4 +1,5 @@
 import { shipClasses } from './content.mjs'
+import { breakPeace, recordKill } from './monuments.mjs'
 import { hostile as isRival, atPeace } from './diplomacy.mjs'
 import { orbitalMap, sectorDistance, advanceOrbits } from './sectors.mjs'
 
@@ -425,7 +426,7 @@ export function createOrbits({
     }
     const owner = stationOwner(s, s.stars[id], 'battery')
     if (isRival(p, owner)) {
-      hit(s, f, 8)
+      hit(s, f, 8, owner)
       if (!p.id || !owner) {
         meet(s, p.id ? p : s.players[owner], null, id)
         logEvent(
@@ -510,9 +511,12 @@ export function createOrbits({
     if (nodeOf(s, f).world !== oldWorld) onEntry(s, f, journeys)
     return true
   }
-  function hit(s, f, amount) {
+  function hit(s, f, amount, attacker) {
     f.hp = Math.max(0, f.hp - amount)
-    if (!f.hp) s.fleets.splice(s.fleets.indexOf(f), 1)
+    if (!f.hp) {
+      s.fleets.splice(s.fleets.indexOf(f), 1)
+      recordKill(s, attacker)
+    }
   }
   function canDuel(s, p, f, b) {
     return (
@@ -525,9 +529,10 @@ export function createOrbits({
     const ours = p.id ? b : f
     const before = ours.hp,
       targetHealth = b.hp
-    hit(s, b, Math.max(1, shipPower(p, f) - shield(other, b)))
+    breakPeace(s, p)
+    hit(s, b, Math.max(1, shipPower(p, f) - shield(other, b)), p.id)
     if (b.hp && orbitDistance(s, f, b) === 1)
-      hit(s, f, Math.max(1, Math.ceil(shipPower(other, b) * 0.65) - shield(p, f)))
+      hit(s, f, Math.max(1, Math.ceil(shipPower(other, b) * 0.65) - shield(p, f)), other.id)
     f.spent = true
     if (!p.id || !other.id) {
       meet(s, p.id ? p : other, null, f.star)
@@ -631,6 +636,7 @@ export function createOrbits({
   }
   function strike(s, p, f, w, t) {
     if (!t || !canStrike(s, p, f, w, t)) return false
+    breakPeace(s, p)
     const u = hostileUnit(w, p, t)
     const city = hostileCity(p, t)
     const damage = strikeDamage(p, f, w, t)
@@ -638,7 +644,10 @@ export function createOrbits({
     if (city) t.city.offline = shielded ? 2 : 3
     if (u) {
       u.hp = Math.max(0, u.hp - damage)
-      if (!u.hp) w.units.splice(w.units.indexOf(u), 1)
+      if (!u.hp) {
+        w.units.splice(w.units.indexOf(u), 1)
+        recordKill(s, p.id)
+      }
     }
     f.spent = true
     if (!p.id || u?.owner === 0 || (city && t.city.owner === 0)) {
@@ -734,7 +743,7 @@ export function createOrbits({
       return
     }
     const amount = key === 'sentries' ? 4 : 8
-    hit(s, f, amount)
+    hit(s, f, amount, p.id)
     if (!p.id || !f.owner) {
       meet(s, p.id ? p : s.players[f.owner], w)
       logEvent(
@@ -750,6 +759,7 @@ export function createOrbits({
   }
   function fire(s, p, w, t, f) {
     if (!canFire(s, p, w, t, f)) return false
+    breakPeace(s, p)
     t.city.firedTurn = s.turn
     respond(s, p, w, t, f, 'lances')
     return true
