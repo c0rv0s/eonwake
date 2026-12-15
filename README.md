@@ -110,7 +110,7 @@ Riding unlocks roads on friendly or neutral land for 2 crowns per tile. Cities c
 
 Movement dots end when you reach a tile beside a visible enemy force. This applies on roads too. Spies and flying units can slip through. A shield around the health number indicates a defensive bonus. After a kill, melee attackers advance if the tile is passable. A Horseman gets one escape move after striking. A Knight can attack again after each kill until a defender survives or there are no adjacent targets.
 
-Most units can move and attack on the same turn. Surviving enemies in range can counterattack. Guards stop cavalry, cavalry hunts archers and siege units, archers punish line troops, and line troops break guards. All super units except the Brood Queen are Slow. They must stay still to attack, as do Catapults, Bombards and Battleships. Artillery can move and fire in the same turn. Units that rest without moving recover health. A third ground kill makes a regular unit eligible for a one-time **Veteran** promotion on its next turn. Select the unit and tap Veteran to fully heal and add 5 maximum health. The promotion is free even after moving or attacking. Kills at sea never count, and a passenger must disembark to promote. Giants, lineage guardians, aircraft, Spies and Mindbenders cannot promote.
+Most units can move and attack on the same turn. Surviving enemies in range can counterattack. Guards stop cavalry, cavalry hunts archers and siege units, archers punish line troops, and line troops break guards. All super units except the Brood Queen are Slow. They must stay still to attack, as do Catapults, Bombards and Battleships. Artillery can move and fire in the same turn. Units that rest without moving recover health. A third ground kill makes a regular unit eligible for a one-time **Veteran** promotion on its next turn. Select the unit and tap Veteran to fully heal and add 5 maximum health. The promotion is free even after moving or attacking. A red and gold pennant marks veterans on land. Kills at sea never count, and a passenger must disembark to promote. Giants, lineage guardians, aircraft, Spies and Mindbenders cannot promote.
 
 Mysticism unlocks the Mindbender. Stay still to convert an adjacent enemy. Both units finish their turn. Logistics allows disbanding a unit for half its recruitment and current hull cost, rounded down.
 
@@ -208,7 +208,8 @@ The build generates **Native/Eonwake.html** and the installable edition in **doc
 - Game/playback.mjs records visible orders for turn playback and builds scouting routes from the survey results.
 - Game/content.mjs defines tribes, troops, technology and costs. Game/cultures.mjs and Game/espionage.mjs define lineage powers and covert missions.
 - Game/sectors.mjs defines the hidden hex grid and planetary motion. Game/orbit.mjs handles flight, fuel, cargo, surface orders and strategic decisions. Game/system.mjs renders the system and its orders. Game/cosmos.mjs draws stars, nebulae and jumps. Game/stations.mjs draws orbital structures.
-- Game/art.mjs, Game/miniatures.mjs, Game/icons.mjs and Game/sound.mjs provide the isometric models, interface art and sound.
+- Game/art.mjs, Game/icons.mjs and Game/sound.mjs provide the board, interface art and sound.
+- Game/miniatures.mjs, Game/creatures.mjs and Game/vehicles.mjs draw the units.
 - Game/ui.mjs, Game/game.css and Game/system.css manage the menus and controls. Tools/bundle.mjs packages the offline game.
 - Tests covers the rules, user interface, saves and multi-turn simulations.
 

@@ -492,7 +492,10 @@ test('all map pieces project finite geometry and turn with their heading', () =>
       frames.add(JSON.stringify(trace))
     }
     assert.equal(frames.size, 8, f.name + ' ' + type)
+    return frames.values().next().value
   }
-  for (const type of [...Object.keys(troops), ...Object.keys(boats)]) shapes(tribes[0], type)
+  const roster = [...Object.keys(troops), ...Object.keys(boats)]
+  const silhouettes = new Set(roster.map((type) => shapes(tribes[0], type)))
+  assert.equal(silhouettes.size, roster.length)
   for (const tribe of tribes.filter((t) => !t.trait)) shapes(tribe, 'guard')
 })

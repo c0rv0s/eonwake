@@ -4004,11 +4004,11 @@ function sprite(key, x, y, size, draw, effect) {
       layer = makeLayer()
       const glow = layer.getContext('2d')
       const ready = effect === 'ready'
-      glow.shadowColor = ready ? '#46efff' : '#ffd445'
-      glow.shadowBlur = ready ? 17 : 12
+      glow.shadowColor = ready ? '#46efffc9' : '#ffd445'
+      glow.shadowBlur = ready ? 10 : 12
       for (let i = 0; i < 8; i++) {
         const angle = (i * tau) / 8,
-          d = ready ? 4 : 3.5
+          d = ready ? 3.6 : 3.5
         glow.drawImage(mask, d * Math.cos(angle), d * Math.sin(angle))
       }
     }
@@ -4507,7 +4507,11 @@ export function paintBoard(ctx, s, w, view) {
   for (const t of sorted) {
     if (!t.seen) continue
     const unit = visibleUnitAt(w, human(s), t)
-    if (unit && !moving?.has(unit.id)) drawUnit(s, w, t, unit, t.i === selected && !view.tileOnly, k)
+    if (unit && !moving?.has(unit.id)) {
+      const active = t.i === selected && !view.tileOnly
+      drawUnit(s, w, t, unit, active, k)
+      if (view.ambient && k >= 0.72 && !unit.frozen) unitMotion(t, unit, view, active)
+    }
   }
   for (let t of w.tiles) {
     if (!t.seen) continue
@@ -4810,6 +4814,98 @@ function unitMark(u, f, x, y, size) {
   })
 }
 const pieceTools = { poly, line, disk, facet, seal, tint }
+const tallPieces = new Set(['rider', 'knight', 'dragoon', 'stag'])
+
+// Orders, recruitment and refits use the board model.
+export function piecePortrait(context, f, type, veteran = false) {
+  c = context
+  c.save()
+  c.clearRect(0, 0, c.canvas.width, c.canvas.height)
+  c.lineCap = c.lineJoin = 'round'
+  const tall = tallPieces.has(type)
+  const low = ['bombard', 'tank', 'drone', 'plane', 'raft', 'rammer'].includes(type)
+  const k = tall ? 1.1 : 1.22
+  c.translate(c.canvas.width / 2, low ? 87 : 99)
+  c.scale(k, k)
+  disk(0, 2, 26, 9, '#0c19288a')
+  miniature(pieceTools, f, type, 1, surfaceTilt, veteran)
+  c.restore()
+}
+// Animate highlights without redrawing the board.
+const sparks = {
+  titan: '#ff9d47',
+  mage: '#ffa1ff',
+  mindbender: '#bffff9',
+  sprite: '#fff496',
+  paradox: '#cebaff',
+  frostling: '#bcfaff',
+  wyrm: '#94efff',
+  ancient: '#deff85',
+}
+function unitMotion(t, unit, view, active) {
+  const type = unit.boat || unit.type
+  const light = sparks[type]
+  const wake = unit.boat && type !== 'raft'
+  if (!light && !wake && type !== 'drone') return
+  const [x, y] = pos(t)
+  const occupied = garrison(t)
+  const u = view.x + (x + (occupied ? 17 : 0)) * view.k
+  const v = view.y + (y - elevation(t) + (occupied ? 7 : 0)) * view.k
+  const k = view.k * unitScale(unit) * (active ? 1.08 : 1)
+  const facing = unit.facing ?? (unit.owner ? 3 : 1)
+  view.ambient.push((time) =>
+    group(u, v, k, () => {
+      if (facing === 3) c.scale(-1, 1)
+      const clock = time + unit.id * 0.57
+      if (wake) {
+        for (const side of [-1, 1]) {
+          const phase = (clock * 0.55 + (side + 1) * 0.25) % 1
+          c.globalAlpha = 0.7 * Math.sin(phase * Math.PI)
+          const x = -14 - 13 * phase + side * 10,
+            y = -5 - phase * 6 - side * 9
+          line(
+            [
+              [x, y],
+              [x - 7, y - 1],
+              [x - 10, y - 4],
+            ],
+            '#d8ffff',
+            1.9,
+          )
+        }
+      } else if (type === 'drone') {
+        for (const x of [-18, 18])
+          for (const y of [-19, 19]) {
+            const angle = clock * 8 + x * y
+            const dx = 8 * Math.cos(angle),
+              dy = 4 * Math.sin(angle)
+            const a = (x + y) * Math.SQRT1_2,
+              b = (x - y) * Math.SQRT1_2 * surfaceTilt - 28
+            line(
+              [
+                [a - dx, b - dy],
+                [a + dx, b + dy],
+              ],
+              '#e8ffffbf',
+              1.7,
+            )
+          }
+      } else {
+        const staff = type === 'mage' || type === 'mindbender'
+        for (let i = 0; i < 3; i++) {
+          const phase = (clock * 0.61 + i / 3) % 1
+          const x = staff
+            ? 24 + 9 * Math.cos(i * 2 + clock)
+            : (i % 2 ? 1 : -1) * (14 + 6 * Math.sin(i * 3 + clock))
+          const y = -46 - phase * 29
+          c.globalAlpha = Math.sin(phase * Math.PI)
+          glow(x, y, 6, light + 'ad')
+          disk(x, y, 1.55, 1.8, '#fffade')
+        }
+      }
+    }),
+  )
+}
 function drawUnit(
   s,
   w,
@@ -4819,6 +4915,7 @@ function drawUnit(
   zoom,
   sailing = t.type === 'water' && !airborne(unit),
   facing = unit.facing ?? (unit.owner ? 3 : 1),
+  progress = null,
 ) {
   const f = faction(s.players[unit.owner])
   let [u, v] = pos(t)
@@ -4830,8 +4927,11 @@ function drawUnit(
   }
   const hull = sailing ? unit.boat || lastHull.get(unit) || 'raft' : null
   const scale = unitScale(hull ? { boat: hull } : { type: unit.type }) * (active ? 1.08 : 1)
+  const traveling = progress != null
+  const veteran = !!unit.veteran && !hull
   group(u, v, scale, () => {
-    disk(7, 3, 29, 12, '#1c28385f')
+    disk(6, 3, 30, 12, '#1c28385f')
+    disk(0, 2, 22, 8, '#101a3242')
     if (unit.frozen) c.globalAlpha = 0.6
     const ready = awaitingMove(human(s), unit) || (!unit.owner && unit.followUp === 'chain')
     const spent = !unit.owner && !ready && !unit.frozen
@@ -4839,30 +4939,79 @@ function drawUnit(
     else {
       if (unit.owner) disk(0, -3, 24.5, 12, '#c33d4b')
       disk(0, 0, 22, 10, spent ? '#596171' : f.dark)
-      disk(0, -3, 22, 10, '#20394b', active ? '#fff9aa' : spent ? '#a3acbc' : f.color, 3.2)
+      disk(
+        0,
+        -3,
+        22,
+        10,
+        '#20394b',
+        active ? '#fff9aa' : spent ? '#a3acbc' : veteran ? '#ffce54' : f.color,
+        3.2,
+      )
     }
-    const drawPiece = () => miniature(pieceTools, f, hull || unit.type, facing, step / 50)
-    if ((ready || spent) && c.canvas.ownerDocument) {
+    const stride = traveling ? Math.sin(progress * tau) : 0
+    if (traveling) {
+      const lift = Math.sin(progress * Math.PI)
+      const flies = airborne(unit) || ['wasp', 'sprite', 'frostling'].includes(unit.type)
+      const direction = facing === 3 ? -1 : 1
+      if (hull || flies) {
+        c.translate(0, -lift * (hull ? 2 : 7))
+        c.rotate((hull ? 0.04 : -0.1) * stride * direction)
+      } else {
+        for (const d of [-1, 1]) {
+          const x = -direction * (15 + 20 * progress)
+          disk(x, d * 5, 8 * lift, 3 * lift, '#ffebbd9c')
+        }
+      }
+    }
+    const drawPiece = () => miniature(pieceTools, f, hull || unit.type, facing, surfaceTilt, veteran, stride)
+    if (!traveling && (ready || spent) && c.canvas.ownerDocument) {
       const mode = ready ? 'ready' : 'spent'
-      const key = [mode, f.id, f.color, hull || unit.type, facing].join('/')
-      sprite(key, -56, -92, 112, drawPiece, mode)
+      const key = [mode, f.id, f.color, f.dark, f.trim, hull || unit.type, facing, veteran].join('/')
+      sprite(key, -58, -90, 116, drawPiece, mode)
       if (spent) return
     }
     drawPiece()
+    if (unit.frozen) {
+      c.globalAlpha = 0.86
+      for (const d of [-1, 1]) {
+        poly(
+          [
+            [d * 5, 4],
+            [d * 24, 0],
+            [d * 26, -26],
+          ],
+          '#98eaff',
+          '#e3ffff',
+          1.5,
+        )
+        poly(
+          [
+            [d * 12, 2],
+            [d * 24, 0],
+            [d * 26, -26],
+          ],
+          '#5cbaff',
+        )
+      }
+    }
   })
   if (unit.expedition || (zoom < 0.43 && !active)) return
   const read = Math.max(0.82, Math.min(1.23, 1 / zoom))
   if (!unit.owner && unit.promotion === 'ready' && canPromote(w, human(s), unit)) {
-    group(u - 22 * scale, v - 55 * scale, read, () => {
+    group(u - 32 * scale, v - 60 * scale, read, () => {
       disk(0, 0, 10, 10, '#352247', '#fff0ab', 1.1)
       poly(promotionStar, '#ffca44', '#fff8bb', 1)
     })
   }
   const side = occupied ? 1 : -1
-  group(u + side * scale * (hull ? 35 : 30), v - 10 * scale, read, () =>
+  group(u + side * scale * (hull ? 37 : 33), v - 7 * scale, read, () =>
     unitMark(hull ? { ...unit, boat: hull } : unit, f, 0, 0, 7.5),
   )
-  group(u + scale * (occupied ? 21 : 31), v - scale * (occupied ? 59 : 51), read, () => {
+  const healthX = occupied ? 25 : 36
+  const tall = tallPieces.has(unit.type)
+  const healthY = hull === 'raft' || unit.type === 'tank' ? 40 : occupied || (tall && !hull) ? 69 : 58
+  group(u + scale * healthX, v - scale * healthY, read, () => {
     if (defenseBonus(s.players[unit.owner], unit, t) > 0) {
       const x = unit.hp < 10 ? 8 : 11
       const shield = [
@@ -4890,6 +5039,7 @@ function drawUnit(
 }
 export function paintMover(ctx, s, w, view, u, src, dst, percent, facing = u.facing) {
   c = ctx
+  percent = Math.max(0, Math.min(1, percent))
   let [x, y] = pos(src),
     [a, b] = pos(dst),
     t = percent * percent * (3 - 2 * percent)
@@ -4902,7 +5052,7 @@ export function paintMover(ctx, s, w, view, u, src, dst, percent, facing = u.fac
     () => {
       c.lineJoin = 'round'
       c.lineCap = 'round'
-      drawUnit(s, w, dst, u, true, view.k, sailing, heading(src, dst, facing))
+      drawUnit(s, w, dst, u, true, view.k, sailing, heading(src, dst, facing), view.reduced ? null : percent)
     },
   )
 }

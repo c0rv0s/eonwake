@@ -166,6 +166,7 @@ import {
   galaxyPoint,
   sky,
   portrait,
+  piecePortrait,
   paintMover,
 } from './art.mjs'
 import {
@@ -265,17 +266,15 @@ const btn = (action, txt, cls = '', disabled = false, title = '') =>
 const cmd = (action, k, label, cls = 'round', disabled = false) => btn(action, icon(k), cls, disabled, label)
 const avatar = (id, type = 'guard', owner = '') =>
   `<canvas class="face" width="120" height="130" data-owner="${owner}" data-face="${id}" data-unit="${type}"></canvas>`
+const unitPicture = (p, type, veteran = false) =>
+  `<canvas class="face" width="120" height="130" data-owner="${p.id}" data-face="${p.tribe}" data-unit="${type}" data-piece="${veteran ? 'veteran' : 'normal'}"></canvas>`
 function faces(root) {
-  root
-    .querySelectorAll('canvas[data-face]')
-    .forEach((el) =>
-      portrait(
-        el.getContext('2d'),
-        el.dataset.owner ? faction(state.players[el.dataset.owner]) : tribes[el.dataset.face],
-        el.dataset.unit,
-        1.64,
-      ),
-    )
+  root.querySelectorAll('canvas[data-face]').forEach((el) => {
+    const { owner, face, unit, piece } = el.dataset
+    const f = owner ? faction(state.players[owner]) : tribes[face]
+    if (piece) piecePortrait(el.getContext('2d'), f, unit, piece === 'veteran')
+    else portrait(el.getContext('2d'), f, unit, 1.64)
+  })
 }
 function load() {
   try {
@@ -1379,7 +1378,7 @@ function infoCard() {
   if (u) {
     const pl = state.players[u.owner],
       f = faction(pl)
-    picture = avatar(pl.tribe, u.boat || u.type, pl.id)
+    picture = unitPicture(pl, u.boat || u.type, u.veteran && !u.boat)
     title = unitName(u) + (u.veteran ? ' ★ Veteran' : '')
     tag = f.name
     const stat = (k, label, n) =>
@@ -3011,7 +3010,7 @@ function refitPanel(u) {
       const summary = summaryStats(p, { ...u, boat: k }, u.max + b.hp)
       return btn(
         locked ? 'tech:' + b.tech : 'upgrade:' + k,
-        avatar(p.tribe, k) +
+        unitPicture(p, k) +
           '<div class="grow"><h3>' +
           b.name +
           '</h3><small>' +
@@ -3045,7 +3044,7 @@ function trainPanel() {
       const cost = recruitPrice(p, k)
       return btn(
         'hire:' + k,
-        avatar(p.tribe, k) +
+        unitPicture(p, k) +
           '<div class="grow"><h3>' +
           b[0] +
           '</h3><small>' +

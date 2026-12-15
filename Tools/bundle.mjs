@@ -27,6 +27,8 @@ let js = [
   'engine',
   'playback',
   'feedback',
+  'vehicles',
+  'creatures',
   'miniatures',
   'cosmos',
   'art',

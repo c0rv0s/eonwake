@@ -332,6 +332,33 @@ test('ambient pieces follow visibility, occupancy, level, zoom and reduced motio
   assert.equal(render().ambient.length, 0)
 })
 
+test('unit effects follow visibility, movement and reduced motion', () => {
+  const { s, w, p, at } = field()
+  const { ctx, v, operations } = boardRecorder()
+  const tile = at(1, 0)
+  const unit = E.recruit(s, w, p, tile, 'drone', true)
+  const render = (options = {}) => {
+    const view = { ...v, animate: true, ...options }
+    paintBoard(ctx, s, w, view)
+    return view
+  }
+  const view = render()
+  assert.equal(view.ambient.length, 1)
+  function frame(time) {
+    operations.length = 0
+    paintAmbient(ctx, view, time)
+    return JSON.stringify(operations)
+  }
+  assert.notEqual(frame(100), frame(430))
+  assert.equal(render({ reduced: true }).ambient, null)
+  assert.equal(render({ moving: new Set([unit.id]) }).ambient.length, 0)
+  unit.frozen = 1
+  assert.equal(render().ambient.length, 0)
+  unit.frozen = 0
+  tile.seen = false
+  assert.equal(render().ambient.length, 0)
+})
+
 test('an explored border appears before its city, without revealing the city', () => {
   const { s, w, city, at, one } = field()
   city.city.owner = one.id
