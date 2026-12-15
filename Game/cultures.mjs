@@ -395,7 +395,7 @@ export function createCultures({
             },
             cooldown,
           )
-        } else if (bare && t.type === 'plain' && has(p, 'uplift')) {
+        } else if (bare && !t.road && t.type === 'plain' && has(p, 'uplift')) {
           replenish('uplift', 'Raise mountain', 5, 'Create a mountain with a Crystal deposit.', 'ore', 'peak')
         } else if (bare && t.type === 'peak' && has(p, 'deepveins')) {
           replenish('deepveins', 'Grow Crystal', 4, 'Replenish the Crystal on this mountain.', 'ore')
@@ -444,7 +444,7 @@ export function createCultures({
               vacant,
             )
           }
-          if (home && has(p, 'icepeak') && !t.frozenCatch) {
+          if (home && has(p, 'icepeak') && !t.frozenCatch && !t.road) {
             offer(
               'icepeak',
               'Form glacier',

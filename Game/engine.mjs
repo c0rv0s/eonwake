@@ -733,8 +733,18 @@ export function restore(data) {
         u.facing = [3, 4, 5].includes(u.facing) ? 3 : [0, 1, 7].includes(u.facing) ? 1 : u.owner ? 3 : 1
       }
     }
-    // Older saves granted the outer ring at level three. Keep that territory.
-    for (const { city } of w.tiles) if (city) city.bonuses ??= city.level >= 3 ? ['borders'] : []
+    let removedRoad = false
+    for (const t of w.tiles) {
+      // Older saves granted the outer ring at level three. Keep that territory.
+      if (t.city) t.city.bonuses ??= t.city.level >= 3 ? ['borders'] : []
+      if (t.road && t.type === 'peak') {
+        const builder = s.players[t.builder]
+        if (builder) builder.gold += roadPrice
+        delete t.road
+        delete t.builder
+        removedRoad = true
+      }
+    }
     if ((s.rules || 0) < 4) {
       const seats = w.tiles.filter((v) => v.city)
       for (const t of w.tiles) {
@@ -744,7 +754,7 @@ export function restore(data) {
         if (home) t.claim = home.i
       }
     }
-    if ((s.rules || 0) < 7) syncTrade(s, w)
+    if (removedRoad || (s.rules || 0) < 7) syncTrade(s, w)
   }
   assignLiveries(s.players)
   orbits.restoreOrbit(s)
@@ -1046,6 +1056,7 @@ export function claimReward(s, key) {
 // Roads are an overlay. A route can run through a resource, farm or village
 // without replacing it or assigning neutral territory to the builder.
 export const roadPrice = 2
+const supportsRoad = (t) => t.type !== 'water' && t.type !== 'peak'
 export function roadSite(w, p, t, holder = t && influence(w, t)) {
   return !!(
     t &&
@@ -1053,8 +1064,7 @@ export function roadSite(w, p, t, holder = t && influence(w, t)) {
     (p.id || t.seen) &&
     !t.city &&
     !t.road &&
-    t.type !== 'water' &&
-    (t.type !== 'peak' || has(p, 'mining')) &&
+    supportsRoad(t) &&
     (!holder || holder.city.owner === p.id)
   )
 }
@@ -1080,7 +1090,7 @@ export function buildRoad(s, w, p, t) {
 // capture and expansion take effect without rewriting the network.
 export function roadAccess(w, p, t, seats) {
   if (t.city) return t.city.owner === p.id
-  if (!t.road || t.type === 'water') return false
+  if (!t.road || !supportsRoad(t)) return false
   const holder = influence(w, t, seats)
   return !holder || holder.city.owner === p.id
 }
@@ -1090,7 +1100,7 @@ function travelCost(w, p) {
   const access = []
   return (from, to, lastHalf = false) => {
     const connected = (access[from.i] ??= roadAccess(w, p, from))
-    return connected && (lastHalf || to.road || to.city) ? 0.5 : 1
+    return connected && (lastHalf || (to.road && supportsRoad(to)) || to.city) ? 0.5 : 1
   }
 }
 
@@ -1447,7 +1457,7 @@ export function moves(w, p, u, previous) {
           ((other && other.owner !== p.id) ||
             t.site ||
             (t.city && t.city.owner !== p.id) ||
-            (t.type === 'peak' && !roadAccess(w, p, t)) ||
+            t.type === 'peak' ||
             (start.type === 'water') !== (t.type === 'water'))
         )
           continue
@@ -1467,23 +1477,16 @@ export function moves(w, p, u, previous) {
   }
   return dest
 }
+function armedUnit(w, p, u) {
+  return u?.owner === p.id && range(u) > 0 && w.units.includes(u)
+}
+function visibleEnemy(w, p, u) {
+  return hostile(p, u.owner) && canSeeUnit(w, p, u) && (p.id !== 0 || w.tiles[u.tile].seen)
+}
 export function targets(w, p, u) {
-  if (
-    !u ||
-    u.acted ||
-    u.frozen ||
-    u.owner !== p.id ||
-    !range(u) ||
-    (stationary(u) && u.moved) ||
-    !w.units.includes(u)
-  )
-    return []
+  if (!armedUnit(w, p, u) || u.acted || u.frozen || (stationary(u) && u.moved)) return []
   return w.units.filter(
-    (a) =>
-      hostile(p, a.owner) &&
-      canSeeUnit(w, p, a) &&
-      (p.id !== 0 || w.tiles[a.tile].seen) &&
-      distance(w.tiles[u.tile], w.tiles[a.tile]) <= range(u),
+    (a) => visibleEnemy(w, p, a) && distance(w.tiles[u.tile], w.tiles[a.tile]) <= range(u),
   )
 }
 // The two front diagonals face the player even while sliding up the board.
@@ -1761,20 +1764,19 @@ function wound(s, w, a, b, n) {
   if (earnsVeterancy(a) && ++a.kills === 3 && !a.veteran) a.promotion = 'pending'
   return true
 }
-// A counterattack uses the survivor's reduced HP. Preview and resolution
-// share one calculation so armor, range and freezing always agree.
 export function combatPreview(s, w, p, u, enemy) {
-  if (!targets(w, p, u).includes(enemy)) return null
+  if (!armedUnit(w, p, u) || !w.units.includes(enemy) || !visibleEnemy(w, p, enemy)) return null
+  return combatResult(s, w, p, u, enemy)
+}
+function combatResult(s, w, p, u, enemy) {
   if (role(u) === 'support') return { convert: true, dealt: 0, taken: 0, freezes: false }
   const dealt = Math.min(enemy.hp, damage(s, w, u, enemy))
   const remaining = enemy.hp - dealt
   const freezes = remaining > 0 && !u.boat && ['frostling', 'wyrm'].includes(u.type)
+  // For distant previews, close just enough to strike. Keep current terrain bonuses.
+  const reach = Math.min(distance(w.tiles[u.tile], w.tiles[enemy.tile]), range(u))
   const counters =
-    remaining > 0 &&
-    !freezes &&
-    !enemy.frozen &&
-    canCounter(enemy) &&
-    distance(w.tiles[u.tile], w.tiles[enemy.tile]) <= range(enemy)
+    remaining > 0 && !freezes && !enemy.frozen && canCounter(enemy) && reach <= range(enemy)
   const taken = counters ? Math.min(u.hp, damage(s, w, { ...enemy, hp: remaining }, u)) : 0
   const result = { dealt, taken, freezes }
   if (u.boat === 'battleship') {
@@ -1791,8 +1793,8 @@ export function combatPreview(s, w, p, u, enemy) {
   return result
 }
 export function fight(s, w, p, u, enemy) {
-  const result = combatPreview(s, w, p, u, enemy)
-  if (!result) return false
+  if (!targets(w, p, u).includes(enemy)) return false
+  const result = combatResult(s, w, p, u, enemy)
   breakPeace(s, p)
   const from = w.tiles[u.tile],
     to = w.tiles[enemy.tile]
@@ -2296,7 +2298,7 @@ function connectCities(s, w, p, homes, journeys) {
   const path = new Map([...linked].map((t) => [t, null]))
   for (const [t, first] of path) {
     for (const v of around(w, t)) {
-      if (path.has(v) || v.type === 'water' || (v.type === 'peak' && !has(p, 'mining'))) continue
+      if (path.has(v) || !supportsRoad(v)) continue
       if (v.city?.owner === p.id) {
         if (first && buildRoad(s, w, p, first)) journeys?.action?.(w, 'build', first)
         return

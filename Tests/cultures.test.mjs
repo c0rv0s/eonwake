@@ -373,6 +373,20 @@ test('a full swarm hatches a wasp, but blocked nest sites cost nothing', () => {
   assert.equal(w.units.filter((u) => u.type === 'wasp').length, 1)
 })
 
+test('mountains and glaciers can only be raised after removing the road', () => {
+  for (const [tribe, type, order] of [[60, 'plain', 'uplift'], [80, 'ice', 'icepeak']]) {
+    const { s, w, p, at, act, learn } = setup(tribe)
+    learn()
+    p.tech.push('riding')
+    const tile = Object.assign(at(1, -1), { type, res: null })
+    assert(E.buildRoad(s, w, p, tile))
+    assert(!act(tile, order))
+    assert(E.demolish(s, w, p, tile))
+    assert(act(tile, order))
+    assert.equal(tile.type, 'peak')
+  }
+})
+
 test('unoccupied ice can become a glacier or a Frostling outpost', () => {
   const { w, p, at, act, learn } = setup(80)
   p.gold = 100

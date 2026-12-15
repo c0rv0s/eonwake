@@ -522,6 +522,13 @@ strong {
   background: #304969;
   box-shadow: none;
 }
+.orders .unitFocus {
+  gap: inherit;
+  padding: 0;
+  border: 0;
+  text-align: left;
+  font: inherit;
+}
 .fold path {
   stroke-width: 2.5;
 }

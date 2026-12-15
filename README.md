@@ -44,7 +44,9 @@ Choose your star count during Galaxy setup. A one-system Galaxy still has a seco
 
 Units slide between tiles facing down-left or down-right. Most reveal the eight neighboring tiles. Skywings, Drones, Needle wasps, Sprites, Spies and Scout ships see two tiles away. Rafts, Rammers and Battleships see one unless carrying a Spy. Explored tiles stay visible. Optics adds three steps to city scouting expeditions. Standing on a mountain gives two rings of sight. Radar adds two attack for aircraft and Scout ships. New units reveal the terrain around them immediately.
 
-Ready units have a pale outline. Gray units have moved or waited. A moved unit can still attack a red target if its class allows it. Hold a target to see damage on each side. A skull means the unit will fall. Release without attacking, or tap to strike.
+Ready units have a pale outline. Gray units have moved or waited. Footsteps show remaining movement over total movement. Even a short route spends the full move. Tap the selected unit’s portrait, name or stats to center the map on it.
+
+Hold any visible enemy to preview damage on both sides, even after acting or beyond attack range. For distant targets, the preview assumes you move just into range and keep your current terrain bonuses. A skull means the unit will fall. Release to cancel. Tap a red target to attack.
 
 Tap once to select a unit and again for the ground or city underneath it. Selecting a tile in your territory makes its city bounce. Only your cities show growth bars. The down arrow closes the panel. The turn arrow turns gold when no unit or fleet is waiting to move. You can end early. Open the menu to see the current turn.
 
@@ -122,7 +124,7 @@ Attacking, taking a rival city, breaking a treaty, using an offensive power, rai
 
 ## Battles and espionage
 
-Riding unlocks roads on friendly or neutral land for 2 crowns per tile. Cities connect automatically. Each step along roads costs half a movement point for all units, including Giants. The first step into an enemy road or city gets the discount. Use a final half-step to leave the road even on unpaved enemy land. A Warrior starting in a city can move onto an adjacent friendly road and then into any legal neighboring tile. Masonry lets you span one water tile with a bridge for 5 crowns.
+Riding unlocks roads on friendly or neutral land for 2 crowns per tile. Mountains cannot carry roads, even with Mining. Cities connect automatically. Each step along roads costs half a movement point for all units, including Giants. The first step into an enemy road or city gets the discount. Use a final half-step to leave the road even on unpaved enemy land. A Warrior starting in a city can move onto an adjacent friendly road and then into any legal neighboring tile. Masonry lets you span one water tile with a bridge for 5 crowns.
 
 Movement dots end when you reach a tile beside a visible enemy force. This applies on roads too. Spies and flying units can slip through. A shield around the health number indicates a defensive bonus. After a kill, melee attackers advance if the tile is passable. A Horseman gets one escape move after striking. A Knight can attack again after each kill until a defender survives or there are no adjacent targets.
 

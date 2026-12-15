@@ -521,6 +521,7 @@ test('tap switches unit to city, inert ground clears it, movement lights the tur
   assert(!hud().includes('round finish yellow'))
   tap(640, 418)
   assert(hud().includes('unitCard') && !hud().includes('tileCard'))
+  assert.match(hud(), /aria-label="Movement 1\/1"/)
   assert(!/data-a="end"|class="dock"/.test(hud()))
   tap(640, 418)
   assert(!hud().includes('unitCard') && hud().includes('tileCard') && hud().includes(c.city.name))
@@ -533,6 +534,7 @@ test('tap switches unit to city, inert ground clears it, movement lights the tur
   idle()
   tap(640, 418)
   tap(475, 418)
+  assert.match(hud(), /aria-label="Movement 0\/1"/)
   const w = JSON.parse(store.save).state.worlds[0]
   assert(w.units.some((u) => u.owner === 0 && u.tile === t.i && u.moved))
   tap(640, 100)
@@ -1341,6 +1343,65 @@ function reportUI(s, reduced = false) {
   a.action('continue')
   return { ...a, timers, brief: () => a.elements.briefing.innerHTML, hud: () => a.elements.hud.innerHTML }
 }
+
+test('movement reflects freezing, a short move and a Horseman’s second move', () => {
+  const { s, w, p, rival, at } = reportCampaign()
+  const giant = E.recruit(s, w, p, at(-2), 'colossus', true)
+  giant.frozen = 1
+  const rider = E.recruit(s, w, p, at(0), 'rider', true)
+  const foe = E.recruit(s, w, rival, at(2), 'guard', true)
+  assert(E.move(s, w, p, rider, at(1)))
+  const a = reportUI(s, true)
+  a.action('tile:' + giant.tile)
+  assert.match(a.hud(), /Frozen.*aria-label="Movement 0\/1"/s)
+  a.action('tile:' + rider.tile)
+  assert.match(a.hud(), /Can attack.*aria-label="Movement 0\/3"/s)
+  assert(E.fight(s, w, p, rider, foe))
+  const b = reportUI(s, true)
+  b.action('tile:' + rider.tile)
+  assert.match(b.hud(), /Move again.*aria-label="Movement 3\/3"/s)
+})
+
+test('holding an unmarked enemy previews damage while a tap still inspects it', () => {
+  for (const [distance, spent] of [[1, true], [3, false], [3, true]]) {
+    const { s, w, p, rival, at } = reportCampaign()
+    const u = E.recruit(s, w, p, at(0), 'guard', true)
+    if (spent) E.rest(s, w, p, u)
+    E.recruit(s, w, rival, at(distance), 'sword', true)
+    const { action, pointer, timers, elements, hud, store } = reportUI(s, true)
+    action('tile:' + u.tile)
+    const card = hud(), before = store.save
+    const [x, y] = pos(at(distance))
+    const press = (event) => pointer(event, 201 + x * 0.85, 812 * 0.39 + (y - 24) * 0.85)
+    press('down')
+    timers.pop()()
+    assert.match(elements.forecast.innerHTML, /Warrior loses [1-9]/)
+    assert.match(elements.forecast.innerHTML, /Swordsman loses [1-9]/)
+    press('up')
+    assert.equal(elements.forecast.innerHTML, '')
+    assert.equal(hud(), card)
+    press('down')
+    press('up')
+    assert.match(hud(), /Swordsman/)
+    assert.equal(store.save, before)
+  }
+})
+
+test('the unit header recenters after a pan and leaves orders and selection intact', () => {
+  const { tap, pointer, action, hud, store } = playBoard()
+  tap(640, 418)
+  const card = hud(), before = store.save
+  assert.match(card, /data-a="focusUnit"[^>]*>.*?class="face".*?class="unitStats".*?<\/button>/s)
+  pointer('down', 640, 418)
+  pointer('move', 950, 418)
+  pointer('up', 950, 418)
+  action('focusUnit')
+  assert.equal(hud(), card)
+  assert.equal(store.save, before)
+  tap(640, 350)
+  assert.match(hud(), /tileCard/)
+  assert.doesNotMatch(hud(), /data-a="focusUnit"/)
+})
 
 test('a skipped battle still offers a single tap to inspect the damaged unit, even on a city', () => {
   const { s, w, p, rival, at } = reportCampaign()

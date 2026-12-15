@@ -333,8 +333,52 @@ test('attack previews resolve identically including casualties, siege, and freez
     assert.equal(enemyHealth - target.hp, preview.dealt)
     assert.equal(w.units.includes(u), preview.taken < health)
     assert.equal(w.units.includes(target), preview.dealt < enemyHealth)
-    assert.equal(E.combatPreview(s, w, p, u, target), null)
+    assert.equal(!!E.combatPreview(s, w, p, u, target), u.hp > 0 && target.hp > 0)
+    assert(!E.fight(s, w, p, u, target))
   }
+})
+
+test('distant previews close to attack range without granting an order or moving either unit', () => {
+  for (const type of ['guard', 'archer']) {
+    const { s, w, p, u, at, rival } = arena()
+    u.type = type
+    const enemy = E.recruit(s, w, rival, at(5, 0), 'guard', true)
+    const before = E.serialize(s)
+    const preview = E.combatPreview(s, w, p, u, enemy)
+    assert(preview.dealt > 0)
+    assert.equal(preview.taken > 0, type === 'guard')
+    assert.deepEqual(E.targets(w, p, u), [])
+    assert(!E.fight(s, w, p, u, enemy))
+    assert.equal(E.serialize(s), before)
+
+    u.tile = at(5 - E.range(u), 0).i
+    assert.deepEqual(E.combatPreview(s, w, p, u, enemy), preview)
+    assert(E.rest(s, w, p, u))
+    const spent = E.serialize(s)
+    assert.deepEqual(E.combatPreview(s, w, p, u, enemy), preview)
+    assert(!E.fight(s, w, p, u, enemy))
+    assert.equal(E.serialize(s), spent)
+  }
+})
+
+test('previews require a friendly combat unit and a visible hostile opponent on the board', () => {
+  const { s, w, p, u, at, rival } = arena()
+  const spy = E.recruit(s, w, rival, at(4, 0), 'spy', true)
+  const preview = () => E.combatPreview(s, w, p, u, spy)
+  assert.equal(preview(), null)
+  spy.exposed = 1
+  assert(preview())
+  at(4, 0).seen = false
+  assert.equal(preview(), null)
+  at(4, 0).seen = true
+  assert.equal(E.combatPreview(s, w, p, u, u), null)
+  assert.equal(E.combatPreview(s, w, p, spy, u), null)
+  assert.equal(E.combatPreview(s, w, p, u, { ...spy }), null)
+  p.peace = [rival.id]
+  assert.equal(preview(), null)
+  p.peace = []
+  u.boat = 'raft'
+  assert.equal(preview(), null)
 })
 
 test('ordinary units reveal only their immediate neighbors, including at the edge of the opening view', () => {

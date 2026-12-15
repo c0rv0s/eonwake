@@ -41,6 +41,43 @@ test('the last half-step works off road for giants and warriors, even into hosti
   }
 })
 
+test('Mining allows entering and mining mountains but never paving them', () => {
+  const { s, w, p, at, capital } = setup()
+  p.tech.push('riding', 'mining')
+  const u = E.recruit(s, w, p, capital, 'rider', true)
+  for (let r = -3; r <= 3; r++) at(1, r).type = 'peak'
+  const peak = at(1)
+  peak.res = 'ore'
+  const before = E.serialize(s)
+  assert(!E.roadSite(w, p, peak))
+  assert(!E.buildRoad(s, w, p, peak))
+  assert.equal(E.serialize(s), before)
+  assert(E.moves(w, p, u).includes(peak))
+  assert(!E.moves(w, p, u).includes(at(2)))
+  assert(E.develop(s, w, p, peak, 'mine'))
+  assert(!E.buildRoad(s, w, p, peak))
+})
+
+test('loading a mountain road refunds its builder once and updates trade without losing the mine', () => {
+  const { s, w, p, at, capital } = setup()
+  p.tech.push('riding')
+  E.capital(w, p, at(3), 'Haven')
+  assert(E.buildRoad(s, w, p, at(1)))
+  assert(E.buildRoad(s, w, p, at(2)))
+  assert.equal(capital.city.trade, 1)
+  Object.assign(at(1), { type: 'peak', work: 'mine', parent: capital.i })
+  assert(!E.roadAccess(w, p, at(1)))
+  const restored = E.restore(E.serialize(s))
+  const tiles = restored.worlds[0].tiles, peak = tiles[at(1).i]
+  assert(!peak.road && peak.builder == null)
+  assert.equal(peak.work, 'mine')
+  assert(tiles[at(2).i].road)
+  assert.equal(restored.players[0].gold, p.gold + E.roadPrice)
+  assert.equal(tiles[capital.i].city.trade, 0)
+  assert.equal(tiles[at(3).i].city.trade, 0)
+  assert.equal(E.serialize(E.restore(E.serialize(restored))), E.serialize(restored))
+})
+
 test('forest harvest, one processor per type, and disband refunds use the real treasury', () => {
   const { s, w, p, at, capital } = setup()
   const t = at(1)

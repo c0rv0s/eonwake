@@ -1390,12 +1390,13 @@ function infoCard() {
     tag = f.name
     const stat = (k, label, n) =>
       `<span title="${label}" aria-label="${label} ${n}">${icon(k, 15)}${n}</span>`
+    const movement = mobile(pl, u)
     const stats = [
       stat('heart', 'Health', u.hp + '/' + u.max),
       stat('attack', 'Attack', attackValue(pl, u)),
       stat('shield', 'Defense', defenseValue(pl, u, t)),
       stat('aim', 'Range', range(u)),
-      stat('steps', 'Movement', mobile(pl, u)),
+      stat('steps', 'Movement', (awaitingMove(pl, u) ? movement : 0) + '/' + movement),
     ]
     detail = `<div class="unitStats">${stats.join('')}</div>`
     if (u.frozen) tag = 'Frozen'
@@ -1585,11 +1586,15 @@ function infoCard() {
       detail = '<div class="tileStats">' + notes.filter(Boolean).join(' · ') + '</div>'
     }
   }
-  return `<section class="orders ${u ? 'unitCard' : 'tileCard'}" aria-label="${u ? 'Unit' : 'Tile'}">
-    <div class="headerInfo">${picture}<div class="grow">
+  const summary = `${picture}<div class="grow">
       <div class="cardTitle"><h2>${title}</h2>${tag ? '<small>' + tag + '</small>' : ''}</div>
       ${detail}
-    </div>${cmd('deselect', 'down', 'Deselect', 'round fold')}</div>
+    </div>`
+  return `<section class="orders ${u ? 'unitCard' : 'tileCard'}" aria-label="${u ? 'Unit' : 'Tile'}">
+    <div class="headerInfo">
+      ${u ? `<button type="button" class="flat grow unitFocus" data-a="focusUnit" title="Center on ${title}" aria-description="Center on unit">${summary}</button>` : summary}
+      ${cmd('deselect', 'down', 'Deselect', 'round fold')}
+    </div>
     ${actions ? '<div class="row">' + actions + '</div>' : ''}
   </section>`
 }
@@ -1997,9 +2002,9 @@ function fieldGuide() {
     `<div class="col">
     <h3>${icon('flag', 17)} Win the campaign</h3><p>${onTitle ? 'Control every inhabited planet. Empty systems and black holes are optional.' : state.size === 'hearth' ? 'Capture every rival city on Asterra.' : 'Capture all rival cities. Empty planets, uninhabited systems and black holes are optional.'} Losing your last city ends the game.</p>
     <h3>Take your first turn</h3><p>You start with one warrior on your capital. You own the surrounding 3×3 area and can see one tile beyond its border. Select your warrior, then a glowing dot to explore. Look for cottages to find villages. Move onto a ruin and choose Explore on your next turn. It costs your unit’s turn. Discover a scout expedition, a Swordsman, crowns or a technology. Move your warrior off the capital to recruit another unit. New units act next turn.</p>
-    <h3>On the map</h3><p>Ready units have a pale outline. Moved units turn gray. Tap a unit again to see the tile beneath it. Tap empty ground or the down arrow to close. The turn arrow turns gold once all your units and fleets have moved or waited. You can end early.</p>
+    <h3>On the map</h3><p>Ready units have a pale outline. Moved units turn gray. Footsteps show remaining movement over total movement. Tap the portrait or stats to center the map on the unit. Tap a unit again to see the tile beneath it. Tap empty ground or the down arrow to close. The turn arrow turns gold once all your units and fleets have moved or waited. You can end early.</p>
     <h3>Between turns</h3><p>A gold star marks a unit ready for promotion. Tap a battle alert to go to the action, or tap the extra report count to open the Chronicle. You can revisit it from Empire at any time. Skip ends a replay immediately. Reduced motion turns off replays and moving effects.</p>
-    <h3>Move and fight</h3><p>Moving beside a hostile force ends your move, even on a road. Spies and flying units ignore this zone of control. Spies see two rings, even on a raft. Research Riding to build roads on your land or neutral ground for 2 crowns per tile. All units move twice as far along roads and cities. Your last half-step can leave the road or cross into enemy territory. Mountains, flying units and Scout ships reveal two rings. Most units see one. Hold a red target to preview damage to both units. A skull means defeat. Release to cancel or tap to attack. Most units can move and attack. Survivors can counterattack in range. A shield marks extra defense.</p>
+    <h3>Move and fight</h3><p>Moving beside a hostile force ends your move, even on a road. Spies and flying units ignore this zone of control. Spies see two rings, even on a raft. Research Riding to build roads on your land or neutral ground for 2 crowns per tile. Roads cannot cross mountains. All units move twice as far along roads and cities. Your last half-step can leave the road or cross into enemy territory. Mountains, flying units and Scout ships reveal two rings. Most units see one. Hold any visible enemy to preview damage, even out of range or after acting. A skull means defeat. Release to cancel. Tap a red target to attack. Most units can move and attack. Survivors can counterattack in range. A shield marks extra defense.</p>
     <h3>Close combat</h3><p>Melee attackers advance into a defeated enemy’s tile when they can enter it. Horsemen can move once more after attacking. Knights can keep hitting adjacent enemies until one survives. All super units except the Brood Queen are Slow. They must stay still to attack, as do Catapults, Bombards and Battleships. Artillery can move and fire in the same turn. Guards stop cavalry. Cavalry hunts archers and siege units. Archers beat line troops, who in turn break guards. Units that stay still recover health. After three ground kills, select Veteran from your next turn onward for a full heal and +5 maximum HP. This one-time promotion is free even after you act. Boat kills never count. Giants, lineage guardians, spies and aircraft cannot promote. Mysticism unlocks Mindbenders. Stay still and tap an adjacent enemy to convert it. Logistics lets you disband a unit for half its cost, rounded down.</p>
     <p>Move a ground unit onto a village or enemy city. On your next turn, select the unit and choose Capture. This takes its entire turn. Moving away ends the occupation. Defend occupied cities before ending your turn. Mountains stop movement after entry. Research Mining for mountains.</p>
     <h3>Cross the ocean</h3><p>Light blue water next to land is Coast. Research Sailing, harvest any fish, then build a Harbor on your coast. Research Navigation to enter darker Ocean tiles. All frozen water is walkable. Step onto your active Harbor to board an unarmed raft. Upgrade it to a ranged Scout ship, melee Rammer or armored Battleship after researching the corresponding hull. Scouts outrange Rammers, Rammers break Battleships, and Battleships outrange Scouts. A refit lets you move immediately. Battleships deal 3 splash damage to enemies around the target. Landing restores the original passenger.</p>
@@ -3681,6 +3686,12 @@ function act(action) {
       if (landing || bombing) return toast('Choose a marked tile or cancel the order.')
       nextUnit()
       break
+    case 'focusUnit':
+      if (!space && u) {
+        center(t)
+        draw()
+      }
+      break
     case 'deselect':
       if (space === 'orbit') ship = siteId = planetId = contactId = null
       chosen = null
@@ -4466,18 +4477,22 @@ scene.addEventListener('pointerdown', (e) => {
   pointers.set(e.pointerId, record)
   drag = pointers.size > 1
   span = 0
-  if (drag || space || bombing || landing || !view.victims.size) return
-  const target = surfacePick(x, y)
-  if (!target || !view.victims.has(target.i)) return
+  if (drag || space || bombing || landing || tileOnly || chosen === null) return
   const w = world(),
     p = player()
-  const attacker = unitAt(w, selected()),
-    enemy = unitAt(w, target)
+  const attacker = visibleUnitAt(w, p, selected())
+  if (attacker?.owner !== p.id) return
+  const target = surfacePick(x, y)
+  if (!target?.seen) return
+  const raiding = attacker.type === 'spy' && !attacker.boat && view.victims.has(target.i)
+  const enemy = visibleUnitAt(w, p, target)
+  const result = enemy && combatPreview(state, w, p, attacker, enemy)
+  if (!raiding && !result) return
   record.started = performance.now()
   holdTimer = setTimeout(() => {
     if (pointers.get(e.pointerId) !== record || drag || busy || page || onTitle) return
     record.held = true
-    if (attacker?.type === 'spy' && !attacker.boat) {
+    if (raiding) {
       toast(
         'Raid ' +
           target.city.name +
@@ -4487,8 +4502,7 @@ scene.addEventListener('pointerdown', (e) => {
       )
       return
     }
-    const result = combatPreview(state, w, p, attacker, enemy)
-    if (result) forecast(attacker, enemy, result)
+    forecast(attacker, enemy, result)
   }, holdTime)
 })
 scene.addEventListener('pointermove', (e) => {
@@ -4617,6 +4631,7 @@ window.gameCommand = (a) => {
 }
 document.addEventListener('keydown', (e) => {
   if (e.repeat || e.metaKey || e.ctrlKey) return
+  if (e.key === 'Enter' && e.target?.dataset?.a === 'focusUnit') return
   enableSound()
   if (sequence && (e.key === 'Escape' || e.key === ' ')) {
     e.preventDefault()
