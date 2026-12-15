@@ -11,6 +11,7 @@ const fakePaint = (canvas) =>
   new Proxy(
     {
       canvas,
+      clearRect() { canvas.clears = (canvas.clears || 0) + 1 },
       measureText: () => ({ width: 55 }),
       createLinearGradient: () => ({ addColorStop() {} }),
       createRadialGradient: () => ({ addColorStop: noop }),
@@ -392,8 +393,10 @@ test('a lineage guardian reward and its picture survive opening the saved select
   a.action('reward:colossus')
   assert(JSON.parse(a.store.save).state.worlds[0].units.some((u) => u.type === 'ancient'))
 })
-test('the surface is still between actions and map tools live in the campaign menu', () => {
+test('reduced motion keeps the surface still and map tools live in the campaign menu', () => {
   const a = runGame()
+  a.action('toggle:reduced')
+  a.action('close')
   let frames = 0
   a.game.requestAnimationFrame = () => {
     frames++
@@ -664,6 +667,77 @@ test('the UI offers Explore only after the arrival turn and the order can be und
   assert.equal(read().players[0].gold, before)
 })
 
+test('idle animation leaves the board intact and vault rewards survive skip, reload and undo', () => {
+  const state = E.newGame({ size: 'hearth', tribe: 0, locals: 2, seed: 342 })
+  const w = state.worlds[0], p = state.players[0], c = E.cities(w, 0)[0]
+  const t = E.at(w, c.q - 1, c.r + 1)
+  Object.assign(t, { type: 'plain', site: 'ruin', res: null })
+  Object.assign(E.at(w, c.q, c.r - 1), { type: 'water', work: 'port', parent: c.i })
+  E.recruit(state, w, p, t, 'guard', true).captureTile = t.i
+  const a = runGame(E.serialize({ state, prefs: { reduced: false, effects: false, hints: false } }))
+  const queue = []
+  a.game.requestAnimationFrame = (fn) => queue.push(fn)
+  a.action('continue')
+  const start = a.elements.map.clears
+  const tick = (time) => queue.splice(0).forEach((fn) => fn(time))
+  tick(350)
+  const effects = a.elements.fx.clears
+  tick(450)
+  assert(a.elements.fx.clears > effects)
+  assert.equal(a.elements.map.clears, start)
+  a.action('tile:' + t.i)
+  a.action('explore')
+  assert.match(a.elements.hud.innerHTML, /Opening vault/)
+  const snapshot = a.store.save
+  const saved = E.restore(JSON.parse(snapshot).state)
+  assert.equal(saved.worlds[w.id].tiles[t.i].site, null)
+  assert.equal(saved.players[0].gold, p.gold + 10)
+  tick(700)
+  a.action('skip')
+  assert.equal(a.store.save, snapshot)
+  assert.doesNotMatch(a.elements.hud.innerHTML, /Opening vault/)
+  a.action('undo')
+  assert.equal(JSON.parse(a.store.save).state.worlds[w.id].tiles[t.i].site, 'ruin')
+  a.action('explore')
+  tick(1140)
+  assert.doesNotMatch(a.elements.hud.innerHTML, /Opening vault/)
+  assert.equal(a.store.save, snapshot)
+})
+
+test('a mill grows before its city reward opens, with immediate saves and reduced motion', () => {
+  const state = E.newGame({ size: 'hearth', locals: 2, diameter: 16, seed: 342, tribe: 0 })
+  const w = state.worlds[0], home = E.cities(w, 0)[0]
+  const [camp, mill, newCamp] = [-1, 0, 1].map((x) => E.at(w, home.q + x, home.r + 1))
+  Object.assign(camp, { type: 'forest', work: 'camp', grant: 1, parent: home.i, res: null })
+  Object.assign(mill, { type: 'plain', work: 'sawmill', grant: 1, parent: home.i, res: null })
+  Object.assign(newCamp, { type: 'forest', res: null, site: null })
+  home.city.level = 2
+  home.city.pop = 1
+  state.players[0].tech.push('forestry')
+  state.players[0].gold = 20
+  for (const reduced of [false, true]) {
+    const ui = runGame(E.serialize({ state, prefs: { reduced } }))
+    ui.action('continue')
+    ui.action('tile:' + newCamp.i)
+    let reward
+    ui.game.setTimeout = (fn) => { reward = fn }
+    ui.action('work:camp')
+    const saved = JSON.parse(ui.store.save).state
+    assert.equal(saved.worlds[0].tiles[mill.i].grant, 2)
+    assert.equal(saved.rewards.length, 1)
+    if (!reduced) {
+      assert(!ui.elements.modal.innerHTML)
+      ui.action('end')
+      assert.equal(JSON.parse(ui.store.save).state.turn, 1)
+      reward()
+    }
+    assert.match(ui.elements.modal.innerHTML, /reward:resources/)
+    ui.action('reward:resources')
+    ui.action('undo')
+    assert.equal(JSON.parse(ui.store.save).state.worlds[0].tiles[mill.i].grant, 1)
+  }
+})
+
 function animatedBoard(reduced = false) {
   const state = E.newGame({ size: 'hearth', era: 'orbit', diameter: 20, locals: 7, seed: 342, tribe: 90 })
   E.seeStar(state, 0)
@@ -715,11 +789,15 @@ test('own tile selection pulses its city once and rival cities keep their growth
   a.tick(110)
   assert.equal(a.queue.length, 1)
   a.tick(215)
-  assert.equal(a.queue.length, 0)
+  const painted = a.elements.map.clears
+  a.tick(90)
+  assert.equal(a.elements.map.clears, painted)
   select(rival)
   assert(a.hud().includes(rival.city.name))
   assert.doesNotMatch(a.hud(), /cityMeter|data-a="town"/)
-  assert.equal(a.queue.length, 0)
+  const rivalPainted = a.elements.map.clears
+  a.tick(90)
+  assert.equal(a.elements.map.clears, rivalPainted)
   const quiet = animatedBoard(true)
   quiet.action('tile:' + own.i + ':ground')
   assert.equal(quiet.queue.length, 0)
@@ -941,6 +1019,128 @@ test('phone orders use the actual research price, reveal bridge controls and hon
   order('work:farm')
   order('reward:workshop')
   assert.equal(read().worlds[0].tiles[field.i].work, 'farm')
+})
+
+function jumpCampaign(distance = 2, fuel = 12) {
+  const s = E.newGame({ size: 'galaxy', systems: 2, era: 'orbit', seed: 93, locals: 2 })
+  const [p] = s.players
+  p.fuel = fuel
+  Object.assign(s.stars[0], { x: 0, y: 0 })
+  Object.assign(s.stars[1], { x: distance, y: 0 })
+  for (const kind of ['cruiser', 'cruiser', 'lander', 'cruiser', 'lander'])
+    assert(E.launch(s, p, 0, true, 0, kind))
+  s.fleets[3].moved = true
+  s.fleets[4].spent = true
+  assert(E.launch(s, s.players[1], 0, true))
+  const ui = runGame(E.serialize({ state: s }))
+  ui.action('continue')
+  const tap = (x, y) => {
+    ui.pointer('down', x, y)
+    ui.pointer('up', x, y)
+  }
+  return { ...ui, tap, s, hud: () => ui.elements.hud.innerHTML, read: () => JSON.parse(ui.store.save) }
+}
+
+test('repeating Send keeps the chart, zoom, destination and next ready source ship', () => {
+  const { action, pointer, tap, hud, read, s } = jumpCampaign()
+  action('space')
+  action('destination:1')
+  action('plus')
+  pointer('down', 400, 400)
+  pointer('move', 510, 320)
+  pointer('up', 510, 320)
+  for (let i = 0; i < 3; i++) {
+    assert.match(hud(), /Send 1 fleet · 1 turn/)
+    action('jump')
+    const saved = read()
+    assert.equal(saved.layer, true)
+    assert.equal(saved.star, 1)
+    assert.equal(saved.ship, i < 2 ? s.fleets[i + 1].id : null)
+    assert.equal(saved.state.players[0].fuel, 11 - i)
+    assert.equal(saved.state.fleets.filter((q) => q.star === 1).length, i + 1)
+  }
+  assert.match(hud(), /data-a="jump" disabled/)
+  assert.doesNotMatch(hud(), /aria-label="Star system"/)
+  // The source stays at the panned and zoomed position.
+  tap(411, 320)
+  assert.match(hud(), /<h2>Solis<\/h2>/)
+  action('undo')
+  assert.match(hud(), /Send 1 fleet · 1 turn/)
+  assert.equal(read().state.players[0].fuel, 10)
+})
+
+test('long jumps keep the route and queue a ship that can afford the remaining fuel', () => {
+  const { action, hud, read, s } = jumpCampaign(4, 3)
+  action('space')
+  action('destination:1')
+  assert.match(hud(), /Send 1 fleet · 2 turns/)
+  action('jump')
+  assert.equal(read().state.fleets[0].transit.to, 1)
+  assert.equal(read().ship, s.fleets[2].id)
+  assert.match(hud(), /Send 1 fleet · 1 turn/)
+  action('jump')
+  assert.equal(read().state.players[0].fuel, 0)
+  assert.equal(read().state.fleets[2].star, 1)
+  assert.match(hud(), /Need 2 fuel · Have 0/)
+})
+
+test('select ships on the system map, tap a star to jump once, then undo the group', () => {
+  const { action, tap, s, hud, read, store, handlers, elements } = jumpCampaign()
+  const map = E.orbitalMap(s, 0)
+  const tapShip = (q) => tap(...systemPoint(systemView(1280, 800), map.nodes[q.node]))
+  action('system')
+  assert.match(hud(), /Select ships/)
+  action('chooseShips')
+  for (const q of s.fleets.slice(3)) {
+    assert(!hud().includes('data-a="fleet:' + q.id + '"'))
+    tapShip(q)
+  }
+  assert.match(hud(), /1 of 3 selected/)
+  tapShip(s.fleets[2])
+  tap(640, 400)
+  assert.match(hud(), /2 of 3 selected/)
+  action('jumpTo')
+  assert.match(hud(), /1 turn · 2 fuel/)
+  tap(525, 340)
+  assert.match(hud(), /Choose destination/)
+  assert.equal(store.save, undefined)
+  handlers.pointerdown({ target: elements.map, pointerType: 'touch', button: 0, pointerId: 1 })
+  tap(755, 340)
+  // A newly drawn Send button can receive the same touch's synthetic click.
+  const button = { target: { closest: () => ({ dataset: { a: 'jump' } }) }, detail: 1 }
+  handlers.click(button)
+  assert.deepEqual(read().state.fleets.map((q) => q.star), [1, 0, 1, 0, 0, 0])
+  assert.equal(read().state.players[0].fuel, 10)
+  assert.match(hud(), /Send 1 fleet/)
+  action('undo')
+  assert(read().state.fleets.every((q) => q.star === 0))
+  assert.equal(read().state.players[0].fuel, 12)
+  assert.match(hud(), /Send 2 fleets/)
+})
+
+test('blocked jumps preserve the ship selection for edits and cancel without spending an order', () => {
+  const { action, hud, read, store, s } = jumpCampaign(4, 2)
+  action('system')
+  action('chooseShips')
+  action('selectFleets')
+  assert.match(hud(), /3 of 3 selected/)
+  action('jumpTo')
+  assert.match(hud(), /Need 6 fuel · Have 2/)
+  action('destination:1')
+  action('editShips')
+  assert.match(hud(), /3 of 3 selected/)
+  action('selectFleets')
+  assert.match(hud(), /data-a="jumpTo" disabled/)
+  action('cancelJump')
+  assert.equal(store.save, undefined)
+  assert.match(hud(), /aria-label="Star system"/)
+  action('fleet:' + s.fleets[3].id)
+  assert.doesNotMatch(hud(), /data-a="jumpTo"/)
+  action('fleet:' + s.fleets[0].id)
+  action('jumpTo')
+  action('destination:1')
+  assert.equal(read().state.fleets[0].transit.remaining, 1)
+  assert.equal(read().state.players[0].fuel, 0)
 })
 
 test('on a phone, send a subset of fleets to a linked black hole and undo the discovery', () => {

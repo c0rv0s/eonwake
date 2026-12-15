@@ -133,6 +133,7 @@ function claimRing(w, seat, radius) {
   }
 }
 export function capital(w, p, t, name, level = 1, home = false) {
+  delete w.mineOwner
   delete t.road
   delete t.bridge
   delete t.builder
@@ -1082,22 +1083,31 @@ function travelCost(w, p) {
 export const harborRange = 5
 
 // Each connected harbor starts a fresh crossing. Only harbors join the road network.
-function linkHarbors(w, p, start, harbor, network) {
+function linkHarbors(w, p, start, harbor, network, links) {
   const navigation = has(p, 'navigation')
   const seen = new Set([start])
+  const previous = links && new Map()
   let frontier = [start]
   for (let step = 0; step < harborRange && frontier.length; step++) {
     const next = []
     for (const t of frontier) {
       for (const i of t.n) {
         const v = w.tiles[i]
-        if (seen.has(v)) continue
+        if (seen.has(v) || (links && !v.seen)) continue
         seen.add(v)
         if (v.type !== 'ice') {
           if (v.type !== 'water' && !v.bridge) continue
           if (!navigation && !isCoast(w, v)) continue
         }
-        if (harbor(v)) network.add(v)
+        previous?.set(v, t)
+        if (!network.has(v) && harbor(v)) {
+          network.add(v)
+          if (links) {
+            const path = [v]
+            for (let a = t; a !== start; a = previous.get(a)) path.push(a)
+            links.set(v, { from: start, path: [...path, start], sea: true })
+          }
+        }
         next.push(v)
       }
     }
@@ -1105,7 +1115,44 @@ function linkHarbors(w, p, start, harbor, network) {
   }
 }
 
-// Walk roads and cities, switching to water only through owned harbors.
+// A map preview records the path and stays inside surveyed territory.
+function tradeNetwork(w, p, capital, seats, links) {
+  const harbor = (t) =>
+    t.work === 'port' && w.tiles[t.parent]?.city?.owner === p.id && (has(p, 'navigation') || isCoast(w, t))
+  const network = new Set([capital])
+  for (const tile of network) {
+    if (harbor(tile)) linkHarbors(w, p, tile, harbor, network, links)
+    for (const v of around(w, tile)) {
+      if (network.has(v) || (links && !v.seen)) continue
+      if (!roadAccess(w, p, v, seats) && !harbor(v)) continue
+      network.add(v)
+      links?.set(v, { from: tile, path: [v, tile], sea: false })
+    }
+  }
+  return network
+}
+
+export function tradeRoutes(w, p, selected) {
+  if (!selected?.seen || selected.city?.owner !== p.id) return []
+  const seats = w.tiles.filter((t) => t.city)
+  const capital = seats.find((t) =>
+    t.seen && t.city.home && t.city.owner === p.id && t.city.founder === p.id,
+  )
+  if (!capital) return []
+  const links = new Map(), routes = []
+  const network = tradeNetwork(w, p, capital, seats, links)
+  for (let t of network) {
+    if (!t.city || (selected !== capital && t !== selected)) continue
+    while (links.has(t)) {
+      const link = links.get(t)
+      routes.push(link)
+      links.delete(t)
+      t = link.from
+    }
+  }
+  return routes
+}
+
 // Keep a net grant per city so loops and reconnecting never farm rewards.
 export function syncTrade(s, w) {
   const seats = w.tiles.filter((t) => t.city)
@@ -1115,16 +1162,11 @@ export function syncTrade(s, w) {
     if (!c.home || c.owner !== c.founder) continue
     const p = s.players[c.owner]
     if (!seats.some((t) => t !== capital && t.city.owner === p.id)) continue
-    const harbor = (t) =>
-      t.work === 'port' && w.tiles[t.parent]?.city?.owner === p.id && (has(p, 'navigation') || isCoast(w, t))
-    const network = new Set([capital])
-    for (const tile of network) {
+    for (const tile of tradeNetwork(w, p, capital, seats)) {
       if (tile.city && tile !== capital) {
         grants.set(tile, 1)
         grants.set(capital, (grants.get(capital) || 0) + 1)
       }
-      if (harbor(tile)) linkHarbors(w, p, tile, harbor, network)
-      for (const v of around(w, tile)) if (roadAccess(w, p, v, seats) || harbor(v)) network.add(v)
     }
   }
   const changes = []
@@ -1899,7 +1941,6 @@ const orbits = createOrbits({
   unitAt,
   visibleUnitAt,
   recruit,
-  capital,
   choose,
   distance,
   distStar,
@@ -1943,6 +1984,8 @@ export const canResupply = orbits.canResupply
 export const resupply = orbits.resupply
 export const launch = orbits.launch
 export const jump = orbits.jump
+export const jumpReady = orbits.jumpReady
+export const hasJumpRoute = orbits.hasJumpRoute
 export const jumpTurns = orbits.jumpTurns
 export const jumpBlock = orbits.jumpBlock
 export const jumpGroup = orbits.jumpGroup

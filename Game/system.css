@@ -123,6 +123,92 @@
 .targeting .orbitalBar button {
   flex: 1;
 }
+.jumpHeader {
+  justify-content: center;
+}
+.jumpHeader .pill {
+  padding: 4px 5px 4px 16px;
+  gap: 16px;
+}
+.jumpOrders {
+  width: max-content;
+  min-width: min(320px, 100% - var(--l) - var(--r));
+  max-width: min(680px, 100% - var(--l) - var(--r));
+  padding: 8px 10px 12px;
+  animation: none;
+}
+.jumpList {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 3px 0;
+}
+.jumpShips {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(145px, 48%), 1fr));
+  width: min(644px, 100vw - var(--l) - var(--r) - 22px);
+  max-height: min(185px, 42vh - 76px);
+  overflow: auto;
+}
+.jumpShips button {
+  padding-inline: 4px;
+}
+@media (max-width: 359px) {
+  .jumpShips button {
+    font-size: 12px;
+  }
+}
+.jumpList button {
+  flex: 1 0 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 50px;
+}
+.jumpList span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.jumpOrders .split {
+  margin-bottom: 4px;
+}
+.jumpOrders .row .yellow {
+  flex-grow: 2;
+}
+@media (min-width: 601px) and (max-height: 500px) {
+  .jumpTargets {
+    left: auto;
+    right: var(--r);
+    transform: none;
+    width: 222px;
+    min-width: 0;
+    max-height: calc(100% - var(--top) - var(--bottom) - 56px);
+  }
+  .jumpTargets .jumpList {
+    flex-direction: column;
+    max-height: calc(100vh - var(--top) - var(--bottom) - 125px);
+  }
+  .jumpShips {
+    max-height: max(60px, 40vh - 76px);
+  }
+}
+@media (max-width: 600px) {
+  .side:has([data-a="jump"]) {
+    height: 39vh;
+  }
+  #hud:not([inert]) .side:has([data-a="jump"]) {
+    z-index: 6;
+  }
+  #hud:has(.side [data-a="jump"]) + #alerts .multiple .encounters {
+    max-height: clamp(46px, 61vh - var(--top) - var(--bottom) - 250px, 138px);
+  }
+}
+@media (min-width: 601px) and (max-width: 1024px) {
+  #hud:has(.side [data-a="jump"]) + #alerts {
+    left: var(--l);
+    transform: none;
+  }
+}
 .shipChoice {
   width: 100%;
   text-align: left;

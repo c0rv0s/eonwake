@@ -278,7 +278,7 @@ export function theme(age) {
     }
   }
 }
-export function play(kind) {
+export function play(kind, level = 1) {
   if (!ctx || !settings.effects) return
   let notes = (list, d = 0.08, v = 0.16) => list.forEach((h, i) => wood(h, i * d, v * 1.3, master, 0.42))
   switch (kind) {
@@ -313,6 +313,16 @@ export function play(kind) {
       rush(3100, 0.16, 0.14, 0.12)
       notes([440, 660, 880])
       break
+    case 'grow': {
+      const pitch = [262, 294, 330, 392, 440, 523, 587, 659][Math.min(8, level) - 1]
+      wood(172, 0, 0.25)
+      rush(340, 0.38, 0.18, 0, 3400, 0.16, 'bandpass')
+      tone(pitch / 2, 0, 0.45, 0.21, 'triangle', pitch, master, 0.055, 0.19, 0.16)
+      tone(pitch, 0.07, 0.43, 0.15, 'sine', pitch * 1.5, master, 0.06, 0.15, 0.14)
+      tone(pitch * 2, 0.23, 0.51, 0.14)
+      tone(pitch * 3, 0.26, 0.32, 0.055)
+      break
+    }
     case 'coin':
       notes([784, 1174, 1568], 0.062, 0.12)
       break

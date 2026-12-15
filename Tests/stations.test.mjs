@@ -62,8 +62,8 @@ test('Spaceflight, local presence, budget, and occupation determine station cont
   p.gold = 14
   assert(E.buildStation(s, p, 0, 0))
   assert.equal(p.gold, 0)
-  assert.equal(E.orbitSpeed(s, p, next), 4)
-  assert.equal(E.orbitSpeed(s, p, 0), 5)
+  assert.equal(E.orbitSpeed(s, p, next), 7)
+  assert.equal(E.orbitSpeed(s, p, 0), 8)
   assert(reach().some((id) => !basic.includes(id)))
   p.gold = 100
   assert(!E.buildStation(s, p, 0, 0))
@@ -75,11 +75,11 @@ test('Spaceflight, local presence, budget, and occupation determine station cont
   b.gold = 0
   assert(E.buildStation(s, b, 0, 0))
   assert(rival.spent)
-  assert.equal(E.orbitSpeed(s, p, 0), 4)
-  assert.equal(E.orbitSpeed(s, b, 0), 5)
+  assert.equal(E.orbitSpeed(s, p, 0), 7)
+  assert.equal(E.orbitSpeed(s, b, 0), 8)
   b.alive = false
   assert.equal(E.orbitSites(s, 0)[0].owner, null)
-  assert.equal(E.orbitSpeed(s, b, 0), 4)
+  assert.equal(E.orbitSpeed(s, b, 0), 7)
 })
 
 test('a gate bastion hits only hostile jump arrivals, including lethal hits', () => {
@@ -128,6 +128,9 @@ test('barren planet income persists, a mined empty world can still be settled', 
   rival.node = E.orbitalMap(s, 0).planets[1].links[3]
   assert(!E.minePlanet(s, b, moon))
   assert(E.land(s, b, rival, moon, E.dropSites(moon, b)[0]))
+  assert.equal(E.planetMineOwner(s, moon), p.id)
+  assert.equal(E.income(s, p).gold, before + 6)
+  E.capital(moon, b, moon.tiles.find((t) => t.site === 'village'), 'Colony')
   assert.equal(E.planetMineOwner(s, moon), null)
   assert.equal(E.income(s, p).gold, before + 3)
 })

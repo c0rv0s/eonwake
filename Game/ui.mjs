@@ -113,6 +113,8 @@ import {
   autoWorld,
   launch,
   land,
+  jumpReady,
+  hasJumpRoute,
   jumpGroup,
   fuelIncome,
   jumpCost,
@@ -158,6 +160,8 @@ import {
   titleScene,
   paintBoard,
   paintFires,
+  paintAmbient,
+  paintVault,
   paintGalaxy,
   sky,
   portrait,
@@ -175,7 +179,14 @@ import {
 } from './system.mjs'
 import { icon, techArt } from './icons.mjs'
 import { configure, contactMusic, enableSound, play, fadeTheme, theme } from './sound.mjs'
-import { reportStyle, importantReports, replayTiming, watchOrders } from './feedback.mjs'
+import {
+  reportStyle,
+  importantReports,
+  replayTiming,
+  watchOrders,
+  industryLevels,
+  industryGains,
+} from './feedback.mjs'
 
 const by = (id) => document.getElementById(id)
 const viewport = by('viewport'),
@@ -202,6 +213,8 @@ let onTitle = true,
   chosen = null,
   tileOnly = false,
   ship = null,
+  jumpPicker = null,
+  exhaustedFrom = null,
   landing = null,
   bombing = null,
   focusWorld = 0,
@@ -553,20 +566,32 @@ function defaults(overview = false) {
     y = height * 0.51 + (17 - v) * k
   }
   if (space) {
-    let xs = state.stars.map((a) => a.x),
-      ys = state.stars.map((a) => a.y)
+    const routes = jumpPicker?.routes
+    const extent = routes ? state.stars.filter((a) => a.id === star || routes[a.id].direct) : state.stars
+    const xs = extent.map((a) => a.x),
+      ys = extent.map((a) => a.y)
     const dim = (v) => Math.max(...v) - Math.min(...v)
     const mid = (v) => (Math.max(...v) + Math.min(...v)) / 2
-    let wide = width - (narrow || !showSide ? 0 : 335),
+    const sidePicker = routes && width > 600 && height <= 500
+    const wide = width - (sidePicker ? 250 : narrow || !showSide ? 0 : 335),
       high = height - (narrow && showSide ? height * 0.33 : 0)
-    k = Math.min((wide - 125) / dim(xs), (high - 273) / dim(ys))
-    k = Math.max(k, narrow || short ? 40 : 36)
-    k = Math.min(k, 115)
+    const scale = Math.min(
+      (wide - (routes ? 96 : 125)) / dim(xs),
+      (high - (sidePicker ? 190 : routes ? 310 : 273)) / dim(ys),
+    )
+    k = Math.min(115, Math.max(scale, routes ? 36 : narrow || short ? 40 : 36))
     x = wide / 2 - mid(xs) * k
-    y = high / 2 - mid(ys) * k
-    if (narrow || short) {
+    y = high / 2 - mid(ys) * k - (routes && !sidePicker ? 60 : 0)
+    if ((narrow || short) && !routes) {
       x = wide / 2 - state.stars[star].x * k
       y = high / 2 - state.stars[star].y * k
+    } else if (routes && scale < k) {
+      // Keep the source in reach when a long route needs panning.
+      const origin = state.stars[star]
+      const u = x + origin.x * k,
+        v = y + origin.y * k
+      x += Math.min(wide - 55, Math.max(55, u)) - u
+      y += Math.min(high - (sidePicker ? 80 : 172), Math.max(100, v)) - v
     }
   }
   view = { x, y, k, base: k, dest: new Set(), victims: new Set(), selected: chosen, star }
@@ -609,11 +634,13 @@ function draw() {
   view.plan = plan
   view.reduced = prefs.reduced
   view.star = star
+  view.jumpPicker = jumpPicker
   view.selected = chosen
   view.tileOnly = tileOnly
   const frame = sequence?.frame
   const snapshot = frame ? (sequence.hit ? frame.after : frame.before) : state
   view.bounce = cityPulse
+  view.growth = growth
   view.moving = new Set()
   if (autoAnim) for (const { u } of autoAnim.moves) view.moving.add(u.id)
   if (moveAnim) view.moving.add(moveAnim.u.id)
@@ -624,15 +651,24 @@ function draw() {
   }
   if (space === 'orbit') {
     if (frame) paintSystem(ctx, snapshot, view, star, null, null, null, null, frame.motion)
+    else if (jumpPicker) paintSystem(ctx, state, view, star, null, null, null)
     else paintSystem(ctx, state, view, star, activeShip(), planetId, contactId, siteId)
   } else if (space) paintGalaxy(ctx, snapshot, view)
   else {
+    view.width = width
+    view.height = height
+    view.animate = !frame && !view.reduced
     paintBoard(ctx, snapshot, snapshot.worlds[worldId], view)
-    if (showFires()) requestEffects()
+    lastAmbient = -Infinity
+    if (page && hasAmbient()) {
+      fx.clearRect(0, 0, width, height)
+      paintAmbient(fx, view, performance.now())
+    }
+    if (showFires() || hasAmbient()) requestEffects()
   }
 }
 function activeShip() {
-  return planetId == null && siteId == null && contactId == null ? ship : null
+  return !jumpPicker && planetId == null && siteId == null && contactId == null ? ship : null
 }
 function orders() {
   let t = selected(),
@@ -682,7 +718,7 @@ function zoom(n, x = width / 2, y = height / 2) {
   n = Math.min(1.25, Math.max(0.8, n))
   const w = world(),
     scale = view.k * n
-  if (state.size !== 'hearth' && !landing && !bombing) {
+  if (state.size !== 'hearth' && !landing && !bombing && !jumpPicker) {
     const boardFit = Math.min(width / (w.diameter * 100 + 30), height / (w.diameter * 64 + 70))
     if (!space && n < 1 && scale < boardFit * 0.56) {
       changeLayer()
@@ -718,7 +754,7 @@ function zoom(n, x = width / 2, y = height / 2) {
   }
   let next =
     space === 'orbit'
-      ? Math.min(view.base * 3.8, scale)
+      ? Math.max(view.base * 0.5, Math.min(view.base * 3.8, scale))
       : Math.max(space ? 26 : 0.03, Math.min(space ? Math.max(320, view.base * 3.4) : 3.6, scale))
   view.x = x + ((view.x - x) * next) / view.k
   view.y = y + ((view.y - y) * next) / view.k
@@ -752,6 +788,26 @@ function burst(pt, text = '', color = '#ffda7e', count = 22) {
   }
   flares.push({ x, y, offset, text, color, start })
   requestEffects()
+}
+const growth = new Map()
+const growthDuration = 560
+function showGrowth(w, before, seq) {
+  const gains = before ? industryGains(w, before).filter(({ tile }) => onScreen(w.tiles[tile])) : []
+  if (!seq) {
+    for (const { world, tile, level } of state.rewards) {
+      if (world !== w.id || !onScreen(w.tiles[tile]) || gains.some((g) => g.tile === tile)) continue
+      gains.push({ tile, from: level - 1, level: w.tiles[tile].city.level })
+    }
+  }
+  if (!gains.length) return false
+  const start = performance.now()
+  if (!prefs.reduced) {
+    for (const gain of gains) growth.set(gain.tile, { ...gain, start, progress: 0 })
+    requestEffects()
+  }
+  // One rising chord for the entire order, even when a market grows too.
+  if (!seq || speedAllowsSound(seq)) play('grow', Math.max(...gains.map((g) => g.level)))
+  return true
 }
 function signalCity(tile) {
   cityPulse = null
@@ -787,7 +843,8 @@ function replay(frames, done) {
   sequence = { frames, index: -1, speed, done, deadline: start + limit }
   nextFrame(start)
 }
-function finishReplay() {
+function finishReplay(skipped = false) {
+  if (skipped) growth.clear()
   const done = sequence.done
   sequence = null
   busy = false
@@ -809,7 +866,7 @@ function nextFrame(time) {
   }
   if (frame.ship && speedAllowsSound(seq)) play('flight')
   if (frame.kind === 'promote' && speedAllowsSound(seq)) play('promote')
-  if (!prev || prev.owner !== frame.owner) drawHUD()
+  if (!prev || prev.owner !== frame.owner || prev.kind === 'vault') drawHUD()
   draw()
   requestEffects()
 }
@@ -861,6 +918,10 @@ function animateReplay(time) {
     }
   }
   if (progress >= 1) return nextFrame(seq.start + frame.duration * seq.speed)
+  if (frame.kind === 'vault') {
+    paintVault(fx, view, frame.to, progress)
+    return
+  }
   if (frame.kind === 'revolve') {
     frame.motion = { after: frame.after, t: slide * slide * (3 - 2 * slide) }
     draw()
@@ -874,6 +935,8 @@ function animateReplay(time) {
   if (!seq.hit && progress >= frame.impact) {
     seq.hit = true
     dirty = true
+    if (!space && (frame.kind === 'build' || frame.kind === 'capture'))
+      showGrowth(frame.after.worlds[worldId], industryLevels(frame.before.worlds[worldId]), seq)
     if (attack && frame.loss && space !== true && onScreen(frame.to))
       recordHit(space ? frame.to.id : frame.to.i)
     if (attack && speedAllowsSound(seq))
@@ -926,24 +989,15 @@ function animateReplay(time) {
   }
 }
 
-// Animate occupation on the effects layer, without repainting the board.
+// Static terrain and buildings stay on the map canvas between actions.
 const showFires = () => !space && !prefs.reduced && view?.fires?.length
+const hasAmbient = () => !space && !prefs.reduced && view?.ambient?.length
+const activeEffects = () =>
+  autoAnim || links.length || moveAnim || jumpAnim || particles.length ||
+  flares.length || sequence || cityPulse || growth.size || showFires()
+let lastAmbient = 0
 function requestEffects() {
-  if (
-    effectPending ||
-    !(
-      autoAnim ||
-      links.length ||
-      moveAnim ||
-      jumpAnim ||
-      particles.length ||
-      flares.length ||
-      sequence ||
-      cityPulse ||
-      showFires()
-    )
-  )
-    return
+  if (effectPending || onTitle || !(activeEffects() || (!page && hasAmbient()))) return
   effectPending = true
   requestAnimationFrame(animate)
 }
@@ -974,10 +1028,10 @@ function paintCourse(ship, path, progress) {
 }
 function animate(time) {
   effectPending = false
+  if (!activeEffects() && hasAmbient() && time - lastAmbient < 40) return requestEffects()
   fx.clearRect(0, 0, width, height)
   if (onTitle || !view) return
   if (sequence) animateReplay(time)
-  if (showFires()) paintFires(fx, view, time)
   if (autoAnim) {
     const progress = Math.max(0, (time - autoAnim.start) / 380)
     if (progress < 1) for (const order of autoAnim.moves) paintRoute(order, progress)
@@ -987,12 +1041,23 @@ function animate(time) {
     }
   }
   if (links.length) animateLinks(time)
-  if (cityPulse) {
-    const f = Math.max(0, (time - cityPulse.start) / 310)
-    if (f >= 1) cityPulse = null
-    else cityPulse.lift = Math.sin(f * Math.PI) * (1 - f) * 10
+  if (cityPulse || growth.size) {
+    if (cityPulse) {
+      const f = Math.max(0, (time - cityPulse.start) / 310)
+      if (f >= 1) cityPulse = null
+      else cityPulse.lift = Math.sin(f * Math.PI) * (1 - f) * 10
+    }
+    for (const [i, g] of growth) {
+      g.progress = Math.max(0, (time - g.start) / growthDuration)
+      if (prefs.reduced || g.progress >= 1) growth.delete(i)
+    }
     draw()
   }
+  if (hasAmbient()) {
+    lastAmbient = time
+    paintAmbient(fx, view, time)
+  }
+  if (showFires()) paintFires(fx, view, time)
   if (moveAnim) {
     let a = moveAnim,
       f = Math.max(0, (time - a.start) / a.duration)
@@ -1084,18 +1149,26 @@ function activeUnits() {
   )
 }
 function drawHUD() {
+  if (jumpPicker) {
+    const top = hud.querySelector('.jumpShips')?.scrollTop || 0
+    hud.innerHTML = jumpControls()
+    if (top && !jumpPicker.routes) hud.querySelector('.jumpShips').scrollTop = top
+    return
+  }
   if (sequence) {
     const { owner, kind } = sequence.frame
     const active = state.players[owner],
       f = faction(active)
     const status =
-      kind === 'revolve'
-        ? 'Planets in motion'
-        : kind === 'scout'
-          ? 'Scouting'
-          : owner
-            ? 'Rival turn'
-            : 'Defenses'
+      kind === 'vault'
+        ? 'Opening vault'
+        : kind === 'revolve'
+          ? 'Planets in motion'
+          : kind === 'scout'
+            ? 'Scouting'
+            : owner
+              ? 'Rival turn'
+              : 'Defenses'
     hud.innerHTML = `<div class="top split">
       <div class="pill line brand"><span class="crest" style="--cl:${f.color};--dk:${f.dark}">${avatar(active.tribe, kind === 'scout' ? 'scout' : 'guard', owner)}</span>
       <span><b>${f.name}</b><span class="over" style="color:${f.color}">${status}</span></span></div>
@@ -1117,17 +1190,17 @@ function drawHUD() {
     : space
       ? ''
       : infoCard()
-  const readyFleets = state.fleets.filter((f) => f.owner === p.id && !f.spent)
+  const canMoveFleet = state.fleets.some((f) => jumpReady(state, p, f))
   const allMoved =
     !busy &&
-    !readyFleets.some((f) => !f.moved) &&
+    !canMoveFleet &&
     !state.worlds.some((planet) =>
       planet.units.some(
         (u) => awaitingMove(p, u) || (u.followUp === 'chain' && targets(planet, p, u).length),
       ),
     )
   const endButton = `<div class="end line">
-      ${space === true && readyFleets.length ? btn('fleetNext', icon('fleet', 25) + 'Fleets', 'hudbtn', false, 'Select next fleet') : ''}
+      ${space === true && canMoveFleet ? btn('fleetNext', icon('fleet', 25) + 'Fleets', 'hudbtn', false, 'Select next fleet') : ''}
       ${btn('end', icon('arrow', 30), 'round finish' + (allMoved ? ' yellow' : ''), busy, 'End turn · Hold for next unit')}
     </div>`
   const navBar = `<div class="dock">
@@ -1175,6 +1248,7 @@ function drawHUD() {
       ${layer}
       ${cmd('menu', 'menu', 'Game menu')}
     </div></div>
+    ${orbit && state.stars.length > 1 && readyAt(star).length ? '<div class="orbitalBar line">' + btn('chooseShips', icon('fleet', 18) + 'Select ships', 'cyan') + '</div>' : ''}
     ${!space && !landing && !bombing && !busy ? surfaceBar(w) : ''}
     ${card || navBar}${!card || cycling ? endButton : ''}
     ${space === true && showSide ? systemPanel() : ''}`
@@ -1480,17 +1554,126 @@ function infoCard() {
     ${actions ? '<div class="row">' + actions + '</div>' : ''}
   </section>`
 }
-// The primary fleet is also selected in system view. Extra selections
-// only apply to jumps from the same system and expire on a new turn.
+// Chart orders keep the source fleet selected while the player inspects a destination.
 let escorts = new Set()
+const readyAt = (id) => fleetAt(state, id).filter((q) => jumpReady(state, player(), q))
 function convoy(f) {
-  if (!f || f.transit) return []
-  return [
-    f,
-    ...fleetAt(state, f.star).filter((q) => !q.owner && q !== f && !q.spent && !q.moved && escorts.has(q.id)),
-  ]
+  if (!jumpReady(state, player(), f)) return []
+  return [f, ...readyAt(f.star).filter((q) => q !== f && escorts.has(q.id))]
 }
 const turnsText = (n) => n + (n === 1 ? ' turn' : ' turns')
+const starName = (a) => a.known ? a.name : a.kind === 'blackhole' ? 'Black hole' : 'Uncharted ' + (a.id + 1)
+const camera = () => ({ width, height, position: { x: view.x, y: view.y, k: view.k, base: view.base } })
+
+function jumpControls() {
+  const { ids, routes } = jumpPicker
+  const ready = readyAt(star)
+  const title = routes
+    ? 'Send ' + ids.size + (ids.size === 1 ? ' ship' : ' ships')
+    : ids.size + ' of ' + ready.length + ' selected'
+  const cancel = cmd('cancelJump', 'close', 'Cancel jump', 'flat sq')
+  const header = `<div class="top split jumpHeader"><div class="pill line">
+    <b aria-live="polite">${title}</b><span class="line cyan" aria-label="Fuel">${icon('fuel', 18)}${player().fuel}</span>${cancel}
+  </div></div>`
+  if (routes) {
+    const list = routes.filter((r) => r.direct).map(({ id, block, turns, cost }) => {
+      const detail = block || turnsText(turns) + ' · ' + cost + ' fuel'
+      return btn('destination:' + id, starName(state.stars[id]) + '<small>' + detail + '</small>', '', !!block)
+    }).join('')
+    return header + `<section class="orders jumpOrders jumpTargets" aria-label="Jump destination">
+      <div class="split"><h3>Choose destination</h3>${btn('editShips', 'Edit ships', 'cyan')}</div>
+      <div class="jumpList">${list}</div>
+    </section>`
+  }
+  const all = ids.size === ready.length
+  const list = ready.map((q) => {
+    const selected = ids.has(q.id)
+    return `<button data-a="fleet:${q.id}" aria-pressed="${selected}" class="${selected ? 'active' : ''}">
+      <span>${icon(selected ? 'check' : 'fleet', 16)}${shipClasses[q.kind].name} #${q.id}</span>
+      <small>${q.hp} HP · ${q.cargo ? '1 troop' : 'Empty'}</small>
+    </button>`
+  }).join('')
+  return header + `<section class="orders jumpOrders" aria-label="Select ships">
+    <div class="jumpList jumpShips">${list}</div>
+    <div class="row">${btn('selectFleets', all ? 'Clear' : 'Select all')}
+    ${btn('jumpTo', icon('galaxy', 18) + 'Jump to new system', 'yellow', !ids.size)}</div>
+  </section>`
+}
+
+function chooseDestination() {
+  const group = readyAt(star).filter((q) => jumpPicker.ids.has(q.id))
+  if (!group.length) return
+  jumpPicker.camera = camera()
+  const p = player()
+  jumpPicker.routes = state.stars.map(({ id }) => ({
+    id,
+    direct: hasJumpRoute(state, p, group, id),
+    block: jumpBlock(state, p, group, id),
+    turns: jumpTurns(state, p, star, id, group),
+    cost: jumpCost(state, p, group, id),
+  }))
+  space = true
+  showSide = false
+  play('space')
+  fit()
+}
+
+function pickJumpOrder(action, id) {
+  const { ids, routes, camera } = jumpPicker
+  if (action === 'cancelJump' || action === 'editShips') {
+    if (action === 'cancelJump') jumpPicker = null
+    else jumpPicker.routes = null
+    space = 'orbit'
+    toast('')
+    if (routes) fit(false, camera)
+    else redraw()
+    return
+  }
+  const ready = readyAt(star)
+  if (routes) {
+    if (action !== 'destination' || !routes[id]) return
+    if (id === star) return toast('Choose a different system.')
+    if (routes[id].block) return toast(routes[id].block)
+    const group = ready.filter((q) => ids.has(q.id))
+    if (group.length !== ids.size) return toast('Choose ready ships.')
+    // Leave the same route and group available on undo as a regular chart order.
+    jumpPicker = null
+    ship = group[0].id
+    escorts = new Set(group.slice(1).map((q) => q.id))
+    planetId = siteId = contactId = null
+    star = id
+    showSide = true
+    return sendFleets(group)
+  }
+  if (action === 'jumpTo') return chooseDestination()
+  if (action === 'selectFleets') {
+    if (ids.size === ready.length) ids.clear()
+    else for (const q of ready) ids.add(q.id)
+  } else if (action === 'fleet' && ready.some((q) => q.id === id)) {
+    if (!ids.delete(id)) ids.add(id)
+  } else return
+  redraw()
+}
+
+function sendFleets(group) {
+  if (!group.length) return
+  const [first] = group
+  const origin = first.star
+  doOrder(
+    () => jumpGroup(state, player(), group, star),
+    'jump',
+    () => {
+      escorts.clear()
+      const ready = readyAt(origin)
+      const next = ready.find((q) => !jumpBlock(state, player(), [q], star)) ?? ready[0]
+      ship = next?.id ?? null
+      exhaustedFrom = next ? null : origin
+      beam(starPoint(origin), starPoint(star))
+      toast(first.transit ? group.length + ' in transit · ' + turnsText(first.transit.remaining) + ' left' : '')
+    },
+  )
+}
+
 function systemPanel() {
   let a = state.stars[star],
     p = player(),
@@ -1499,7 +1682,7 @@ function systemPanel() {
     friendly = here.filter((v) => !v.owner),
     enemies = here.filter((v) => v.owner),
     group = convoy(f),
-    ready = friendly.filter((q) => !q.spent && !q.moved)
+    ready = friendly.filter((q) => jumpReady(state, p, q))
   let home = a.worlds.some((i) => cities(state.worlds[i], 0).length)
   let status = starOwner(state, a)
   let label = !a.known
@@ -1512,7 +1695,10 @@ function systemPanel() {
           ? 'Contested'
           : faction(state.players[status]).name + ' territory'
   let travel = ''
-  if (f && f.star !== star) {
+  if (exhaustedFrom != null) {
+    travel = '<small>From ' + state.stars[exhaustedFrom].name + '</small>' +
+      btn('jump', 'No ready fleets', '', true)
+  } else if (group.length && f.star !== star) {
     const block = jumpBlock(state, p, group, star)
     const count = group.length === 1 ? '1 fleet' : group.length + ' fleets'
     travel =
@@ -1541,21 +1727,16 @@ function systemPanel() {
         : group.length + ' selected · Tap a destination star.') +
       '</p>'
   const routes =
-    f?.star === star && !f.spent && !f.moved && a.links.length
+    group.length && f.star === star && a.links.length
       ? '<div class="over">Linked systems</div>' +
         a.links
           .map((id) => {
             const dest = state.stars[id]
-            const name = dest.known
-              ? dest.name
-              : dest.kind === 'blackhole'
-                ? 'Black hole'
-                : 'Uncharted ' + (id + 1)
             return btn(
               'destination:' + id,
               icon(dest.kind === 'blackhole' ? 'portal' : 'star', 16) +
                 '<span class="grow">' +
-                name +
+                starName(dest) +
                 '</span><small>' +
                 turnsText(jumpTurns(state, p, star, id, group)) +
                 ' · ' +
@@ -1595,7 +1776,7 @@ function systemPanel() {
               ' HP · ' +
               (v.spent ? 'Resting' : v.moved ? 'Moved' : shipPower(p, v) + ' ATK'),
             selected ? 'active' : '',
-            v.spent || v.moved,
+            !ready.includes(v),
           )
         })
         .join('')
@@ -1625,10 +1806,10 @@ function systemPanel() {
       ? btn('goto:phase', icon('portal', 17) + 'Quantum research', 'cyan')
       : '<p>Unusual signals detected. Send a fleet through the event horizon to investigate.</p>'
   }
-  const name = a.known ? a.name : a.kind === 'blackhole' ? 'Black hole' : 'Uncharted ' + (a.id + 1)
+  const name = starName(a)
   return `<div class="side col"><div class="split"><div><div class="over">${label}</div><h2>${name}</h2></div>${cmd('hideSide', 'close', 'Close', 'flat sq')}</div>
-    ${state.size === 'hearth' ? '<p>This campaign ends when you control your homeworld.</p>' : !has(p, 'orbit') ? btn('tech:orbit', 'Research Spaceflight', 'cyan') : home ? btn('launch:' + a.id, icon('fleet', 18) + 'Launch fleet', 'mint') : ''}
     ${travel}
+    ${state.size === 'hearth' ? '<p>This campaign ends when you control your homeworld.</p>' : !has(p, 'orbit') ? btn('tech:orbit', 'Research Spaceflight', 'cyan') : home ? btn('launch:' + a.id, icon('fleet', 18) + 'Launch fleet', 'mint') : ''}
     ${state.size !== 'hearth' && a.known ? btn('system', icon('planet', 19) + ' Enter system', 'yellow') : ''}
     ${a.known && enemies.length ? '<div class="over warn">' + enemies.length + ' hostile fleet' + (enemies.length === 1 ? '' : 's') + '</div>' : ''}
     ${roster}
@@ -1675,6 +1856,7 @@ function close() {
   hud.inert = false
   page = ''
   popup.replaceChildren()
+  if (hasAmbient()) requestEffects()
 }
 
 function home() {
@@ -1759,12 +1941,13 @@ function fieldGuide() {
     <h3>Cross the ocean</h3><p>Light blue water next to land is Coast. Research Sailing, harvest any fish, then build a Harbor on your coast. Research Navigation to enter darker Ocean tiles. All frozen water is walkable. Step onto your active Harbor to board an unarmed raft. Upgrade it to a ranged Scout ship, melee Rammer or armored Battleship after researching the corresponding hull. Scouts outrange Rammers, Rammers break Battleships, and Battleships outrange Scouts. A refit lets you move immediately. Battleships deal 3 splash damage to enemies around the target. Landing restores the original passenger.</p>
     <h3>Diplomacy</h3><p>Open Empire → Rivals to make peace with a known tribe or end a treaty. You can change each treaty once per turn. Embassies earn two crowns per turn, doubled during peace.</p>
     <h3>Espionage</h3><p>Move a Spy beside a rival city and tap the city to raid it. The spy is lost. Take up to 18 crowns and raise up to two dissidents who act next turn. Only ending a move on a spy’s tile reveals it. Cyber Warfare lets you sabotage a city, steal, raise dissidents, intercept maps or jam defenders. Target each city once per turn. Each extra mission adds 4 crowns to the price until next turn. Encryption blocks remote missions. You can still send a spy.</p>
-    <h3>Build an economy</h3><p>Usable resources glow even while you save up crowns. Harvest fruit, fish or wildlife. Research Mining to build mines on mountains with Crystal deposits. Farm wheat and log forests. With Forestry, chop a bare forest for 1 crown. Connect a city to your original capital for 1 population at each end. Friendly harbors link across up to ${harborRange} water moves. Ocean crossings require Navigation. A harbor must touch a city or its road network. Each city can have one of each processor and one market. Place windmills by farms, sawmills by lumber mills, and forges by mines. Markets earn a crown per adjacent processing level. Temples gain 100 points every three turns up to level five. Growth raises income. Pick a bonus each time a city grows. Choose income or scouting at level 2, five crowns or city walls at level 3, and a second ring or three population at level 4. From level 5 on, take a Garden for income and 250 points or summon a Giant. Starred lineages have a unique guardian instead. Crowns pay for research, construction, troops and fleets. Tap the crown counter to review income.</p>
+    <h3>Build an economy</h3><p>Usable resources glow even while you save up crowns. Harvest fruit, fish or wildlife. Research Mining to build mines on mountains with Crystal deposits. Farm wheat and log forests. With Forestry, chop a bare forest for 1 crown. Connect a city to your original capital for 1 population at each end. Select your capital to trace all routes. Dashes mark sea crossings. Friendly harbors link across up to ${harborRange} water moves. Ocean crossings require Navigation. A harbor must touch a city or its road network. Each city can have one of each processor and one market. Place windmills by farms, sawmills by lumber mills, and forges by mines. Markets earn a crown per adjacent processing level. Temples gain 100 points every three turns up to level five. Growth raises income. Pick a bonus each time a city grows. Choose income or scouting at level 2, five crowns or city walls at level 3, and a second ring or three population at level 4. From level 5 on, take a Garden for income and 250 points or summon a Giant. Starred lineages have a unique guardian instead. Crowns pay for research, construction, troops and fleets. Tap the crown counter to review income.</p>
     <h3>Lineage powers</h3><p>Tap one of your units or cities and choose the sparkling action. Each civilization combines a special power with a permanent tradition. Starred lineages have a separate research branch. Select resources and terrain for their special actions.</p>
-    <h3>Reach the stars</h3><p>In multi-world campaigns, research Spaceflight and launch at a city. Zoom out or press O for System. Zoom out again or press G for Galaxy. On the star chart tap fleets to group them or choose Select all. Choose a linked destination, check the travel time and send the group. Warp drives allow direct jumps. Long trips take multiple turns. Each fleet uses 1 fuel per travel turn, paid at departure. Local flight is free. Each planet with an active city produces 1 fuel per turn.</p>
+    <h3>Reach the stars</h3><p>Research Spaceflight and launch at a city. Zoom out or press O for System. Choose Select ships, tap ready ships or Select all, then choose Jump to new system. Tap a highlighted star to send the group. For one ship, tap Jump on its card.</p>
+    <p>Zoom out again or press G for Galaxy. Pick a source and destination. Tap Send 1 fleet repeatedly to send more ships along that route. Warp drives allow direct jumps. Each fleet uses 1 fuel per travel turn, paid at departure. Local flight is free. Each planet with an active city produces 1 fuel per turn.</p>
     <p>Tap a planet to launch a fleet. Use the crosshair on a fleet card to zoom in or fit the system. Select a fleet and tap anywhere in the shaded area to fly. Flight range ends when you reach an enemy ship’s patrol area or enter range of a defense. Select a planet and choose Approach or Enter orbit. Planets move at the end of each turn and carry fleets in their orbit. Tap an enemy ship to attack from up to two sectors away. Adjacent enemies return fire and block landings. Gold dots show loaded ships.</p>
     <h3>Fleet orders</h3><p>The Swift lander costs 45 crowns and evades about two in three planetary shots. It carries one troop and cannot strike. The Star cruiser costs 100 and can strike for 16 damage. Both can fly and then take one action.</p>
-    <p>With ships in orbit, open the surface and select Strike or Land. Tap successive red targets or green landing sites. Each order uses one ship. The counters show how many ships can still carry out each order. Switch orders at any time or tap Done. Reload in friendly orbit. Star gates allow reloading anywhere.</p>
+    <p>With ships in orbit, open the surface and select Strike or Land. Tap successive red targets or green landing sites. Each order uses one ship. Landings deploy a troop. Capture a village or city to gain territory. Switch orders at any time or tap Done. Reload in friendly orbit. Star gates allow reloading anywhere.</p>
     <p>Each city’s orbital drones fire once per turn for 4 damage, on entry or at a ship still in orbit. Fire a Sky lance for 8 damage up to one sector past the ring. Force fields unlock the Aegis shield. It halves strike damage to your troops inside the city’s borders and cuts disruption from two turns to one. A disabled city loses its protection. Capturing a city transfers its defenses.</p>
     <h3>System sites</h3><p>Build a Dyson sphere for 3 fuel per turn and one extra sector of local flight, a gate bastion to hit incoming fleets for 8 damage or a mine for 3 crowns and 2 fuel per turn. A fleet in orbit can mine an uninhabited planet until settlement. Tap an enemy station and choose Approach to bring a ship close enough to capture it.</p>
     <p>Strip mine within one sector of an asteroid for 4 fuel, 10 hull repairs and 8 off the next local launch. Reach a megastructure and spend the next turn salvaging it for 24 crowns. Black holes have no landing sites. Send a fleet through one to investigate.</p>
@@ -1996,6 +2179,10 @@ function setupAction(a, arg, more) {
     case 'toggle':
       prefs[arg] = !prefs[arg]
       configure(prefs)
+      if (arg === 'reduced' && !onTitle) {
+        fx.clearRect(0, 0, width, height)
+        draw()
+      }
       document.body.classList.toggle('reduce', prefs.reduced)
       save()
       if (onTitle) preferences()
@@ -2109,12 +2296,19 @@ function rewardPanel() {
       .join('')}</div></div>`,
   )
 }
-function showExpedition(w, t, route, seen, done) {
+function showExpedition(w, t, route, seen, done, vaultUnits) {
   if (worldId !== w.id || space) visit(w.id)
   const frames = prefs.reduced ? [] : scoutFrames(state, w, t, route, seen)
+  if (vaultUnits && !prefs.reduced) {
+    // Keep the prize unit or a scout's new territory hidden until the gem opens.
+    const before = frames[0]?.before ?? { ...state, worlds: state.worlds.slice() }
+    if (!frames.length) before.worlds[w.id] = { ...w, units: vaultUnits }
+    frames.unshift({ kind: 'vault', owner: 0, before, to: t, duration: 740, impact: 1 })
+  }
   if (frames.length && !onScreen(t)) center(t)
   replay(frames, () => {
-    if (!onScreen(w.tiles[route.at(-1)])) center(w.tiles[route.at(-1)])
+    const end = w.tiles[route.at(-1)]
+    if (end && !onScreen(end)) center(end)
     redraw()
     done()
   })
@@ -2833,7 +3027,7 @@ function outcome() {
     btn('home', 'Main menu') + btn('new', 'New game', 'yellow'),
   )
 }
-function doOrder(fn, sound = 'tap', onSuccess = () => {}) {
+function doOrder(fn, sound = 'tap', onSuccess = () => {}, levels) {
   let before = serialize(state)
   const previousAge = player().age
   if (!fn()) {
@@ -2843,7 +3037,8 @@ function doOrder(fn, sound = 'tap', onSuccess = () => {}) {
   autoAnim = null
   undoStack.push({
     before,
-    camera: { width, height, position: { x: view.x, y: view.y, k: view.k, base: view.base } },
+    camera: camera(),
+    escorts: [...escorts],
     landing,
     bombing,
     worldId,
@@ -2859,18 +3054,26 @@ function doOrder(fn, sound = 'tap', onSuccess = () => {}) {
   })
   if (undoStack.length > 12) undoStack.shift()
   if (page !== 'tech') close()
+  const grew = !space && (levels || state.rewards.length) && showGrowth(world(), levels)
   if (player().age > previousAge && prefs.music) theme(player().age)
-  else play(sound)
+  else if (!grew) play(sound)
   window.webkit?.messageHandlers?.tap?.postMessage(1)
   onSuccess()
   checkEnd(state)
   redraw()
   save()
   if (state.outcome) outcome()
-  else if (state.rewards.length) rewardPanel()
+  else if (state.rewards.length && grew && !prefs.reduced) {
+    busy = true
+    setTimeout(() => {
+      busy = false
+      rewardPanel()
+    }, growthDuration)
+  } else if (state.rewards.length) rewardPanel()
   return true
 }
 function clearEffects() {
+  growth.clear()
   autoAnim = null
   links = []
   moveAnim = null
@@ -2881,6 +3084,8 @@ function clearEffects() {
   fx.clearRect(0, 0, width, height)
 }
 function visit(id, tile, selectUnit = false) {
+  escorts.clear()
+  exhaustedFrom = null
   close()
   clearEffects()
   space = false
@@ -2902,11 +3107,12 @@ function localShip(id, preferred) {
 }
 function focusStar(id) {
   star = id
+  exhaustedFrom = null
   showSide = true
   play('tap')
-  if (!fleet() || fleet().spent || fleet().moved) {
+  if (!jumpReady(state, player(), fleet())) {
     escorts.clear()
-    ship = fleetAt(state, star).find((v) => !v.owner && !v.spent && !v.moved)?.id ?? null
+    ship = readyAt(star)[0]?.id ?? null
   }
   const [x, y] = starPoint(star)
   const phone = width <= 600
@@ -2918,6 +3124,7 @@ function focusStar(id) {
 }
 function chart(id) {
   escorts.clear()
+  exhaustedFrom = null
   if (state.size === 'hearth') return
   close()
   clearEffects()
@@ -2925,12 +3132,15 @@ function chart(id) {
   star = id ?? world().star
   showSide = true
   chosen = landing = bombing = contactId = siteId = planetId = null
-  ship = localShip(star, ship)
+  const ready = readyAt(star)
+  ship = (ready.find((q) => q.id === ship) ?? ready[0])?.id ?? null
   fit()
 }
 function enterSystem(id, focus, preferred) {
   if (state.size === 'hearth') return chart(id)
   if (!state.stars[id]?.known) return toast('Send a fleet to survey this star first.')
+  escorts.clear()
+  exhaustedFrom = null
   close()
   clearEffects()
   space = 'orbit'
@@ -3187,6 +3397,7 @@ function selectTile(index) {
 function finishTurn() {
   if (state.outcome || state.rewards.length || busy) return
   busy = true
+  exhaustedFrom = null
   close()
   clearEffects()
   undoStack = []
@@ -3242,14 +3453,15 @@ function finishTurn() {
 function act(action) {
   cycling = false
   if (action === 'dismissContacts') return dismissContacts()
-  if (sequence && (action === 'skip' || (action === 'undo' && sequence.frame.kind === 'scout'))) {
-    finishReplay()
+  if (sequence && (action === 'skip' || (action === 'undo' && ['vault', 'scout'].includes(sequence.frame.kind)))) {
+    finishReplay(true)
     if (action === 'skip' || page) return
   }
   if (busy) return
   if (pointers.size) cancelGesture()
   let [a, arg, more] = action.split(':'),
     i = Number(arg)
+  if (jumpPicker && !['plus', 'minus', 'fit'].includes(a)) return pickJumpOrder(a, i)
   if (page === 'reward') {
     if (a === 'reward') takeReward(arg)
     return
@@ -3290,7 +3502,6 @@ function act(action) {
       )
       break
     case 'undo': {
-      escorts.clear()
       let last = undoStack.pop()
       if (!last) break
       close()
@@ -3305,6 +3516,9 @@ function act(action) {
       space = last.space
       star = last.star
       ship = last.ship
+      escorts = new Set(last.escorts)
+      exhaustedFrom = null
+      if (space === true) showSide = true
       focusWorld = last.focusWorld
       planetId = last.planetId
       contactId = last.contactId
@@ -3437,11 +3651,13 @@ function act(action) {
           burst(point(t), arg === 'gather' ? '+ Population' : workName(t))
           if (holder.city.level > old) toast(holder.city.name + ' reached level ' + holder.city.level + '!')
         },
+        industryLevels(w),
       )
       break
     }
     case 'explore': {
       const seen = w.tiles.map((a) => a.seen)
+      const units = w.units.slice()
       let prize
       doOrder(
         () => (prize = explore(state, w, p, u)),
@@ -3453,12 +3669,10 @@ function act(action) {
               : prize.kind === 'sword'
                 ? 'Free ' + prize.name
                 : prize.name
-          const reveal = () => toast('Vault · ' + label)
-          if (prize.route.length) showExpedition(w, t, prize.route, seen, reveal)
-          else {
-            burst(point(w.tiles[prize.tile]), prize.name, '#ffda7e')
-            reveal()
-          }
+          showExpedition(w, t, prize.route, seen, () => {
+            if (!prize.route.length) burst(point(w.tiles[prize.tile]), prize.name, '#ffda7e')
+            toast('Vault · ' + label)
+          }, units)
         },
       )
       break
@@ -3472,6 +3686,7 @@ function act(action) {
           if (!state.events.some((e) => e.id > reported && ['conquest', 'elimination'].includes(e.kind)))
             toast(t.city.name + ' joins your empire.')
         },
+        industryLevels(w),
       )
       break
     case 'town':
@@ -3579,6 +3794,7 @@ function act(action) {
           if (moves.length && !prefs.reduced) autoAnim = { moves, start: performance.now() }
           toast(review.summary())
         },
+        !space && industryLevels(w),
       )
       break
     }
@@ -3703,10 +3919,27 @@ function act(action) {
           () => toast('Mining outpost · +3 crowns and +2 fuel per turn'),
         )
       break
+    case 'chooseShips':
+    case 'jumpTo': {
+      if (space !== 'orbit' || state.stars.length < 2) break
+      const ready = readyAt(star)
+      if (!ready.length) break
+      const selected = ready.find((q) => q.id === activeShip())
+      if (a === 'jumpTo' && !selected) break
+      clearEffects()
+      dismissBrief()
+      dismissContacts()
+      toast('')
+      jumpPicker = { ids: new Set(selected ? [selected.id] : []) }
+      if (a === 'jumpTo') chooseDestination()
+      else redraw()
+      break
+    }
     case 'selectFleets': {
-      const ready = fleetAt(state, star).filter((q) => !q.owner && !q.spent && !q.moved)
+      const ready = readyAt(star)
       if (space !== true || !ready.length) break
-      const all = ready.every((q) => convoy(f).includes(q))
+      exhaustedFrom = null
+      const all = f?.star === star && convoy(f).length === ready.length
       ship = ready[0].id
       escorts = new Set(all ? [] : ready.slice(1).map((v) => v.id))
       redraw()
@@ -3730,7 +3963,9 @@ function act(action) {
     case 'fleet': {
       const q = fleetAt(state, star).find((q) => !q.owner && q.id === i)
       if (!q) break
-      if (space === true && f?.star === star && !f.moved && !f.spent && !q.moved && !q.spent) {
+      if (space === true && !jumpReady(state, p, q)) break
+      exhaustedFrom = null
+      if (space === true && f?.star === star && jumpReady(state, p, f)) {
         if (ship === i && escorts.size) {
           ship = escorts.values().next().value
           escorts.delete(ship)
@@ -3856,7 +4091,8 @@ function act(action) {
     }
     case 'fleetNext': {
       escorts.clear()
-      let list = state.fleets.filter((b) => !b.owner && !b.spent)
+      exhaustedFrom = null
+      const list = state.fleets.filter((b) => space === true ? jumpReady(state, p, b) : !b.owner && !b.spent)
       let next = list.find((a) => a.id > ship) ?? list[0]
       if (!next) {
         toast('No fleets ready.')
@@ -3873,28 +4109,9 @@ function act(action) {
       draw()
       break
     }
-    case 'jump': {
-      if (!f || space !== true) break
-      const group = convoy(f)
-      const origin = f.star
-      doOrder(
-        () => jumpGroup(state, p, group, star),
-        'jump',
-        () => {
-          escorts.clear()
-          if (f.transit) {
-            ship = null
-            beam(starPoint(origin), starPoint(star))
-            toast(group.length + ' in transit · ' + turnsText(f.transit.remaining) + ' left')
-          } else {
-            const survivor = group.find((q) => q.hp)
-            enterSystem(star, undefined, survivor?.id)
-            for (const q of group) if (!q.hp) burst(systemLocation(q), 'Lost', '#ff8175')
-          }
-        },
-      )
+    case 'jump':
+      if (space === true) sendFleets(convoy(f))
       break
-    }
     case 'duel': {
       if (!f || space !== 'orbit') break
       const rival = state.fleets.find((q) => q.id === i)
@@ -3944,14 +4161,23 @@ function mapTap(x, y) {
     return
   }
   if (space) {
-    let hit = state.stars.find((q) => {
-      let [u, v] = starPoint(q.id)
-      return Math.hypot(u - x, v - y) < 29 || (Math.abs(u - x) < 31 && Math.abs(v - y + 34) < 13)
-    })
+    let hit,
+      nearest = Infinity
+    for (const q of state.stars) {
+      const [u, v] = starPoint(q.id)
+      const d = Math.hypot(u - x, v - y)
+      const label = Math.abs(u - x) < 34 && Math.abs(v - y + 32) < 13
+      const cost = view.jumpLabels?.has(q.id) && Math.abs(u - x) < 34 && Math.abs(v - y + 52) < 11
+      if ((d < 29 || label || cost) && d < nearest) {
+        hit = q
+        nearest = d
+      }
+    }
     if (hit) {
+      if (jumpPicker) return act('destination:' + hit.id)
       if (hit.id === star && showSide && hit.known && state.size !== 'hearth') return enterSystem(star)
       focusStar(hit.id)
-    } else {
+    } else if (!jumpPicker) {
       showSide = false
       drawHUD()
     }
@@ -4022,7 +4248,7 @@ function surfacePick(x, y) {
 }
 const pointers = new Map()
 const holdTime = 400
-let endPress, endHeld = false
+let endPress, suppressClick = false
 let drag = false,
   span = 0,
   holdTimer
@@ -4205,12 +4431,14 @@ function cancelEndPress() {
 }
 document.addEventListener('pointerdown', e => {
   cancelEndPress()
-  endHeld = false
+  // WebKit can retarget the click to a button drawn by the map's pointerup.
+  suppressClick = e.target === scene
+  if (suppressClick) return
   const button = e.target.closest('button')
   if (e.button !== 0 || e.isPrimary === false || button?.dataset.a !== 'end' || button.disabled) return
   const timer = setTimeout(() => {
     if (!button.isConnected || busy || page || onTitle) return
-    endHeld = true
+    suppressClick = true
     play('tap')
     nextMover()
   }, holdTime)
@@ -4227,8 +4455,8 @@ document.addEventListener('contextmenu', e => {
   if (e.target.closest('.finish')) e.preventDefault()
 })
 document.addEventListener('click', (e) => {
-  if (endHeld && e.detail !== 0) {
-    endHeld = false
+  if (suppressClick && e.detail !== 0) {
+    suppressClick = false
     return
   }
   enableSound()
@@ -4250,10 +4478,11 @@ document.addEventListener('keydown', (e) => {
   enableSound()
   if (sequence && (e.key === 'Escape' || e.key === ' ')) {
     e.preventDefault()
-    return finishReplay()
+    return finishReplay(true)
   }
   if (e.key === 'Escape') {
-    if (page) act({ new: 'picker', picker: 'modes' }[page] || 'close')
+    if (jumpPicker) act(jumpPicker.routes ? 'editShips' : 'cancelJump')
+    else if (page) act({ new: 'picker', picker: 'modes' }[page] || 'close')
     else if (!onTitle)
       act(
         landing || bombing

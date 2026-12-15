@@ -11,7 +11,9 @@ function mixer() {
   const noop = () => {}
   const param = () => ({
     setValueAtTime: noop,
-    exponentialRampToValueAtTime: noop,
+    exponentialRampToValueAtTime(value) {
+      this.target = value
+    },
     setTargetAtTime: (value) => fades.push(value),
   })
   const source = () => {
@@ -75,6 +77,7 @@ test('era phrases and field effects play independently and never loop', () => {
     'tap',
     'turn',
     'build',
+    'grow',
     'coin',
     'tech',
     'victory',
@@ -106,6 +109,21 @@ test('era phrases and field effects play independently and never loop', () => {
     const phrase = voices.splice(0)
     assert(phrase.length && phrase.every((v) => v.endTime > v.startTime && v.endTime < 6), age)
   }
+})
+
+test('growth climbs with the level, including high markets, and follows the effects setting', () => {
+  const { scope, voices } = mixer()
+  scope.enableSound()
+  let previous = 0
+  for (const level of [1, 2, 3, 4, 5, 6, 7, 8, 14]) {
+    scope.play('grow', level)
+    const highest = Math.max(...voices.splice(0).map((v) => v.frequency.target).filter(Number.isFinite))
+    assert(level > 8 ? highest === previous : highest > previous)
+    previous = highest
+  }
+  scope.configure({ effects: false, music: true })
+  scope.play('grow', 5)
+  assert.equal(voices.length, 0)
 })
 
 test('first contact plays one distinct greeting per lineage and respects music settings', () => {

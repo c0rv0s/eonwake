@@ -27,6 +27,7 @@ import {
   defenseRange,
   canFire,
   fleetAt,
+  jumpReady,
   shipPower,
   cities,
   has,
@@ -807,6 +808,12 @@ export function paintSystem(c, s, v, starId, shipId, planetId, enemyId, siteId =
     const [x, y] = systemPoint(v, pointForFleet(f))
     const r = hullSize(v)
     obstacles.push({ x, y, r: r + 4 })
+    const selected = v.jumpPicker?.ids.has(f.id)
+    if (v.jumpPicker) {
+      c.save()
+      if (!jumpReady(s, p, f)) c.globalAlpha = 0.28
+      else disc(c, x, y, r + 3, selected ? '#ffcf5833' : null, selected ? gold : ready, selected ? 2.5 : 1)
+    }
     shipToken(
       c,
       x,
@@ -814,11 +821,12 @@ export function paintSystem(c, s, v, starId, shipId, planetId, enemyId, siteId =
       r,
       f,
       s.players[f.owner],
-      f === active,
+      selected || f === active,
       !!(active && f.owner && canDuel(s, p, active, f)),
       enemyId === f.id,
       heading(f),
     )
+    if (v.jumpPicker) c.restore()
   }
   placeNames(c, v, names, obstacles)
   c.restore()
@@ -852,6 +860,7 @@ export function pickSystem(s, v, starId, shipId, x, y) {
   const size = Math.max(0.55, Math.min(1.65, v.k))
   for (const f of fleets)
     consider(map.nodes[f.node], Math.max(15, hullSize(v) * 1.1), (f.owner ? 'contact:' : 'fleet:') + f.id)
+  if (v.jumpPicker) return closest?.order ?? ''
   for (const body of map.planets) consider(body, Math.max(16, 20 * size), 'planet:' + body.id + ':map')
   for (const site of orbitSites(s, starId))
     consider(site, Math.max(15, (site.id ? 18 : sunRadius) * size), 'site:' + site.id)
@@ -1041,6 +1050,8 @@ export function systemControls(s, id, ship, planetId, contact, button, price, si
     stat('attack', shipPower(p, f)) +
     stat('rocket', f.cargo ? '1 troop' : 'Empty')
   if (!f.spent) {
+    if (s.stars.length > 1 && jumpReady(s, p, f))
+      actions += button('jumpTo', icon('galaxy', 17) + 'Jump', 'yellow', false, 'Jump to new system')
     if (adjacent && f.cargo) {
       const land = canLand(s, p, f, adjacent)
       actions += button(

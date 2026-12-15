@@ -19,19 +19,19 @@ function campaign() {
 test('free flight follows the highlighted route, never crossing a fleet or a solid body', () => {
   const { s, p, f, map } = campaign()
   p.fuel = 0
-  f.node = map.nodes.find((n) => n.q === -6 && n.r === 5).id
+  f.node = map.nodes.find((n) => n.q === -9 && n.r === 5).id
   const go = E.orbitMoves(s, p, f)
   assert(go.length > 40)
   const far = map.nodes.find((n) => n.q === -2 && n.r === 5)
   const direct = E.flightPath(s, p, f, far.id)
-  assert.equal(direct.length, 5)
+  assert.equal(direct.length, 8)
   assert(E.launch(s, p, 0, true))
   const other = s.fleets.at(-1)
   other.node = direct[1].id
   assert(!E.fly(s, p, f, far.id))
-  const target = direct[3]
+  const target = direct[6]
   const path = E.flightPath(s, p, f, target.id)
-  assert.equal(path.length, 5)
+  assert.equal(path.length, 8)
   for (const [i, n] of path.entries()) {
     assert(!n.solid && n.id !== other.node)
     if (i) assert(path[i - 1].links.includes(n.id))
@@ -259,13 +259,15 @@ test('ship classes have separate deployment, armament, travel time and research 
   lander.spent = false
   assert(E.canLand(s, p, lander, s.worlds[0]))
   assert(!E.canStrike(s, p, lander, s.worlds[0]))
-  assert(E.orbitSpeed(s, p, 0, lander) > E.orbitSpeed(s, p, 0, f))
+  assert.equal(E.orbitSpeed(s, p, 0, lander), 11)
+  assert.equal(E.orbitSpeed(s, p, 0, f), 7)
   assert(E.shipPower(p, f) > E.shipPower(p, lander))
   p.quantum = true
   p.tech.push('fold')
   assert(E.launch(s, p, 0, false, 0, 'hexeract'))
   const h = s.fleets.at(-1)
   h.spent = false
+  assert.equal(E.orbitSpeed(s, p, 0, h), 9)
   assert.equal(p.gold, startGold - 245)
   assert(h.hp > f.hp && f.hp > lander.hp)
   assert(E.strikeDamage(p, h) > E.strikeDamage(p, f))

@@ -27,7 +27,6 @@ export function createOrbits({
   unitAt,
   visibleUnitAt,
   recruit,
-  capital,
   choose,
   distance,
   distStar,
@@ -46,6 +45,7 @@ export function createOrbits({
   const onWorld = (s, w, t) => !!w && s.worlds[w.id] === w && !!t && w.tiles[t.i] === t
   const active = (s, p, f) =>
     !!f && !f.transit && f.owner === p.id && !f.spent && f.hp > 0 && s.fleets.includes(f)
+  const jumpReady = (s, p, f) => active(s, p, f) && !f.moved
   const base = (w, p) => w.tiles.some((t) => t.city?.owner === p.id && !t.city.offline)
   const nodeOf = (s, f) => orbitalMap(s, f.star).nodes[f.node]
   const close = (s, f, w) =>
@@ -329,6 +329,10 @@ export function createOrbits({
   function jumpCost(s, p, group, id) {
     return group.length ? jumpTurns(s, p, group[0].star, id, group) * group.length : 0
   }
+  function hasJumpRoute(s, p, group, id) {
+    const from = group[0]?.star
+    return from != null && id !== from && (dimensional(group) || has(p, 'warp') || s.stars[from].links.includes(id))
+  }
   function jumpBlock(s, p, group, id) {
     const from = group[0]?.star
     if (
@@ -339,10 +343,10 @@ export function createOrbits({
       id === from ||
       !group.length ||
       new Set(group).size !== group.length ||
-      group.some((f) => !active(s, p, f) || f.moved || f.star !== from)
+      group.some((f) => !jumpReady(s, p, f) || f.star !== from)
     )
       return 'Select ready fleets'
-    if (!dimensional(group) && !has(p, 'warp') && !s.stars[from].links.includes(id)) return 'No direct route'
+    if (!hasJumpRoute(s, p, group, id)) return 'No direct route'
     const cost = jumpCost(s, p, group, id)
     if (p.fuel < cost) return 'Need ' + cost + ' fuel · Have ' + p.fuel
     if (free(s, id).filter((n) => n.world == null && !n.barren).length < group.length)
@@ -547,19 +551,14 @@ export function createOrbits({
   function dropSites(w, p) {
     // Favor an open plain. A dense world must remain conquerable, so use a
     // platform on an empty water tile if there is no land left.
-    const founding = p && !cities(w, p.id).length
     const vacant = w.tiles.filter(
       (t) => !t.city && !t.site && !t.work && !(p ? visibleUnitAt(w, p, t) : unitAt(w, t)),
     )
-    // On a fully claimed planet a landing deploys infantry without
-    // establishing a base. The player must capture a city instead.
-    const empty = founding ? vacant.filter((t) => !influence(w, t)) : vacant
-    const options = empty.length ? empty : vacant.filter((t) => t.type !== 'water')
+    const land = vacant.filter((t) => t.type !== 'water')
+    const options = land.length ? land : vacant
     const open = options.filter((t) => !around(w, t).some((a) => a.city))
     const dry = open.filter((t) => t.type === 'plain')
-    if (dry.length) return dry
-    const solid = open.filter((t) => t.type !== 'water')
-    return solid.length ? solid : open.length ? open : options
+    return dry.length ? dry : open.length ? open : options
   }
   function canLand(s, p, f, w) {
     return active(s, p, f) && f.cargo > 0 && close(s, f, w) && !danger(s, f) && dropSites(w, p).length > 0
@@ -573,11 +572,7 @@ export function createOrbits({
         logEvent(s, 'Spy revealed on ' + w.name + '. Cargo retained. Choose another landing site.', w.id)
       return true
     }
-    if (!cities(w, p.id).length && !influence(w, t)) {
-      delete w.mineOwner
-      capital(w, p, t, w.name + ' Base')
-      syncTrade(s, w)
-    } else if (t.type === 'water') {
+    if (t.type === 'water') {
       Object.assign(t, { type: 'plain', res: null })
       syncTrade(s, w)
     }
@@ -1066,6 +1061,8 @@ export function createOrbits({
     resupply,
     launch,
     jump,
+    jumpReady,
+    hasJumpRoute,
     jumpTurns,
     jumpBlock,
     jumpGroup,

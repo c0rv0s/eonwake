@@ -230,8 +230,8 @@ test('orbital combat, jumping, surface invasion, and first contact', () => {
   assert(approach && E.fly(s, p, f, approach.id))
   const beachhead = E.dropSites(planet, p)[0]
   assert(E.land(s, p, f, planet, beachhead))
-  assert.equal(E.cities(planet, 0).length, 1)
-  assert.equal(beachhead.city.owner, p.id)
+  assert.equal(E.cities(planet, 0).length, 0)
+  assert(!beachhead.city)
   assert.equal(E.unitAt(planet, beachhead).owner, p.id)
   assert(s.fleets.includes(f) && f.spent && f.cargo === 0)
   valid(s)
@@ -255,7 +255,8 @@ test('a developed planet always retains a viable drop site', () => {
   assert.equal(site.type, 'water')
   assert(E.land(s, p, f, w, site))
   assert.equal(site.type, 'plain')
-  assert.equal(site.city.owner, p.id)
+  assert(!site.city)
+  assert.equal(E.unitAt(w, site).owner, p.id)
   assert.equal(f.cargo, 0)
 })
 test('first incoming fleet in an isolated system comes from an independently developing rival', () => {

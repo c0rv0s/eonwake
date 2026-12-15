@@ -2594,6 +2594,92 @@ html,
 .targeting .orbitalBar button {
   flex: 1;
 }
+.jumpHeader {
+  justify-content: center;
+}
+.jumpHeader .pill {
+  padding: 4px 5px 4px 16px;
+  gap: 16px;
+}
+.jumpOrders {
+  width: max-content;
+  min-width: min(320px, 100% - var(--l) - var(--r));
+  max-width: min(680px, 100% - var(--l) - var(--r));
+  padding: 8px 10px 12px;
+  animation: none;
+}
+.jumpList {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 3px 0;
+}
+.jumpShips {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(145px, 48%), 1fr));
+  width: min(644px, 100vw - var(--l) - var(--r) - 22px);
+  max-height: min(185px, 42vh - 76px);
+  overflow: auto;
+}
+.jumpShips button {
+  padding-inline: 4px;
+}
+@media (max-width: 359px) {
+  .jumpShips button {
+    font-size: 12px;
+  }
+}
+.jumpList button {
+  flex: 1 0 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 50px;
+}
+.jumpList span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.jumpOrders .split {
+  margin-bottom: 4px;
+}
+.jumpOrders .row .yellow {
+  flex-grow: 2;
+}
+@media (min-width: 601px) and (max-height: 500px) {
+  .jumpTargets {
+    left: auto;
+    right: var(--r);
+    transform: none;
+    width: 222px;
+    min-width: 0;
+    max-height: calc(100% - var(--top) - var(--bottom) - 56px);
+  }
+  .jumpTargets .jumpList {
+    flex-direction: column;
+    max-height: calc(100vh - var(--top) - var(--bottom) - 125px);
+  }
+  .jumpShips {
+    max-height: max(60px, 40vh - 76px);
+  }
+}
+@media (max-width: 600px) {
+  .side:has([data-a="jump"]) {
+    height: 39vh;
+  }
+  #hud:not([inert]) .side:has([data-a="jump"]) {
+    z-index: 6;
+  }
+  #hud:has(.side [data-a="jump"]) + #alerts .multiple .encounters {
+    max-height: clamp(46px, 61vh - var(--top) - var(--bottom) - 250px, 138px);
+  }
+}
+@media (min-width: 601px) and (max-width: 1024px) {
+  #hud:has(.side [data-a="jump"]) + #alerts {
+    left: var(--l);
+    transform: none;
+  }
+}
 .shipChoice {
   width: 100%;
   text-align: left;
@@ -3696,7 +3782,7 @@ const shipClasses = {
     cost: 45,
     hp: 20,
     attack: 6,
-    move: 6,
+    move: 11,
     strike: 0,
     desc: 'Delivers one troop. Evades two out of three planetary shots on average. No orbital strike.',
   },
@@ -3705,7 +3791,7 @@ const shipClasses = {
     cost: 100,
     hp: 48,
     attack: 16,
-    move: 4,
+    move: 7,
     strike: 16,
     desc: 'Armored warship. Strike a surface target or land one troop.',
   },
@@ -3714,7 +3800,7 @@ const shipClasses = {
     cost: 200,
     hp: 96,
     attack: 32,
-    move: 5,
+    move: 9,
     strike: 32,
     desc: 'Six-dimensional dreadnought. Jumps anywhere in one turn, absorbs 4 duel damage and carries one troop.',
   },
@@ -4587,7 +4673,6 @@ function createOrbits({
   unitAt,
   visibleUnitAt,
   recruit,
-  capital,
   choose,
   distance,
   distStar,
@@ -4606,6 +4691,7 @@ function createOrbits({
   const onWorld = (s, w, t) => !!w && s.worlds[w.id] === w && !!t && w.tiles[t.i] === t
   const active = (s, p, f) =>
     !!f && !f.transit && f.owner === p.id && !f.spent && f.hp > 0 && s.fleets.includes(f)
+  const jumpReady = (s, p, f) => active(s, p, f) && !f.moved
   const base = (w, p) => w.tiles.some((t) => t.city?.owner === p.id && !t.city.offline)
   const nodeOf = (s, f) => orbitalMap(s, f.star).nodes[f.node]
   const close = (s, f, w) =>
@@ -4889,6 +4975,10 @@ function createOrbits({
   function jumpCost(s, p, group, id) {
     return group.length ? jumpTurns(s, p, group[0].star, id, group) * group.length : 0
   }
+  function hasJumpRoute(s, p, group, id) {
+    const from = group[0]?.star
+    return from != null && id !== from && (dimensional(group) || has(p, 'warp') || s.stars[from].links.includes(id))
+  }
   function jumpBlock(s, p, group, id) {
     const from = group[0]?.star
     if (
@@ -4899,10 +4989,10 @@ function createOrbits({
       id === from ||
       !group.length ||
       new Set(group).size !== group.length ||
-      group.some((f) => !active(s, p, f) || f.moved || f.star !== from)
+      group.some((f) => !jumpReady(s, p, f) || f.star !== from)
     )
       return 'Select ready fleets'
-    if (!dimensional(group) && !has(p, 'warp') && !s.stars[from].links.includes(id)) return 'No direct route'
+    if (!hasJumpRoute(s, p, group, id)) return 'No direct route'
     const cost = jumpCost(s, p, group, id)
     if (p.fuel < cost) return 'Need ' + cost + ' fuel · Have ' + p.fuel
     if (free(s, id).filter((n) => n.world == null && !n.barren).length < group.length)
@@ -5107,19 +5197,14 @@ function createOrbits({
   function dropSites(w, p) {
     // Favor an open plain. A dense world must remain conquerable, so use a
     // platform on an empty water tile if there is no land left.
-    const founding = p && !cities(w, p.id).length
     const vacant = w.tiles.filter(
       (t) => !t.city && !t.site && !t.work && !(p ? visibleUnitAt(w, p, t) : unitAt(w, t)),
     )
-    // On a fully claimed planet a landing deploys infantry without
-    // establishing a base. The player must capture a city instead.
-    const empty = founding ? vacant.filter((t) => !influence(w, t)) : vacant
-    const options = empty.length ? empty : vacant.filter((t) => t.type !== 'water')
+    const land = vacant.filter((t) => t.type !== 'water')
+    const options = land.length ? land : vacant
     const open = options.filter((t) => !around(w, t).some((a) => a.city))
     const dry = open.filter((t) => t.type === 'plain')
-    if (dry.length) return dry
-    const solid = open.filter((t) => t.type !== 'water')
-    return solid.length ? solid : open.length ? open : options
+    return dry.length ? dry : open.length ? open : options
   }
   function canLand(s, p, f, w) {
     return active(s, p, f) && f.cargo > 0 && close(s, f, w) && !danger(s, f) && dropSites(w, p).length > 0
@@ -5133,11 +5218,7 @@ function createOrbits({
         logEvent(s, 'Spy revealed on ' + w.name + '. Cargo retained. Choose another landing site.', w.id)
       return true
     }
-    if (!cities(w, p.id).length && !influence(w, t)) {
-      delete w.mineOwner
-      capital(w, p, t, w.name + ' Base')
-      syncTrade(s, w)
-    } else if (t.type === 'water') {
+    if (t.type === 'water') {
       Object.assign(t, { type: 'plain', res: null })
       syncTrade(s, w)
     }
@@ -5626,6 +5707,8 @@ function createOrbits({
     resupply,
     launch,
     jump,
+    jumpReady,
+    hasJumpRoute,
     jumpTurns,
     jumpBlock,
     jumpGroup,
@@ -5777,6 +5860,7 @@ function claimRing(w, seat, radius) {
   }
 }
 function capital(w, p, t, name, level = 1, home = false) {
+  delete w.mineOwner
   delete t.road
   delete t.bridge
   delete t.builder
@@ -6726,22 +6810,31 @@ function travelCost(w, p) {
 const harborRange = 5
 
 // Each connected harbor starts a fresh crossing. Only harbors join the road network.
-function linkHarbors(w, p, start, harbor, network) {
+function linkHarbors(w, p, start, harbor, network, links) {
   const navigation = has(p, 'navigation')
   const seen = new Set([start])
+  const previous = links && new Map()
   let frontier = [start]
   for (let step = 0; step < harborRange && frontier.length; step++) {
     const next = []
     for (const t of frontier) {
       for (const i of t.n) {
         const v = w.tiles[i]
-        if (seen.has(v)) continue
+        if (seen.has(v) || (links && !v.seen)) continue
         seen.add(v)
         if (v.type !== 'ice') {
           if (v.type !== 'water' && !v.bridge) continue
           if (!navigation && !isCoast(w, v)) continue
         }
-        if (harbor(v)) network.add(v)
+        previous?.set(v, t)
+        if (!network.has(v) && harbor(v)) {
+          network.add(v)
+          if (links) {
+            const path = [v]
+            for (let a = t; a !== start; a = previous.get(a)) path.push(a)
+            links.set(v, { from: start, path: [...path, start], sea: true })
+          }
+        }
         next.push(v)
       }
     }
@@ -6749,7 +6842,44 @@ function linkHarbors(w, p, start, harbor, network) {
   }
 }
 
-// Walk roads and cities, switching to water only through owned harbors.
+// A map preview records the path and stays inside surveyed territory.
+function tradeNetwork(w, p, capital, seats, links) {
+  const harbor = (t) =>
+    t.work === 'port' && w.tiles[t.parent]?.city?.owner === p.id && (has(p, 'navigation') || isCoast(w, t))
+  const network = new Set([capital])
+  for (const tile of network) {
+    if (harbor(tile)) linkHarbors(w, p, tile, harbor, network, links)
+    for (const v of around(w, tile)) {
+      if (network.has(v) || (links && !v.seen)) continue
+      if (!roadAccess(w, p, v, seats) && !harbor(v)) continue
+      network.add(v)
+      links?.set(v, { from: tile, path: [v, tile], sea: false })
+    }
+  }
+  return network
+}
+
+function tradeRoutes(w, p, selected) {
+  if (!selected?.seen || selected.city?.owner !== p.id) return []
+  const seats = w.tiles.filter((t) => t.city)
+  const capital = seats.find((t) =>
+    t.seen && t.city.home && t.city.owner === p.id && t.city.founder === p.id,
+  )
+  if (!capital) return []
+  const links = new Map(), routes = []
+  const network = tradeNetwork(w, p, capital, seats, links)
+  for (let t of network) {
+    if (!t.city || (selected !== capital && t !== selected)) continue
+    while (links.has(t)) {
+      const link = links.get(t)
+      routes.push(link)
+      links.delete(t)
+      t = link.from
+    }
+  }
+  return routes
+}
+
 // Keep a net grant per city so loops and reconnecting never farm rewards.
 function syncTrade(s, w) {
   const seats = w.tiles.filter((t) => t.city)
@@ -6759,16 +6889,11 @@ function syncTrade(s, w) {
     if (!c.home || c.owner !== c.founder) continue
     const p = s.players[c.owner]
     if (!seats.some((t) => t !== capital && t.city.owner === p.id)) continue
-    const harbor = (t) =>
-      t.work === 'port' && w.tiles[t.parent]?.city?.owner === p.id && (has(p, 'navigation') || isCoast(w, t))
-    const network = new Set([capital])
-    for (const tile of network) {
+    for (const tile of tradeNetwork(w, p, capital, seats)) {
       if (tile.city && tile !== capital) {
         grants.set(tile, 1)
         grants.set(capital, (grants.get(capital) || 0) + 1)
       }
-      if (harbor(tile)) linkHarbors(w, p, tile, harbor, network)
-      for (const v of around(w, tile)) if (roadAccess(w, p, v, seats) || harbor(v)) network.add(v)
     }
   }
   const changes = []
@@ -7543,7 +7668,6 @@ const orbits = createOrbits({
   unitAt,
   visibleUnitAt,
   recruit,
-  capital,
   choose,
   distance,
   distStar,
@@ -7587,6 +7711,8 @@ const canResupply = orbits.canResupply
 const resupply = orbits.resupply
 const launch = orbits.launch
 const jump = orbits.jump
+const jumpReady = orbits.jumpReady
+const hasJumpRoute = orbits.hasJumpRoute
 const jumpTurns = orbits.jumpTurns
 const jumpBlock = orbits.jumpBlock
 const jumpGroup = orbits.jumpGroup
@@ -8045,7 +8171,7 @@ function endTurn(s, journeys) {
   checkEnd(s)
 }
 
-return {random,shuffle,distance,has,faction,trait,human,cities,controlled,starOwner,at,around,unitAt,canSeeUnit,visibleUnitAt,nativeOptions,nativeAction,mission,missionBlock,spyTargets,raid,capital,recruit,forms,diameters,openingSight,localCapacity,localCount,campaignPopulation,climateNames,reconnect,newGame,serialize,restore,logEvent,sightTiles,contactReward,survey,seeStar,influence,cityGold,cityPoints,workGold,income,researchPrice,research,capacity,grow,scoutSight,rewardBlock,claimReward,roadPrice,roadSite,buildRoad,roadAccess,harborRange,syncTrade,harvestPrice,workPrice,workFits,canDevelop,developmentHint,selectableTile,buildBridge,shape,canDemolish,demolish,develop,recruitHealth,recruitPrice,train,refund,disband,role,stationary,mobile,range,sight,upgradeBoat,enters,awaitingMove,moves,targets,heading,move,occupation,atRuin,canCapture,canExplore,explore,capture,attackValue,defenseBonus,defenseValue,matchup,damage,earnsVeterancy,canPromote,promote,combatPreview,fight,rest,power,sabotage,orbitalMap,fuelIncome,jumpCost,interceptionZones,flightPath,approachSector,orbitDistance,orbitSites,buildStation,stationBlock,stripBelt,stripBlock,stripDiscount,orbitIncome,orbitSpeed,salvageBlock,salvageSite,planetMineBlock,minePlanet,planetMineOwner,orbitMoves,fly,canDuel,duel,canStrike,strike,canInstallDefense,installDefense,defensePrice,defenseRange,canFire,fire,canLand,land,dropSites,canResupply,resupply,launch,jump,jumpTurns,jumpBlock,jumpGroup,strikeDamage,fleetPrice,fleetAt,shipPower,hullHealth,autoWorld,checkEnd,endTurn}
+return {random,shuffle,distance,has,faction,trait,human,cities,controlled,starOwner,at,around,unitAt,canSeeUnit,visibleUnitAt,nativeOptions,nativeAction,mission,missionBlock,spyTargets,raid,capital,recruit,forms,diameters,openingSight,localCapacity,localCount,campaignPopulation,climateNames,reconnect,newGame,serialize,restore,logEvent,sightTiles,contactReward,survey,seeStar,influence,cityGold,cityPoints,workGold,income,researchPrice,research,capacity,grow,scoutSight,rewardBlock,claimReward,roadPrice,roadSite,buildRoad,roadAccess,harborRange,tradeRoutes,syncTrade,harvestPrice,workPrice,workFits,canDevelop,developmentHint,selectableTile,buildBridge,shape,canDemolish,demolish,develop,recruitHealth,recruitPrice,train,refund,disband,role,stationary,mobile,range,sight,upgradeBoat,enters,awaitingMove,moves,targets,heading,move,occupation,atRuin,canCapture,canExplore,explore,capture,attackValue,defenseBonus,defenseValue,matchup,damage,earnsVeterancy,canPromote,promote,combatPreview,fight,rest,power,sabotage,orbitalMap,fuelIncome,jumpCost,interceptionZones,flightPath,approachSector,orbitDistance,orbitSites,buildStation,stationBlock,stripBelt,stripBlock,stripDiscount,orbitIncome,orbitSpeed,salvageBlock,salvageSite,planetMineBlock,minePlanet,planetMineOwner,orbitMoves,fly,canDuel,duel,canStrike,strike,canInstallDefense,installDefense,defensePrice,defenseRange,canFire,fire,canLand,land,dropSites,canResupply,resupply,launch,jump,jumpReady,hasJumpRoute,jumpTurns,jumpBlock,jumpGroup,strikeDamage,fleetPrice,fleetAt,shipPower,hullHealth,autoWorld,checkEnd,endTurn}
 })();
 const playbackModule=(()=>{
 // Turn processing stays synchronous. Only the visible part of the current map
@@ -8251,6 +8377,28 @@ function watchSpace(s, system, inView = () => true) {
 return {scoutFrames,watchSurface,watchSpace}
 })();
 const feedbackModule=(()=>{
+const { inputs, workLevel } = economyModule
+
+function industryLevel(w, t) {
+  if (!t.seen) return
+  if (!inputs[t.work] && t.work !== 'market') return 0
+  if (w.tiles[t.parent]?.seen) return workLevel(w, t)
+}
+// Compare the same visible tiles across an order, including second-ring markets.
+function industryLevels(w) {
+  return w.tiles.map((t) => industryLevel(w, t))
+}
+function industryGains(w, before) {
+  const gains = []
+  for (const t of w.tiles) {
+    const from = before[t.i]
+    if (from == null || !t.work) continue
+    const level = industryLevel(w, t)
+    if (level > from) gains.push({ tile: t.i, from, level })
+  }
+  return gains
+}
+
 // Only the most important report gets a banner. Every destination stays
 // available in the Chronicle, including when animations were skipped.
 const styles = {
@@ -8333,7 +8481,7 @@ function replayTiming(frames) {
   return { speed: Math.min(1, limit / duration), limit }
 }
 
-return {reportStyle,importantReports,watchOrders,replayTiming}
+return {industryLevels,industryGains,reportStyle,importantReports,watchOrders,replayTiming}
 })();
 const miniaturesModule=(()=>{
 // Board pieces use local coordinates [forward, lateral, height]. Rotate in
@@ -8853,8 +9001,9 @@ const {
   awaitingMove,
   canPromote,
   occupation,
+  tradeRoutes,
 } = engineModule
-const { isCoast } = economyModule
+const { isCoast, workLevel } = economyModule
 const { miniature } = miniaturesModule
 const { tribes, boats, airborne, troops } = contentModule
 let c
@@ -9402,58 +9551,158 @@ function house(x, y, s, col, roof, high = false) {
     )
   })
 }
-// Taper growth so high-level cities still leave room for neighboring tiles.
+// Add real storeys behind the historic quarter. Width stays inside one tile.
 function citySize(level) {
-  const growth = (level - 1) / (level + 3)
-  return { width: 0.82 + 0.36 * growth, height: 0.84 + 0.58 * growth }
+  const growth = (level - 1) / (level + 7)
+  return { width: 0.82 + 0.25 * growth, height: 0.82 + 0.42 * growth, rise: 96 * growth }
 }
-function skyline(t, f, age, pal) {
-  const level = t.city.level
-  const { width, height } = citySize(level)
-  c.save()
-  c.scale(width, height)
-  const modern = age >= 5
-  // Rear towers step outward as the settlement grows. Preserve each tribe's
-  // original architecture and roof colors in front.
-  const sites = [
-    [13, -12],
-    [-16, -12],
-    [27, -4],
-    [-27, -4],
-    [2, -15],
-  ]
-  for (let i = 0; i < Math.min(level - 1, sites.length); i++) {
-    const [x, y] = sites[i]
-    const floors = 3 + Math.min(5, level - 2) + Number(i < 2)
-    const h = 8 + floors * 5
-    box(x, y, 14, h, 11, modern ? '#c0d4ee' : '#f0cf94', f.trim)
-    for (let a = 0; a < floors; a++) {
-      const top = y - h + 1 + a * 5
-      line(
-        [
-          [x - 5, top],
-          [x - 1, top + 1],
-        ],
-        f.dark,
-        1.9,
-      )
-      line(
-        [
-          [x + 1, top + 1],
-          [x + 5, top],
-        ],
-        a % 2 ? '#ffed9d' : f.dark,
-        1.8,
-      )
-    }
-    if (modern) box(x, y - h, 15, 4, 12, f.dark, f.color)
-    else cone(x, y - h, 10, 12, f.color)
+function crown(f, central) {
+  const { color, dark: shade, trim } = f
+  switch (f.f) {
+    case 0: // Sun terraces
+      for (let i = 0; i < 3; i++) box(0, 4 - i * 4, 30 - i * 6, 4, 12 - i * 2, color, trim)
+      if (central) {
+        disk(0, -15, 9.8, 9.8, '#ffc038', shade, 1.5)
+        disk(0, -15, 5, 5, '#fff8b1')
+      } else cone(0, -6, 9, 13, trim)
+      break
+    case 1: // Lantern caps
+      disk(0, -3, 19, 6, '#ffbd68', '#873853', 2)
+      poly([[-20, -4], [-13, -15], [-4, -21], [7, -20], [16, -12], [20, -4], [5, 0], [-8, -1]], color)
+      poly([[-20, -4], [-13, -15], [-4, -21], [-9, -9], [-8, -1]], tint(color, 33))
+      for (const [x, y] of [[-9, -10], [1, -16], [9, -7]]) disk(x, y, 3.3, 2.6, '#fff4be')
+      break
+    case 2: // Conductor fins
+      for (const d of [-1, 1]) {
+        poly([[d * 14, 4], [d * 15, -18], [d * 6, -4], [d * 6, 6]], shade)
+        line([[d * 14, -17], [d * 8, -4]], '#aaffff', 2)
+      }
+      if (central) group(0, 24, 0.7, () => landmark(f))
+      else crystal(0, 0, 1.14, color)
+      break
+    case 3: // Hanging grove
+      for (const [x, y, r] of [[-10, -5, 9], [10, -6, 9], [0, -13, 11]]) {
+        facet(x, y, r, r * 0.91, x < 0 ? '#76d54e' : x ? shade : color, 7)
+        line([[x - 3, y], [x - 3, y + r + 4]], '#318941', 2.4)
+      }
+      break
+    case 4: // Orbital observatory
+      disk(0, -8, 12, 12, shade, color, 2.4)
+      disk(-4, -13, 5, 3, '#c3ffff')
+      if (central) group(0, -7, 1, () => {
+        c.rotate(-0.37)
+        disk(0, 0, 19, 5.7, null, trim, 2.6)
+        disk(18, 1, 3, 3, '#fff8e4')
+      })
+      break
+    case 5: // Fluted shell
+      for (const d of [-1, 1]) {
+        poly([[0, 3], [d * 17, -4], [d * 14, -14], [d * 6, -19], [0, -22]], d < 0 ? color : shade, '#eeffff', 1.5)
+        line([[0, 3], [d * 8, -17]], '#ceffff', 2)
+        line([[0, 3], [d * 14, -11]], '#efffff', 1.5)
+      }
+      disk(0, 1, 4.8, 4.8, '#fff1bd')
+      break
+    case 6: // Foundry stacks
+      for (const x of [-8, 7]) {
+        box(x, 3, 11, 15, 8, '#493346', '#ff8137')
+        box(x, -9, 14, 4, 10, color, '#ffa52f')
+        cone(x, -14, 5, x < 0 ? 10 : 7, '#ff6325', 2)
+      }
+      break
+    case 7:
+      cone(0, 0, 15, 15, color, -6)
+      if (central) group(-4, -8, 0.47, () => landmark(f))
+      else disk(-6, -15, 3, 3, '#fff1ad')
+      break
+    case 8:
+      for (const x of [-9, 9, 0]) crystal(x, 3, x ? 0.94 : 1.44, x ? shade : color)
+      break
+    case 9:
+      cone(0, 0, 15, 19, color)
+      for (const d of [-1, 1])
+        poly([[d * 5, 1], [d * 13, -4], [d * 18, -22], [d * 8, -10]], '#fff3c4', '#b76931', 1.2)
+      break
   }
-  town(t, f, age, pal)
+}
+function spire(f, modern, x, base, top, size) {
+  const { color, dark: shade, trim } = f
+  group(x, base, size, () => {
+    const h = (top + base) / size - 22
+    const glass = modern ? tint(shade, -20) : '#ffe6bd'
+    const ribs = modern ? '#e4f5ff' : '#bf8659'
+    if (f.f === 0) {
+      for (let y = 0; y > -h; y -= 12) {
+        const w = 24 + 18 * (1 + y / h)
+        box(0, y, w, Math.min(h + y, 12), w * 0.52, modern ? color : '#ffde96', trim)
+        line([[-w / 2, y - 4 - w * 0.2], [0, y - 4], [w / 2, y - 4 - w * 0.24]], shade, 2.7)
+      }
+    } else if (f.f === 1 || f.f === 4) {
+      box(0, 0, 15, h, 11, ribs, color)
+      for (let y = -3; y > -h; y -= 14) {
+        const r = (f.f === 1 ? 13 : 9) + (y > -h / 2 ? 3 : 0)
+        disk(0, y, r, 7, glass)
+        disk(0, y - 4, r, 5.6, color)
+        disk(-5, y - 4, 3, 2.4, '#ffffff')
+      }
+    } else {
+      box(0, 0, 24, h, 15, glass, color)
+      for (let y = -5, i = 0; y > -h + 4; y -= 7, i++) {
+        if (f.f === 3 && i % 2 === 0) {
+          const edge = i % 4 ? -5 : 5
+          box(edge, y + 3, 32, 4, 16, '#299752', '#8cdb5c')
+          facet(3 * edge, y - 10, 6, 6, color)
+          line([[3 * edge, y - 7], [3 * edge, y + 3]], '#207944', 2)
+        } else if (f.f === 6) {
+          if (i % 3 === 0) box(0, y, 31, 5, 17, shade, color)
+          else for (const dx of [-7, 0, 7]) box(dx, y, 3, 5, 3, '#ffbc47')
+        } else {
+          for (const d of [-1, 1])
+            line([[d * 3, y - 1], [d * 11, y - 4]], modern ? (i % 3 ? color : trim) : shade, modern ? 3 : 2.3)
+        }
+      }
+      for (const d of [-1, 1]) {
+        if (f.f === 2 || f.f === 8) {
+          const dx = f.f === 2 ? 5 : -5
+          poly([[d * 17, -4], [d * (12 + dx), -h - 10], [d * 5, -12]], d < 0 ? '#f4ffff' : color)
+        } else if (f.f === 5) {
+          poly([[d * 5, -5], [d * 19, -h * 0.35], [d * 16, -h * 0.73], [d * 4, -h]], d < 0 ? color : shade, '#dcffff', 2)
+        } else if (f.f === 7) {
+          box(d * 12, -4, 3, h - 3, 3, ribs)
+        } else if (f.f === 9) {
+          poly([[d * 9, -7], [d * 20, -0.78 * h], [d * 9, -0.55 * h]], '#ffebba')
+        }
+      }
+    }
+    if (f.f === 7) cone(0, -h * 0.52, 17, 11, color, 5)
+    box(0, -h + 5, 28, 5, 15, color, trim)
+    group(0, -h - 3, 1, () => crown(f, !x))
+  })
+}
+const towerHeights = [
+  [0.57, 0.57], [0.55, 0.74], [0.8, 0.66], [0.63, 0.75], [0.67, 0.54],
+  [0.68, 0.68], [0.85, 0.54], [0.51, 0.8], [0.71, 0.78], [0.64, 0.64],
+]
+function skyline(t, f, age, pal, growth) {
+  const level = t.city.level
+  const progress = growth?.level === level ? growth.progress : 1
+  const ease = progress * progress * (3 - 2 * progress)
+  const stage = progress === 1 ? level : growth.from + (level - growth.from) * ease
+  const { width, height, rise } = citySize(stage)
+  const modern = age >= 5
+  c.save()
+  c.scale(width, height * (1 + 0.065 * Math.sin(progress * Math.PI)))
+  disk(3, 1, 41, 19, '#1f42445c')
+  if (modern) box(0, 12, 69, 7, 34, '#8499b3', '#def3fb')
+  const top = (modern ? 63 : 55) + rise
+  if (stage > 1 || modern) spire(f, modern, 0, -6, top, 1)
+  const [left, right] = towerHeights[f.f]
+  if (modern || stage > 2) spire(f, modern, -22, -2, top * left, 0.66)
+  if (modern || stage > 3) spire(f, modern, 22, 1, top * right, 0.7)
+  town(t, f, age, pal, Math.round(stage))
   c.restore()
 }
-function town(t, f, age, pal) {
-  let lvl = t.city.level
+function town(t, f, age, pal, lvl) {
   const upgrades = t.city.bonuses
   if (upgrades.includes('park')) {
     broad(-31, -8, 0.95, '#76e779')
@@ -9463,35 +9712,27 @@ function town(t, f, age, pal) {
     box(26, -8, 10, 29, 10, '#bd6446')
     box(26, -35, 12, 4, 12, '#ffd074')
   }
-  disk(3, 1, 41, 19, '#1f42445c')
   const roof = f.color,
     accent = f.trim,
     shade = f.dark
   let stone = '#ffe3a7'
   // Each skyline repeats a shape from its people.
   if (age >= 5) {
-    box(0, 10, 65, 7, 34, '#b6bbc2')
-    for (let [x, y, k] of [
-      [-15, -4, 30],
-      [5, -4, 43],
-      [20, 3, 25],
-      [-5, 10, 20],
-    ]) {
-      box(x, y, 18, k, 12, '#dce7ef', roof)
-      for (let i = 6; i < k - 2; i += 6)
-        line(
-          [
-            [x - 8, y - i - 2],
-            [x, y - i + 1],
-            [x + 8, y - i - 2],
-          ],
-          shade,
-          2.8,
-        )
+    const podium = 10 + Math.min(8, lvl) * 1.6
+    if ([1, 4, 5].includes(f.f)) {
+      for (const [x, y, r] of [[-12, 3, 12], [11, 4, 13], [0, 10, 10]]) {
+        box(x, y, r * 1.7, podium * 0.6, r, shade, accent)
+        disk(x, y - podium * 0.6 - 5, r, r * 0.75, roof, '#e0ffff', 1.8)
+        disk(x - 4, y - podium * 0.6 - 8, 3.4, 2.1, '#fffee9')
+      }
+    } else {
+      for (const [x, y, h] of [[-12, 8, podium], [10, 9, podium * 1.35], [-1, 14, podium * 0.66]]) {
+        box(x, y, 22, h, 14, '#dce7ef', roof)
+        for (let i = 4; i < h; i += 6)
+          line([[x - 10, y - i - 4], [x, y - i], [x + 11, y - i - 5]], shade, 2.8)
+      }
     }
-    if (age >= 8) rocket(-25, 2, 0.82, roof)
-    // The original citizens' landmark survives the age of high rises.
-    group(5, -51, 0.46, () => landmark(f))
+    if (age >= 8) rocket(-27, 4, 0.74, roof)
     orbitalWorks(t.city, f)
     return
   }
@@ -9501,7 +9742,11 @@ function town(t, f, age, pal) {
       pine(29, -6, 0.8, pal[3])
       box(0, 14, 61, 8, 33, '#f4c989', '#ebbd78')
       for (let i = 0; i < 3; i++) box(0, 4 - i * 10, 48 - i * 12, 11, 22 - i * 4, stone, roof)
-      landmark(f)
+      if (lvl === 1) landmark(f)
+      else {
+        for (let j = 0; j < 5; j++) box(0, 13 - j * 4, 12, 5, 6, '#c27d40', '#fff2bc')
+        disk(0, -23, 4, 4, accent, shade, 1.4)
+      }
       house(21, 5, 0.77, stone, roof, lvl > 1)
       house(-23, 7, 0.68, stone, roof)
       break
@@ -9538,7 +9783,7 @@ function town(t, f, age, pal) {
         [-5, 9, 1.35],
       ])
         crystal(x, y, k, roof)
-      landmark(f)
+      if (lvl === 1) landmark(f)
       break
     case 3:
       for (const d of [-1, 1]) {
@@ -9811,185 +10056,624 @@ function rocket(x, y, s, col) {
     disk(0, -26, 4, 4, '#21344d', col, 1)
   })
 }
-function structure(t, pal) {
-  if (t.site === 'village') {
-    disk(1, 0, 33, 14, '#30634955')
-    pine(-22, -2, 0.72, pal[3])
-    house(4, -3, 0.95, '#ffedbe', '#ba6e42')
-    house(-9, 10, 0.8, '#ffedbe', '#e79843')
-    house(18, 6, 0.7, '#ffeeb9', '#d97839')
-    flag(1, -30, 0.49, '#ffffef')
-  }
-  if (t.site === 'ruin') {
-    disk(0, 4, 25, 10, '#36367244')
-    for (let k of [-13, 13]) {
-      box(k, 6, 11, 28, 9, '#8f8aab')
-      box(k, -21, 14, 4, 12, '#ecdda4')
-    }
-    box(0, -24, 40, 8, 11, '#d9ccb5')
-    crystal(0, -4, 1.02, '#dd6dff')
-    rock(-12, 10, 0.9)
-    rock(17, 8, 0.7)
-  }
-  if (t.work === 'farm') {
-    for (let i = 0; i < 6; i++)
-      line(
-        [
-          [-31 + i * 7, -5 + i * 3],
-          [-10 + i * 7, -15 + i * 3],
-        ],
-        i % 2 ? '#ffe387' : '#e9a942',
-        5,
-      )
-    house(-9, 0, 0.85, '#fff1be', '#b3442f')
-  }
-  if (t.work === 'windmill') {
-    box(3, 5, 21, 8, 15, '#c0905d')
-    box(-9, 0, 13, 24, 9, '#f7e1b1')
-    cone(-9, -24, 10, 12, '#d55642')
+// Processing buildings share the board's projection. Keep new wings inside the tile.
+// Moving pieces retain their local transform on the effects canvas.
+function movingPart(motion, draw) {
+  if (!motion) return draw(0)
+  const matrix = c.getTransform()
+  motion.parts.push((seconds) => {
+    c.setTransform(matrix)
+    draw(seconds + motion.phase)
+  })
+}
+function chimney(motion, x, y) {
+  if (!motion) return
+  movingPart(motion, (time) => {
     for (let i = 0; i < 4; i++) {
-      let a = (i * Math.PI) / 2 + 0.6
-      line(
-        [
-          [-9, -19],
-          [-9 + 16 * Math.cos(a), -19 + 16 * Math.sin(a)],
-        ],
-        '#fffbe2',
-        3,
-      )
+      const p = (time * 0.39 + i / 4) % 1
+      const r = 2 + 4.5 * p
+      c.globalAlpha = 0.59 * (1 - p)
+      disk(x + 12 * p * p + Math.sin(time * 2 + p * 5) * 1.2, y - 26 * p, r, r * 0.87, '#fff2de')
     }
-  }
-  if (t.work === 'market') {
-    for (const [x, y, col] of [
-      [6, -3, '#337ec9'],
-      [-9, 8, '#e75840'],
-    ]) {
-      box(x, y, 23, 10, 13, '#895530', '#ffe986')
-      for (const side of [-1, 1])
-        line(
-          [
-            [x + side * 10, y],
-            [x + side * 10, y - 17],
-          ],
-          '#734845',
-          2.5,
-        )
-      for (let j = 0; j < 5; j++) {
-        const a = x - 15 + 5 * j
-        poly(
-          [
-            [a, y - 14],
-            [a + 5, y - 14],
-            [a + 12, y - 22],
-            [a + 7, y - 22],
-          ],
-          j % 2 ? '#fff5dd' : col,
-        )
-      }
-    }
-  }
-  if (t.work === 'forge' || t.work === 'factory') {
-    const steel = t.work === 'factory'
-    for (const x of steel ? [-10, 1, 12] : [10]) {
-      box(x, 0, 8, steel ? 33 : 29, 7, steel ? '#566f89' : '#803f32')
-      box(x, steel ? -30 : -26, 10, 4, 8, '#d59662', '#3a2b2b')
-    }
-    box(-3, 7, 29, 16, 16, steel ? '#809bb9' : '#674440', '#d19455')
-    if (steel) for (const x of [-11, -4, 3]) box(x, 5, 4, 6, 3, '#a3faff')
-    else {
-      disk(-8, -2, 7, 8, '#412a31')
-      disk(-8, 0, 4.7, 5.5, '#ff741c', '#ffcf54', 2)
-    }
-  }
-  if (t.work === 'sawmill') {
-    house(7, -3, 1.05, '#bb8050', '#84342c')
-    disk(-11, -7, 12, 12, '#d8edf3', '#4e6d73', 2)
-    disk(-11, -7, 4, 4, '#546372')
-    for (const [x, y] of [
-      [0, 6],
-      [6, 10],
-      [3, 3],
-    ]) {
-      line(
-        [
-          [x - 9, y],
-          [x + 14, y - 9],
-        ],
-        '#794634',
-        6,
-      )
-      disk(x - 9, y, 3, 3, '#f9cd85')
-    }
-  }
-  if (t.work === 'shipyard') {
-    box(0, 7, 39, 6, 19, '#815238', '#eba95b')
-    line(
-      [
-        [-13, 1],
-        [-13, -29],
-        [12, -29],
-      ],
-      '#e9a331',
-      5,
-    )
-    line(
-      [
-        [-13, -14],
-        [0, -29],
-      ],
-      '#996040',
-      3,
-    )
-    line(
-      [
-        [11, -29],
-        [11, -15],
-      ],
-      '#263d5a',
-      2,
-    )
-    poly(
-      [
-        [-10, -7],
-        [21, -7],
-        [14, 2],
-        [-4, 2],
-      ],
-      '#23517f',
-      '#e6f7ff',
-      2,
-    )
-  }
-  if (t.work === 'university') {
-    house(-11, 5, 0.82, '#e5d1a7', '#4c68ae')
-    house(12, 3, 0.82, '#e5d1a7', '#4c68ae')
-    box(0, 4, 19, 24, 15, '#fff2d2')
-    disk(0, -23, 12, 10, '#465594', '#b0f1ff', 1.5)
-    line(
-      [
-        [-4, -26],
-        [8, -34],
-      ],
-      '#f4e1a5',
-      4,
-    )
-  }
-  if (t.work === 'temple') {
-    const col = { peak: '#bd533f', forest: '#317654', water: '#14679b', ice: '#14679b' }[t.type] || '#7146a3'
-    const level = t.templeLevel || 1
-    if (t.type === 'forest') for (const side of [-1, 1]) pine(side * 18, 1, 0.82, pal[3])
-    group(0, t.type === 'peak' ? -20 : 3, 1, () => {
-      box(0, 5, 34, 6, 23, '#b8a289', '#ffdd98')
-      for (let i = 0; i < level; i++) box(0, -1 - 4 * i, 27 - i * 3, 5, 17 - i * 2, col, '#ffe196')
-      for (const x of [-8, 0, 8]) box(x, -4 * level, 4, 11, 4, '#ffeccd')
-      cone(0, -11 - 4 * level, 16, 10, col)
-      crystal(0, -19 - 4 * level, 0.43, '#ffd963')
+  })
+}
+function windmill(level, motion) {
+  function mill(x, y, size, h, roof) {
+    group(x, y, size, () => {
+      poly([[-13, -4], [-8, -h], [8, -h], [13, -5], [0, 0]], '#fff0c7')
+      poly([[0, 0], [0, -h], [8, -h], [13, -5]], '#d19869')
+      box(-4, -1, 5, 9, 3, '#764136')
+      if (level >= 2) box(6, -10, 4, 5, 3, '#62404a')
+      if (level >= 4) box(0, -h + 10, 23, 3, 13, '#a25a34', '#ffcb6a')
+      cone(0, -h, 12, 13, roof)
+      if (level >= 6) disk(0, -h - 13, 2.2, 2.2, '#ffdf67')
+      group(-2, 5 - h, 1, () => movingPart(level && motion, (time) => {
+        c.rotate(-0.56 + time * 0.68 / size)
+        for (let i = 0; i < 4; i++) {
+          c.rotate(tau / 4)
+          line([[0, 0], [0, -21]], '#74351f', 2.8)
+          poly([[0, -6], [0, -21], [6, -21], [4, -6]], '#fffce4', '#b0723c', 0.8)
+          if (level >= 5) line([[1, -19], [5, -19]], roof, 2.7)
+        }
+        disk(0, 0, 3.5, 3.5, '#ffcf4c', '#8b4124', 1.6)
+      }))
     })
   }
-  if (t.work === 'camp') {
-    pine(14, 0, 1.1, pal[3])
-    house(-7, 3, 1, '#c69361', '#964634')
+  if (level >= 3) mill(24, 6, 0.61, 27, '#eb8d22')
+  if (level >= 5) mill(-24, 6, 0.61, 27, '#eb8d22')
+  mill(0, 6, 1, 24 + 3.2 * level, '#d54733')
+  if (level >= 8) flag(0, -56, 0.44, '#e6411c')
+  for (const [x, y] of [[13, 9], [-14, 11], [6, 15]].slice(0, level >= 7 ? 3 : level >= 2 ? 2 : 1)) {
+    box(x, y, 10, 7, 8, '#ea9624', '#ffeb71')
+    line([[x - 3, y - 1], [x - 3, y - 8], [x + 2, y - 11]], '#a76125', 1.5)
   }
+}
+function sawmill(level, motion) {
+  const h = 13 + level * 2.6
+  if (level >= 3) house(21, 1, 1.04, '#ffc884', '#ad3826', level >= 7)
+  if (level >= 5) house(-17, -3, 0.93, '#ffe0a2', '#ad3826', level >= 8)
+  group(4, 3, 1.28, () => {
+    if (level >= 4) {
+      box(9, -h, 4, 17, 4, '#8d4637')
+      box(9, -h - 16, 5, 2, 5, '#ffc07e', '#49272a')
+      chimney(motion, 9, -h - 21)
+    }
+    box(0, 0, 20, h, 13, '#ffe2a4')
+    for (const x of [-9, -1, 9]) box(x, x === -1 ? 0 : -4, 1.8, h - 2, 1, '#96532e')
+    for (let k = 1; k <= Math.floor((h - 3) / 9); k++) {
+      const y = -k * 9
+      line([[-11, y - 5], [-1, y], [11, y - 6]], '#a44c2d', 2)
+      for (const x of [-5, 4]) line([[x, y - 5], [x, y - 8]], '#45354a', 3.7)
+    }
+    box(4, -1, 6, 9, 3, '#582e22')
+    poly([[-12, -h - 4], [-3, -h - 14], [0, -h + 1]], '#ff7642')
+    poly([[-3, -h - 14], [6, -h - 19], [12, -h - 5], [0, -h + 1]], '#cb3826')
+    line([[-3, -h - 14], [6, -h - 19]], '#ffb24f', 1.8)
+  })
+  if (level >= 6) flag(0, -h * 1.28 - 13, 0.49, '#ffb225')
+  const teeth = Array.from({ length: 24 }, (_, i) => {
+    const angle = (i * tau) / 24, r = i % 2 ? 13 : 9.6
+    return [-11 + Math.cos(angle) * r, -4 + Math.sin(angle) * r]
+  })
+  poly(teeth, '#edffff', '#405568', 1.3)
+  disk(-11, -4, 7, 7, '#90abc0')
+  disk(-11, -4, 3.4, 3.4, '#ffbe45', '#4d4956', 1.6)
+  const logs = [[-3, 13], [3, 16], [0, 10], [14, 13], [-22, 9]]
+  for (const [x, y] of logs.slice(0, level >= 6 ? 5 : level >= 2 ? 4 : 3)) {
+    line([[x, y], [x + 15, y - 6]], '#773719', 6.5)
+    line([[x, y - 2], [x + 15, y - 8]], '#bc6029', 1.6)
+    disk(x, y, 2.9, 3.1, '#ffd679')
+  }
+}
+function forge(level, motion) {
+  function kiln(x, y, size, h) {
+    group(x, y, size, () => {
+      const top = -14 - h
+      box(0, 0, 32, 16, 21, '#604152', '#dd7941')
+      box(0, -13, 35, 4, 22, '#a55237', '#ffb04a')
+      poly([[-14, -22], [-6, top - 3], [6, top - 3], [14, -23], [-1, -17]], '#9e7880')
+      poly([[-1, -17], [0, top], [6, top - 3], [14, -23]], '#513844')
+      const bands = Math.min(Math.floor(level / 2), Math.floor(h / 9))
+      for (let i = 1; i <= bands; i++) {
+        const r = i / (bands + 1), y = top + (h - 3) * r, w = 6.5 + 8 * r
+        line([[-w, y - 4], [-r, y], [w, y - 5]], '#8a3631', 3.8)
+        line([[-w, y - 5], [-r, y - 1], [w, y - 6]], '#ffab42', 1.8)
+      }
+      box(0, top, 15, 4, 11, '#da723e', '#ffce72')
+      box(0, top - 6, 10, 0.5, 7, '#50283a', '#652536')
+      if (level) {
+        disk(0, top - 8.5, 3.9, 1.5, '#ff6816')
+        if (motion && !x) movingPart(motion, (time) => {
+          disk(0, top - 9, 3.3, 1.7 + Math.sin(12 * time) * 0.7, '#ffe867')
+          for (let i = 0; i < 5; i++) {
+            const p = (time * 0.86 + i / 5) % 1
+            c.globalAlpha = 1 - p * p
+            const u = Math.sin(i * 5 + p * 4) * (2 + 4 * p) + p * p * 5
+            const v = top - 10 - p * (15 + i * 2)
+            disk(u, v, 1.4 - p, 2 - p, i % 2 ? '#ff731d' : '#ffdf49', '#dc451c', 0.6)
+          }
+        })
+      }
+      for (const side of [-1, 1]) {
+        const x = side * 8
+        disk(x, -8, 6.5, 7.6, '#321f32')
+        if (!level) continue
+        disk(x, -7, 4.9, 5.8, '#ff631e')
+        poly([[x - 4, -4], [x - 2, -9], [x, -7], [x + 2, -12], [x + 4, -4]], '#ffed6a')
+      }
+    })
+  }
+  if (level >= 3) kiln(23, 3, 0.63, level >= 7 ? 36 : 23)
+  if (level >= 4) kiln(-23, 3, 0.63, level >= 8 ? 36 : 23)
+  kiln(0, 5, 1, 17 + 3.1 * level)
+  if (level >= 5) {
+    for (const side of [-1, 1]) box(side * 12, 12, 10, 5, 7, '#492c43', '#a4bece')
+    if (level >= 6) box(0, 16, 12, 6, 8, '#943423', '#ffbd38')
+  }
+}
+function factory(level, motion) {
+  const h = 27 + 3.6 * level
+  const stacks = [[-9, h], [5, h - 8], [18, h - 14], [-22, h - 11]]
+  for (const [x, height] of stacks.slice(0, 1 + Math.floor(level / 2))) {
+    box(x, -2, 9, height, 7, '#6985a2')
+    for (let i = 0; i < (level >= 5 ? 3 : 1); i++) {
+      const y = 4 - height + i * 8
+      line([[x - 4, y - 2], [x, y], [x + 4, y - 3]], '#ff8041', 3.2)
+    }
+    box(x, -height - 2, 12, 3, 9, '#d7eef4', '#23334d')
+    if (level && x === -9) chimney(motion, x, -height - 10)
+  }
+  if (level >= 3) box(21, 3, 19, 10 + level * 2, 15, '#58779c', '#bce3fe')
+  if (level >= 7) box(-23, 3, 18, 21, 14, '#557698', '#bce3fe')
+  const roof = -6 - level * 1.6
+  box(0, 10, 38, 10 - roof, 22, '#789bc0', '#abc4de')
+  for (const x of [-17, -6, 5]) {
+    const y = roof - Math.abs(x + 5) * 0.32
+    poly([[x, y], [x, y - 7], [x + 11, y - 2]], '#e3ffff')
+    poly([[x, y - 7], [x + 7, y - 12], [x + 18, y - 7], [x + 11, y - 2]], '#345077')
+  }
+  for (const x of [-15, -9, 8, 14])
+    for (let i = 0; i < 1 + Math.floor(level / 4); i++)
+      box(x, 6 - Math.abs(x) * 0.4 - i * 7, 4, 5, 3, '#85fffa')
+  box(0, 10, 11, 10, 7, '#26374d')
+  group(0, 0, level >= 8 ? 1.3 : 1, () => {
+    c.fillStyle = '#ffbc43'
+    for (let i = 0; i < 8; i++) {
+      c.rotate(tau / 8)
+      c.fillRect(-2, -9, 4, 5)
+    }
+  })
+  disk(0, 0, 6.5, 6.5, '#ffbc43')
+  disk(0, 0, 3.3, 3.3, '#344764')
+}
+function shipyard(level) {
+  const h = 25 + 3.5 * level
+  function crane(x, y, s, height) {
+    group(x, y, s, () => {
+      line([[-4, 0], [0, -height], [5, 0]], '#9a5620', 4)
+      line([[0, 0], [0, -height], [30, -height]], '#ffc041', 5)
+      line([[0, 12 - height], [14, -height]], '#f58a21', 3.5)
+      line([[4, -height], [4, -height - 8], [27, -height]], '#714032', 2)
+      line([[28, -height], [28, -height * 0.55], [24, -height * 0.55 - 2]], '#2d3951', 2)
+      box(-4, -height + 3, 9, 7, 6, '#bc5632')
+      if (level >= 4) box(1, -height + 14, 9, 8, 7, '#1e547d', '#93eff9')
+    })
+  }
+  box(0, 13, 46 + level * 1.8, 6, 27, '#815238', '#eba95b')
+  if (level >= 5) crane(9, -5, 0.8, 36 + level)
+  crane(-15, 0, 1, h)
+  if (level >= 6) flag(-11, -h - 7, 0.42, '#eb462d')
+  if (level >= 2) box(1, 1, 16, 11, 11, '#fff1ce', '#ed5a35')
+  if (level >= 7) box(-3, -11, 7, 8, 5, '#b4392b', '#283856')
+  poly([[-17, -4], [22, -10], [15, 4], [-9, 9]], '#215389', '#ecfcff', 2)
+  line([[-11, 7], [15, 2]], '#ee4d30', 3)
+  for (let i = 0; i < 4; i++) disk(-8 + i * 6, 1 - i * 1.15, 1.5, 1.5, '#ffdb74')
+  if (level >= 3) box(-21, 6, 10, 8, 7, '#be5c31', '#ffcc68')
+  if (level >= 8) box(24, 5, 11, 12, 8, '#227b88', '#70f4df')
+}
+function university(level) {
+  const h = 16 + 2.7 * level
+  function hall(x, y, s, height) {
+    group(x, y, s, () => {
+      box(0, 0, 27, height, 18, '#987650')
+      for (const dx of [-12, -6, 0, 6, 12])
+        box(dx, -Math.abs(dx) * 0.42, 4, height, 3, '#fff6df')
+      box(0, -height, 30, 4, 20, '#ffce79', '#fff6d8')
+      const top = -height - 11
+      disk(0, top, 13, 11, '#334a99')
+      disk(-3, top - 2, 9, 9, '#4879d3')
+      disk(-6, top - 5, 3, 3, '#91e3ff')
+      disk(0, top + 6, 14, 4, '#ffc254')
+      if (level >= 2) disk(0, top - 12, 2.5, 2.5, '#ffcc43')
+    })
+  }
+  if (level >= 3) hall(-21, 4, 0.72, level >= 7 ? 31 : 19)
+  if (level >= 4) hall(21, 4, 0.72, level >= 8 ? 31 : 19)
+  hall(0, 7, 1, h)
+  if (level >= 5) {
+    line([[0, -h - 14], [0, -h - 23]], '#bf7123', 2.5)
+    crystal(0, -h - 17, 0.6, '#ffc02f')
+  }
+  for (let i = 0; i < (level >= 6 ? 4 : 2); i++) box(0, 9 + i * 3, 17 + 2 * i, 3, 9, '#d4b586', '#fff5d7')
+}
+function market(level) {
+  function stall(x, y, s, color) {
+    group(x, y, s, () => {
+      box(0, 0, 23, 9, 13, '#955632', '#ffe47d')
+      for (const side of [-10, 10]) line([[side, -4], [side, -19]], '#69344a', 2.5)
+      for (let i = 0; i < 5; i++) {
+        const a = -15 + 5 * i, cloth = i % 2 ? '#fff6db' : color
+        poly([[a, -14], [a + 5, -14], [a + 12, -23], [a + 7, -23]], cloth)
+        disk(a + 2.5, -14, 2.55, 2.8, tint(cloth, -24))
+      }
+      for (let i = 0; i < 3; i++) disk(-6 + 5 * i, -12, 2.7, 2.7, i % 2 ? '#88d94c' : '#ff9728')
+    })
+  }
+  if (level >= 2) {
+    // Markets can exceed eight. Taper extra storeys to protect the next row.
+    const h = 14 + Math.min(level, 8) * 2.7 + 17 * (1 - Math.exp(-Math.max(0, level - 8) / 14))
+    for (const side of [-1, 1]) {
+      if (level < (side < 0 ? 9 : 10)) continue
+      const x = side * 19, top = Math.min(h - 5, 24 + (level - 9) * 1.6)
+      box(x, -3, 13, top, 8, '#ffd585')
+      for (let i = 0; i < (top - 21) / 6; i++) box(x, -top + 3 + i * 6, 4, 4, 3, '#164f61')
+      cone(x, -top - 3, 9, 11, '#10ab8a')
+      if (level >= 12) disk(x, -top - 14, 2, 2, '#ffde65')
+    }
+    box(0, -2, 26, h, 17, '#e9ad60', '#fff5c0')
+    for (let i = 0; i < Math.floor((h - 8) / 7); i++) {
+      const y = 5 - h + i * 7
+      line([[-14, y - 7], [-1, y], [14, y - 8]], '#ffdf98', 2)
+      for (const x of [-7, 6]) line([[x, y - 6], [x, y - 8]], '#26536b', 3.2)
+    }
+    cone(0, -h - 4, 17, 15, '#098a72')
+    if (level >= 4) disk(0, -h - 4, 5, 5, '#ffb428', '#fff69b', 1.7)
+    if (level >= 6) flag(0, -h - 16, 0.43, '#ff5b35')
+  }
+  if (level >= 5) stall(-22, 4, 0.85, '#08aa87')
+  if (level >= 7) stall(22, 1, 0.92, '#ff9f25')
+  stall(10, level >= 7 ? 10 : 4, 1, '#1496d3')
+  stall(-7, 13, 1, '#ed4334')
+  if (level >= 3) box(14, 11, 10, 8, 7, '#c77a26', '#ffe04a')
+  if (level >= 8) box(8, 16, 9, 7, 6, '#dd8a23', '#fff37d')
+}
+const industries = { windmill, sawmill, forge, factory, shipyard, university, market }
+const glint = [[0, -7], [1.5, -2], [5, 0], [1.5, 2], [0, 7], [-1.5, 2], [-5, 0], [-1.5, -2]]
+
+function industry(work, level, growth, motion) {
+  const f = growth?.level === level ? growth.progress : 1
+  const rise = Math.min(1, f / 0.54)
+  const stage = f === 1 ? level : Math.max(1, Math.round(growth.from + (level - growth.from) * rise))
+  const size = stage ? 0.78 + Math.min(stage, 8) * 0.036 : 0.64
+  group(0, 0, size, () => {
+    if (f < 1) {
+      const spring = Math.sin(f * Math.PI * 2) * (1 - f)
+      c.scale(1 - 0.1 * spring, 1 + spring * 0.35 - (growth.from ? 0.12 : 0.68) * (1 - rise) ** 2)
+    }
+    disk(1, 3, 23 + Math.min(stage, 8) * 1.2, 12, '#422c3d55')
+    industries[work](stage, motion)
+  })
+  if (f < 1) {
+    const flash = Math.sin(f * Math.PI)
+    for (let i = 0; i < 8; i++) {
+      const a = tau * i / 8
+      const x = Math.cos(a) * (21 + f * 21)
+      const y = Math.sin(a) * 12 - f * (i % 2 ? 55 : 30)
+      group(x, y, flash * (i % 2 ? 1 : 0.68), () => poly(glint, '#fffdea', '#ffbd31', 1.3))
+    }
+  }
+}
+// Tile-local ground coordinates. A full edge runs from -25 to 25.
+function groundPoint(u, v, height = 0) {
+  return [u - v, (u + v) * surfaceTilt - height]
+}
+function farm(t, home) {
+  // Keep the barn clear of a city in the row ahead.
+  const besideCity = home?.seen && home.q + home.r === t.q + t.r + 1
+  if (besideCity ? home.r > t.r : (t.q - t.r) & 2) c.scale(-1, 1)
+  poly([[-38, 0], [0, -24], [38, 0], [0, 24]], '#90502b')
+  poly([[-38, 0], [0, -24], [38, 0], [0, 21]], '#c78037')
+  for (let i = 0; i < 4; i++) {
+    const u = -1 + 5.1 * i
+    const a = groundPoint(u, -17), b = groundPoint(u, 17)
+    const top = groundPoint(u, -17, 4), end = groundPoint(u, 17, 4)
+    line([a, b], '#a65821', 4.7)
+    line([top, end], i % 2 ? '#ffc123' : '#ffdf38', 4.5)
+    for (let j = -15; j <= 16; j += 4) {
+      const [x, y] = groundPoint(u, j, 4)
+      const tip = y - 3 - ((i + j + t.i) & 1)
+      poly([[x - 1, y], [x, tip], [x + 1, tip + 2], [x + 3, tip + 1], [x + 1, y]], '#ffef81')
+    }
+  }
+  // Granary and gambrel barn.
+  group(3, -11, 1, () => {
+    box(0, 0, 11, 24, 8, '#fff4ce')
+    for (const h of [6, 16]) line([[-5, -h - 2], [0, -h], [5, -h - 2]], '#c48a54', 1.6)
+    cone(0, -24, 7, 8, '#5f839e')
+  })
+  group(-12, 5, 1, () => {
+    poly([[-15, -8], [-15, -21], [-11, -27], [-7, -28], [-2, -22], [0, -14], [0, 0]], '#e54528')
+    poly([[0, 0], [0, -15], [14, -23], [14, -8]], '#a82724')
+    for (const x of [4, 10]) box(x, -8 - x * 0.52, 3.2, 4.5, 2, '#ffda76')
+    line([[-15, -8], [-15, -21]], '#ffeac4', 2)
+    line([[0, 0], [0, -14]], '#ffeac4', 2)
+    poly([[-12, -6], [-12, -16], [-3, -11], [-3, -1]], '#9f271f', '#fff6d9', 1.4)
+    line([[-12, -6], [-3, -11]], '#ffe6be', 1.2)
+    line([[-12, -16], [-3, -1]], '#ffe6be', 1.2)
+    disk(-7.5, -20, 2.1, 2.5, '#622333', '#ffdd92', 1)
+    poly([[-7, -29], [7, -37], [13, -31], [-2, -22]], '#556284')
+    poly([[-2, -22], [13, -31], [16, -21], [1, -12]], '#344464')
+    line([[-17, -20], [-12, -28], [-7, -29], [-2, -22], [1, -12]], '#ffedc2', 2.2)
+    line([[-7, -29], [7, -37]], '#a1b6ca', 1.6)
+  })
+  line([[-27, 2], [-7, 15]], '#ffe59e', 2.6)
+  for (const x of [-27, -17, -7]) box(x, 7 + (x + 27) * surfaceTilt, 3.2, 9, 3, '#8a4725', '#fff3b2')
+}
+function harbor(w, t, occupied, motion) {
+  // Connect only to a visible bank. A diagonal coast gets a free-standing pier.
+  const shore = around(w, t).find((a) =>
+    a.seen && (a.q === t.q || a.r === t.r) && !a.bridge && a.type !== 'water' && a.type !== 'ice',
+  )
+  if (shore && shore.q - t.q > shore.r - t.r) c.scale(-1, 1)
+  const front = shore && shore.q + shore.r > t.q + t.r
+  disk(0, 1, 33, 13, '#16769980')
+  for (const [x, y, r] of [[-20, 9, 6], [18, 10, 6], [2, 21, 5], [32, -3, 5]]) {
+    if (!front || x > 0) disk(x, y, r, 1, '#d6ffff')
+  }
+  function pier(start, end, offset, cross, ramp) {
+    const plank = (a, b) => {
+      const rise = ramp ? (elevation(shore) - 7) * (end - a) / (end - start) : 0
+      return cross ? groundPoint(offset + b, a, 7 + rise) : groundPoint(a, offset + b, 7 + rise)
+    }
+    const low = Math.min(start, end), high = Math.max(start, end)
+    const left = plank(low, 7), near = plank(high, 7), right = plank(high, -7)
+    const down = ([x, y]) => [x, y + 4]
+    poly([left, near, right, down(right), down(near), down(left)], '#714125')
+    poly([plank(low, -7), right, near, left], '#ebb262', '#915032', 1.4)
+    for (let a = low + 4; a < high; a += 4) line([plank(a, -7), plank(a, 7)], '#b37138', 1.1)
+  }
+  if (front) pier(25, 0, 0, true, true)
+  pier(shore && !front ? -25 : -16, 16, 0, false, shore && !front)
+  pier(-18, 7, 9, true, false)
+  for (const [x, y] of [[-11, 10], [9, 16], [31, -1]]) {
+    box(x, y, 4.4, 13, 4, '#754027', '#ffe697')
+    box(x, y - 8, 5, 2, 4, '#ffdb91')
+  }
+  box(21, -8, 10, 8, 8, '#b3542a', '#ffbe58')
+  line([[17, -11], [17, -17], [22, -21]], '#ffe5a8', 1.8)
+  group(-17, 0, 0.92, () => {
+    box(0, 0, 20, 7, 14, '#56718a', '#a5bed0')
+    poly([[-9, -11], [-5, -37], [5, -37], [9, -11], [0, -7]], '#fffae5')
+    poly([[0, -7], [0, -35], [5, -37], [9, -11]], '#c0dae5')
+    poly([[-8, -17], [-7, -25], [0, -22], [7, -25], [8, -17], [0, -14]], '#ec3f31')
+    poly([[0, -14], [0, -22], [7, -25], [8, -17]], '#b4222d')
+    line([[-3, -10], [-3, -12]], '#22365a', 3.5)
+    box(0, -32, 16, 3, 11, '#22365a', '#617496')
+    box(0, -36, 11, 9, 7, '#ffbe2b', '#ffea86')
+    for (const x of [-5, 0, 5]) line([[x, -37], [x, -45]], '#453756', 1.6)
+    disk(-2.6, -41, 1.7, 2.7, '#fffeda')
+    cone(0, -45, 9, 8, '#eb4028')
+    disk(0, -53, 1.6, 1.6, '#ffce53')
+  })
+  if (occupied) return
+  group(2, 14, 0.9, () => movingPart(motion, (time) => {
+    c.translate(0.8 * Math.sin(time * 1.5), 1.65 * Math.sin(time * 2))
+    c.rotate(0.065 * Math.sin(time * 2 + 0.5))
+    poly([[-13, -11], [-7, -12], [11, -3], [14, 4], [5, 6], [-11, -2]], '#163e64')
+    poly([[-13, -11], [-5, -12], [13, -3], [14, 1], [7, 1], [-10, -7]], '#764432', '#fff4ce', 1.8)
+    for (const x of [-4, 3]) line([[x - 2, x * 0.5 - 4], [x + 2, x * 0.5 - 8]], '#ed9b4d', 2)
+  }))
+}
+function lumberMill(pal) {
+  disk(1, 3, 30, 12, '#49302359')
+  pine(21, -2, 0.94, pal[3])
+  pine(9, -8, 0.75, pal[2])
+  // Open timber shed with a braced gable.
+  group(-9, 6, 1, () => {
+    box(0, 0, 31, 4, 20, '#7c3d24', '#e69f52')
+    box(0, -4, 27, 12, 18, '#51302a')
+    for (const x of [-14, -1, 13]) box(x, x === -1 ? -3 : -9, 3, 15, 3, '#d98a42')
+    for (let i = 0; i < 3; i++)
+      line([[4, -7 - i * 3], [11, -10 - i * 3]], '#b15b2a', 2)
+    poly([[-18, -23], [-10, -32], [0, -15]], '#99502b')
+    poly([[-10, -32], [9, -41], [18, -25], [0, -15]], '#176966')
+    line([[-18, -23], [-10, -32], [0, -15], [18, -25]], '#ffbc64', 2.5)
+    line([[-10, -32], [9, -41]], '#53b59b', 2.4)
+    line([[-15, -23], [0, -16]], '#dd8441', 2.5)
+    line([[-10, -31], [-10, -21]], '#ffbc64', 2)
+  })
+  for (const [x, y] of [[2, 12], [10, 15], [6, 7]]) {
+    line([[x, y], [x + 17, y - 10]], '#65351f', 8)
+    line([[x + 1, y - 2], [x + 17, y - 11]], '#ae5c27', 3.5)
+    disk(x, y, 3.8, 3.9, '#ffcd76', '#753719', 1)
+    disk(x, y, 1.4, 1.5, '#dc862f')
+  }
+  line([[-20, 8], [-20, 4]], '#874621', 9)
+  disk(-20, 3, 5, 3, '#ffce7d', '#753719')
+  disk(-20, 3, 2, 1, '#c9792b')
+}
+function academy() {
+  box(0, 13, 45, 5, 27, '#ab917b', '#ffecc1')
+  house(-12, 4, 1.06, '#fff1c7', '#376cbf')
+  group(6, 5, 1, () => {
+    box(0, 0, 26, 24, 17, '#fff0cb')
+    for (const x of [-8, 6]) {
+      line([[x, -14], [x, -20]], '#3e4672', 4)
+      line([[x, -13], [x, -15]], '#ffbc49', 4)
+    }
+    line([[-14, -15], [-1, -9], [14, -17]], '#cd8847', 2)
+    poly([[-6, -3], [-6, -9], [-1, -12], [4, -9], [4, -3], [-1, 0]], '#343259')
+    box(0, -23, 29, 4, 19, '#dfa150', '#fff1c7')
+    cone(0, -28, 16, 14, '#346ec8')
+    line([[0, -41], [0, -48]], '#75422b', 2.2)
+    group(0, -47, 1, () => {
+      c.rotate(-0.43)
+      disk(0, 0, 10, 3.5, null, '#88532b', 2.5)
+      disk(0, 0, 6.4, 6.4, '#ffb32c')
+      disk(-1, -1, 5, 5, '#ffe260')
+      line([[-10, 0], [-6, 3], [5, 3], [10, 0]], '#fff4a3', 2)
+    })
+  })
+  for (let i = 0; i < 3; i++) box(5, 8 + i * 3, 12 + i * 2, 3, 7, '#be9458', '#fff3d2')
+}
+function temple(t, pal) {
+  const level = t.templeLevel || 1
+  const peak = t.type === 'peak', forest = t.type === 'forest'
+  const sea = t.type === 'water' || t.type === 'ice'
+  const roof = peak ? '#cf4026' : forest ? '#16724e' : sea ? '#156fb2' : '#7840b5'
+  const stone = sea ? '#d9faff' : '#ffefc8'
+  const gold = '#ffc74b'
+  const size = 0.75 + level * 0.055
+  group(0, peak ? -17 : 5, peak ? size * 0.82 : size, () => {
+    const floor = 1 - level * 3
+    const eaves = floor - 14 - level
+    if (sea) disk(0, 0, 35, 14, '#1ba4bd', '#bbfcff', 1.8)
+    if (peak) {
+      box(0, 15, 55, 7, 29, '#764948', '#ddad76')
+      for (let i = 0; i < 5; i++) box(-2 * i, 17 + i * 4, 12, 4, 8, '#925744', '#eeba7d')
+    }
+    for (const d of [-1, 1]) {
+      const x = d * 23
+      const h = 7 + 4 * level
+      if (forest) {
+        pine(x, 0, 0.76 + level * 0.09, pal[3])
+        if (level >= 3) {
+          line([[0, -h], [x, -h - 7], [x, -h + 4]], '#7a4427', 2.5)
+          disk(x, -h + 5, 4, 5, '#fc5554', '#ffcc61', 1.4)
+        }
+      } else if (sea) {
+        box(x, 4, 13, 6, 10, '#33789c', stone)
+        crystal(x, -2, h / 14, '#47ecff')
+        if (level >= 3) crystal(d * 30, 3, h / 25, '#3caeff')
+      } else if (level >= 3) {
+        box(x, 3, 10, h, 8, stone)
+        box(x, 3 - h, 13, 3, 10, gold)
+        if (peak) crystal(x, -h, 0.63, '#ff8c20')
+        else cone(x, -h, 8, 11, roof)
+      }
+    }
+    box(0, 7, 42, 6, 26, sea ? '#438bba' : '#b48a60', stone)
+    for (let i = 0; i < level; i++) box(0, 1 - i * 3, 36 - 2 * i, 4, 21 - i, roof, gold)
+    box(0, floor, 21, floor - eaves, 11, tint(roof, -54))
+    for (const d of [-1, 1]) {
+      box(10 * d, floor, 5, floor - eaves, 5, stone)
+      box(10 * d, floor, 6, 3, 5, gold)
+      if (level >= 2) {
+        box(16 * d, 10, 6, 10, 5, stone)
+        disk(16 * d, -3, 3.5, 3.5, '#ffe475', '#c27723')
+      }
+    }
+    crystal(0, floor, 0.74, sea ? '#6df8ff' : '#ffb92f')
+    box(0, eaves, 32, 3, 19, '#e69834', '#ffea76')
+    const tiers = forest ? 1 + Math.floor(level / 2) : level >= 4 ? 2 : 1
+    for (let i = 0; i < tiers; i++) {
+      const y = eaves - 4 - i * 9, r = 20 - i * 4
+      cone(0, y, r, 14, roof)
+      line([[-r, y - r * 0.28], [-r * 0.31, y + r * 0.15], [r * 0.48, y], [r, y - r * 0.38]], gold, 1.8)
+    }
+    crystal(0, eaves - 16 - (tiers - 1) * 9, level === 5 ? 0.77 : 0.46, '#ffd436')
+    for (let i = 0; i <= level; i++) box(0, floor + 3 + i * 4, 11 + i * 1.6, 4, 7, '#c79766', stone)
+    if (forest) for (const d of [-1, 1]) broad(d * 24, 7, 0.39, '#fb737f')
+  })
+}
+function village(t, pal) {
+  const kind = Math.floor(t.zone / 10)
+  const snow = kind === 8, coast = kind === 5, dry = kind === 9 || kind === 6
+  const roof = ['#ce6b37', '#dd5040', '#7252b3', '#428e41', '#5075cb',
+    '#f2a938', '#bb4224', '#bd4887', '#d7f6ff', '#cd5530'][kind]
+  disk(0, 1, 33, 14, '#30424254')
+  if (coast) palm(-22, -2, 0.86, pal)
+  else if (dry) {
+    box(-21, -4, 4, 15, 4, '#794927')
+    facet(-21, -19, 12, 5, '#7d9230')
+  } else if (kind === 3 || kind === 7) broad(-21, -3, 0.87, pal[2])
+  else {
+    pine(-21, -3, 0.87, pal[3])
+    if (snow) cone(-21, -22, 8, 14, '#ffffff')
+  }
+  for (const [x, y, k] of [[3, -3, 1], [18, 7, 0.7], [-11, 10, 0.78]]) {
+    group(x, y, k, () => {
+      if (coast) for (const dx of [-8, 0, 8]) box(dx, 1 - Math.abs(dx) * 0.4, 3, 7, 3, '#8c5032')
+      if (dry) {
+        box(0, 0, 25, 16, 17, '#ffdc99')
+        box(0, -13, 27, 4, 18, '#bf6338', '#fff0c4')
+        disk(0, -24, 8, 6.5, roof)
+        box(3, -1, 5, 8, 3, '#763c2c')
+        box(-6, -7, 4, 5, 2, '#754034')
+      } else if (kind === 1 || kind === 7) {
+        box(0, 0, 17, 17, 12, '#ffe3ad')
+        box(-3, -1, 5, 8, 3, '#794135')
+        group(0, -16, 0.8, () => crown({ f: 1, color: roof }))
+      } else {
+        const base = coast ? -5 : 0
+        house(0, base, 1, snow ? '#8e5336' : '#ffe8b6', roof)
+        if (snow) {
+          box(7, -20, 4, 13, 4, '#884634', '#fffaff')
+          line([[-11, -16], [0, -12], [12, -18]], '#ffffff', 3.4)
+        }
+        if (coast) line([[-11, -9], [0, -5], [11, -10]], '#82402a', 3)
+        box(5, base - 6, 4, 5, 2, '#ffbd38', '#fff39e')
+      }
+    })
+  }
+  for (const x of [-24, 23]) {
+    line([[x - 5, 4], [x + 5, 9]], '#93552c', 2.3)
+    for (const d of [-1, 1]) box(x + 5 * d, 11 + 2 * d, 2.5, 9, 3, '#b67239')
+  }
+  flag(2, -29, 0.62, '#fffef2')
+}
+function vaultGem(y, size) {
+  group(0, y, size, () => {
+    const halo = c.createRadialGradient(0, -11, 1, 0, -11, 19)
+    halo.addColorStop(0, '#fffaffed')
+    halo.addColorStop(0.54, '#e15dff99')
+    halo.addColorStop(1, '#b936ff00')
+    disk(0, -11, 19, 19, halo)
+    poly([[-8, -12], [0, -23], [8, -12], [0, 0]], '#b237ed', '#fff0ff', 1.7)
+    poly([[-8, -12], [0, -23], [0, -9]], '#ffcefa')
+    poly([[0, -9], [0, -23], [8, -12]], '#ff6fff')
+    poly([[-8, -12], [0, -9], [0, 0]], '#e45cff')
+  })
+}
+function vault(pal, motion, opening) {
+  const open = opening ?? 0
+  c.save()
+  if (open) c.globalAlpha = 1 - open
+  disk(0, 4, 29, 12, '#36204d69')
+  for (let i = 0; i < 3; i++)
+    box(0, 18 - i * 4, 39 - i * 6, 5, 18, '#716688', '#c6b9ac')
+  for (const d of [-1, 1]) {
+    group(d * (15 + open * 18), 6 + open * 8, 1, () => {
+      c.rotate(d * open * 0.4)
+      box(0, 0, 16, 7, 12, '#766489', '#c5b5a6')
+      box(0, -6, 11, 24, 9, '#a693a4')
+      box(0, -21, 12, 3, 11, '#66517a', '#ffd472')
+      box(0, -29, 16, 5, 12, '#857797', '#ffe09d')
+      poly([[-d * 9, -34], [-d * 13, -44], [-d * 5, -48], [d * 8, -38],
+        [d * 7, -31]], '#dfcaa4', '#705674', 1.4)
+      line([[-d * 5, -39], [d * 3, -34]], '#fff29f', 2.4)
+      for (const [x, y, r] of [[4, -34, 6], [8, -29, 4], [6, -24, 3], [9, -7, 6]]) {
+        if (d < 0 && y === -24) continue
+        facet(d * x, y, r, r * 0.92, y === -34 ? pal[2] : pal[3])
+      }
+      rock(d * 8, 1, 0.95, '#786584')
+    })
+  }
+  c.restore()
+  if (opening == null) movingPart(motion, (time) => {
+    vaultGem(-7 + 1.9 * Math.sin(2.1 * time), 1.1)
+    group(8, -31, 0.45 + 0.18 * Math.sin(time * 3), () => poly(glint, '#fffaff'))
+  })
+}
+function paintVault(ctx, view, t, progress) {
+  c = ctx
+  const [x, y] = ground(t)
+  const rise = Math.min(progress / 0.58, 1)
+  const open = rise * rise * (3 - 2 * rise)
+  const split = Math.max(0, (progress - 0.56) / 0.44)
+  group(view.x + x * view.k, view.y + y * view.k, view.k, () => {
+    c.lineJoin = c.lineCap = 'round'
+    vault(localPalette(t.zone), null, open)
+    if (split === 0) vaultGem(-7 - open * 43, 1.1 + open * 0.8)
+    else {
+      const r = Math.sqrt(split)
+      c.globalAlpha = 1 - split
+      disk(0, -70, r * 42, r * 35, '#ffedff66', '#fff3bb', 4 * (1 - split))
+      for (let i = 0; i < 12; i++) {
+        const a = tau * i / 12, d = r * (i % 2 ? 42 : 28)
+        group(Math.cos(a) * d, -70 + Math.sin(a) * d + 27 * split * split, 1 - 0.5 * split, () => {
+          c.rotate(a + r)
+          poly(glint, i % 2 ? '#ffed74' : '#ff76fc', '#fffaff', 1.3)
+        })
+      }
+    }
+  })
+}
+function structure(t, pal, motion) {
+  if (t.site === 'village') return village(t, pal)
+  if (t.site === 'ruin') return vault(pal, motion)
+  if (t.work === 'temple') temple(t, pal)
+  if (t.work === 'camp') lumberMill(pal)
   if (t.work === 'hive') {
     disk(0, 3, 29, 11, '#39203266')
     for (const d of [-1, 1]) {
@@ -10151,148 +10835,118 @@ function structure(t, pal) {
       crystal(17, 0, 0.34, '#33bcf0')
     })
   }
-  if (t.work === 'port') {
-    box(-8, 7, 39, 6, 15, '#be8549')
-    poly(
-      [
-        [1, 5],
-        [23, 6],
-        [28, 0],
-        [-1, 0],
-      ],
-      '#79573d',
-    )
-    poly(
-      [
-        [10, -2],
-        [8, -31],
-        [25, -4],
-      ],
-      '#fff5dd',
-    )
+  if (t.work === 'school') academy()
+}
+function wildlife(kind) {
+  const boar = kind === 1 || kind === 6
+  const bison = kind === 9 || kind === 2
+  const antelope = kind === 5 || kind === 4
+  const snow = kind === 8
+  const coat = boar ? '#914530' : bison ? '#925333' : snow ? '#c99776' : antelope ? '#efad53' : '#cc6b31'
+  const fur = tint(coat, -45)
+  const cream = '#fff1cc'
+  for (const x of [-11, 1, -7, 6]) {
+    const lean = x < 0 ? -2 : 1
+    line([[x, -10], [x + lean, -5], [x + lean, -1]], x === 1 || x === -11 ? '#452834' : fur, 2.7)
+    line([[x + lean, -2], [x + lean, 0]], '#392536', 2.8)
   }
-  if (t.work === 'school') {
-    house(0, 4, 1.15, '#ffecba', '#4e80bc', true)
-    disk(0, -53, 7, 7, '#ffde82')
+  facet(-4, -12, 13, boar || bison ? 8 : 6.7, coat, 8)
+  if (boar) {
+    poly([[-13, -17], [-2, -23], [7, -20], [10, -14]], fur)
+    facet(8, -12, 8, 7, '#713834')
+    poly([[6, -17], [3, -23], [10, -19]], '#54243a')
+    box(15, -7, 7, 5, 4, '#ff9782')
+    poly([[10, -6], [13, -8], [11, -13], [8, -7]], cream)
+    disk(10, -14, 1.45, 1.45, dark)
+    disk(-17, -14, 2.3, 2.7, null, fur, 1.6)
+  } else if (bison) {
+    facet(2, -16, 11, 11, '#5b3431', 8)
+    facet(10, -13, 8, 9, '#48273a', 7)
+    facet(14, -9, 5, 4, '#ac664d')
+    for (const x of [6, 16]) poly([[x - 2, -16], [x - 5, -25], [x + 3, -18]], cream)
+    disk(12, -15, 1.2, 1.2, '#fff0aa')
+    line([[-15, -14], [-18, -7]], '#562f2e', 2.4)
+  } else {
+    poly([[-13, -16], [-4, -11], [4, -11], [5, -6], [-7, -7]], cream)
+    poly([[0, -12], [5, -23], [11, -24], [8, -11], [4, -8]], coat)
+    poly([[8, -11], [5, -16], [9, -23], [11, -21]], cream)
+    for (const d of [-1, 1]) {
+      const x = 8 + 3 * d
+      const horn = snow ? cream : '#573338'
+      if (antelope) line([[x, -24], [x - 5, -31], [x - 8, -37]], horn, 2.2)
+      else {
+        line([[x, -24], [x + d * 5, -30], [x + d * 5, -35]], horn, 2.3)
+        line([[x + d * 4, -29], [x, -31], [x, -33]], horn, 2)
+      }
+    }
+    facet(10, -22, 7, 5, coat)
+    poly([[7, -24], [-1, -28], [1, -22]], fur)
+    poly([[10, -19], [16, -23], [19, -19], [15, -17]], cream)
+    disk(18, -20, 1.9, 1.5, dark)
+    disk(12, -23, 1.4, 1.5, '#231832')
+    disk(-15, -14, 2.6, 3.6, cream)
+    if (!antelope) for (const x of [-10, -5, 0]) disk(x, -15, 1.3, 1.1, cream)
+  }
+}
+function orchard(kind, pal) {
+  const fruit = ['#ec3934', '#f9516b', '#ffad37', '#ff7e17', '#8157ef',
+    '#ff742b', '#ffb931', '#cb2068', '#e42c3c', '#ee4e26'][kind]
+  const leaves = kind === 8 ? '#407e77' : kind === 7 ? '#783569' : '#238346'
+  box(0, 6, 6, 18, 5, '#9b4929')
+  for (const d of [-1, 1]) line([[0, -3], [d * 12, -13]], '#793c23', 4.4)
+  for (const [x, y] of [[-11, -12], [1, -21], [12, -11], [0, -9]]) {
+    facet(x, y, 11, kind === 9 ? 7 : 9, x ? leaves : tint(leaves, 18), 7)
+    if (kind === 8) facet(x - 1, y - 6, 8, 4.5, '#f7ffff')
+    if (kind === 5) poly([[x, y], [x + 3, y - 14], [x + 10, y - 6]], pal[2])
+  }
+  for (const [x, y] of [[-4, -22], [6, -17], [-13, -10], [12, -6], [-2, -7]]) {
+    facet(x, y, 5, 5.1, fruit, 7)
+    disk(x - 1.4, y - 1.8, 1.4, 1.1, '#ffe8a3')
+    poly([[x, y - 4], [x + 3, y - 9], [x + 6, y - 8]], '#add93f')
   }
 }
 function goods(t, silhouette = false) {
+  const kind = Math.floor(t.zone / 10)
   if (t.res === 'wheat') {
-    if (!silhouette) disk(1, 4, 17, 7, '#80562244')
-    for (const [x, y, d] of [
-      [-9, 3, -0.35],
-      [8, 5, 0.4],
-      [0, 6, 0],
-    ]) {
-      group(x, y, 1, () => {
-        c.rotate(d)
-        line(
-          [
-            [0, 0],
-            [0, -19],
-          ],
-          '#a75b20',
-          2.5,
-        )
-        for (const sign of [-1, 1])
-          for (let j = 0; j < 3; j++) {
-            const a = -4 - j * 5
-            poly(
-              [
-                [0, a],
-                [sign * 5, a - 3],
-                [sign * 5, a - 8],
-                [0, a - 5],
-              ],
-              sign > 0 ? '#ffb622' : '#fff2a5',
-              '#ac681c',
-              0.8,
-            )
+    if (!silhouette) disk(0, 7, 20, 7, '#80562259')
+    for (const [x, y, scale] of [[-11, 5, 0.74], [11, 6, 0.8], [-5, 7, 1], [5, 10, 0.93], [0, 6, 1.17]]) {
+      group(x, y, scale, () => {
+        c.rotate(x * 0.042)
+        line([[0, 0], [0, -26]], '#a95a13', 2.6)
+        for (const d of [-1, 1]) {
+          poly([[0, -1], [d * 7, -5], [d * 9, -13], [0, -5]], d < 0 ? '#bd8b14' : '#e6b32a')
+          for (let i = 0; i < 3; i++) {
+            const a = -8 - i * 4.5
+            poly([[0, a], [d * 4.8, a - 3], [d * 5.4, a - 9], [0, a - 5]],
+              d > 0 ? '#ffae16' : '#ffea65', '#b55c0e', 1)
           }
-        facet(0, -22, 3, 5, '#ffdd58')
+        }
+        facet(0, -26, 2.7, 5.8, '#ffdf47')
       })
     }
-  }
-  if (t.res === 'fruit') {
-    for (let [x, y] of [
-      [-7, -6],
-      [12, 1],
-      [-10, 8],
-    ]) {
-      group(x, y, 0.95, () => {
-        if (!silhouette) disk(1, 2, 10, 4, '#356c4855')
-        facet(0, -5, 9, 8, '#509541')
-        facet(-4, -9, 4.9, 4.5, '#ff7540')
-        facet(4, -6, 5, 5, '#ffb130')
-        poly(
-          [
-            [0, -11],
-            [-3, -17],
-            [3, -16],
-          ],
-          '#21864a',
-        )
-      })
-    }
+  } else if (t.res === 'fruit') {
+    if (!silhouette) disk(1, 6, 15, 5, '#1c492966')
+    orchard(kind, localPalette(t.zone))
   } else if (t.res === 'ore') {
-    crystal(8, 14, 1.2, '#54dcff')
-    crystal(18, 14, 0.8, '#53d1fa')
-    crystal(0, 14, 0.68, '#adf1ff')
+    for (const [x, y, k] of [[-2, 11, 0.84], [8, 13, 1.46], [17, 15, 1.05], [3, 16, 0.65]])
+      crystal(x, y, k, kind === 8 ? '#3995ff' : '#27defc')
+    group(10, -8, 0.59, () => poly(glint, '#ffffff'))
   } else if (t.res === 'game') {
-    group(7, 10, 1.1, () => {
-      for (let x of [-7, 4])
-        line(
-          [
-            [x, -8],
-            [x, 0],
-          ],
-          '#75472c',
-          2,
-        )
-      facet(-1, -8, 10, 6, '#d98647', 6)
-      facet(7, -14, 5, 5, '#e7a25e', 5)
-      poly(
-        [
-          [6, -18],
-          [3, -24],
-          [9, -20],
-        ],
-        '#91552d',
-      )
-      disk(9, -15, 1, 1, '#29213a')
-      disk(-10, -9, 2.5, 2.7, '#fff6cd')
-    })
+    if (!silhouette) disk(6, 12, 18, 5, '#0c392966')
+    group(6, 13, 1.07, () => wildlife(kind))
   } else if (t.res === 'fish') {
-    for (let [x, y] of [
-      [-8, -4],
-      [10, 5],
-    ]) {
-      group(x, y, 0.83, () => {
-        if (!silhouette) disk(0, 5, 16, 4, null, '#cffdff99')
-        poly(
-          [
-            [-15, 3],
-            [-5, -7],
-            [3, -8],
-            [10, -2],
-            [15, -6],
-            [14, 4],
-            [8, 1],
-            [-4, 4],
-          ],
-          '#c4fcff',
-        )
-        poly(
-          [
-            [-15, 3],
-            [-5, -7],
-            [3, -8],
-            [10, -2],
-            [-2, -3],
-          ],
-          '#69cbec',
-        )
-        disk(-7, -2, 1.5, 1.5, '#174a6d')
+    const back = kind === 5 || kind === 9 ? '#fd7139' : kind === 8 ? '#5764bb' : '#1868a7'
+    for (const [x, y, size] of [[-8, -3, 1.02], [9, 10, 0.77]]) {
+      group(x, y, size, () => {
+        if (!silhouette) disk(0, 4, 18, 4.7, '#13559055', '#c7fcffbb', 1.4)
+        c.rotate(-0.27)
+        poly([[7, -2], [16, -9], [15, -2], [17, 4], [6, 1]], back, '#e5ffff', 1.3)
+        poly([[-6, -6], [1, -12], [5, -5]], '#ffd66b')
+        poly([[-16, -1], [-9, -7], [-1, -8], [11, -2], [3, 4], [-9, 5]], '#edffff')
+        poly([[-16, -1], [-9, -7], [-1, -8], [11, -2], [-4, 0]], back)
+        poly([[-3, -1], [3, 0], [3, 5]], '#ffbb44')
+        disk(-9, -2, 2.6, 2.6, '#ffffff')
+        disk(-10, -2, 1.65, 1.65, '#14213d')
       })
     }
   }
@@ -12340,7 +12994,26 @@ function sprite(key, x, y, size, draw, effect) {
   }
   c.drawImage(sprites.get(key), x, y, size, size)
 }
-function feature(t, pal, rng, harvestable) {
+function ripples(time) {
+  for (const side of [-1, 1]) {
+    const u = 13 * side + 5 * Math.sin(time * 1.4)
+    const y = 7 * side + Math.sin(time * 2.1)
+    const r = 5 + 3.5 * Math.sin(time * 2 + side)
+    c.globalAlpha = 0.25 + 0.22 * Math.cos(1.75 * time + side)
+    line([[u - r, y], [u, y - 1.4], [u + r * 0.5, y], [u + r, y - 0.4]], '#e1ffff', 1.7)
+    line([[u - 1, y + 3], [u + 3, y + 3]], '#a1faff', 1.3)
+  }
+}
+const waveTile = (t) => t.type === 'water' && !t.res && t.i % 3 === 1
+const animatedWorks = new Set(['port', 'windmill', 'forge', 'sawmill', 'factory'])
+function tileMotion(s, w, t, view, front) {
+  if (!view?.ambient || view.dest.has(t.i)) return
+  if (!animatedWorks.has(t.work) && t.site !== 'ruin' && !waveTile(t)) return
+  if (visibleUnitAt(w, human(s), t)) return
+  if (front?.seen && (front.city || industries[front.work] || front.type === 'peak')) return
+  return { parts: view.ambient, phase: (t.i * 3.71) % 20 }
+}
+function feature(s, w, t, pal, harvestable, view) {
   let [x, y] = pos(t)
   if (!t.seen) return
   group(x, y - elevation(t), 1, () => {
@@ -12359,7 +13032,21 @@ function feature(t, pal, rng, harvestable) {
       }
       return
     }
-    if ((t.work && t.type !== 'peak') || t.site) return structure(t, pal)
+    if (t.work === 'farm') return farm(t, w.tiles[t.parent])
+    const front = view && at(w, t.q + 1, t.r + 1)
+    const motion = tileMotion(s, w, t, view, front)
+    // Leave a chimney or roof visible beside the higher city in front.
+    if (front?.seen && front.city?.level >= 3 && view.selected !== t.i && t.type !== 'water' &&
+        (industries[t.work] || t.site || t.work === 'school')) {
+      c.translate(-19, -6)
+      c.scale(0.86, 0.86)
+    }
+    if (t.work === 'port') return harbor(w, t, view && visibleUnitAt(w, human(s), t), motion)
+    if (industries[t.work])
+      return industry(t.work, w.tiles[t.parent]?.seen ? workLevel(w, t) : 1, view?.growth?.get(t.i), motion)
+    if ((t.work && t.type !== 'peak') || t.site) return structure(t, pal, motion)
+    if (motion && waveTile(t)) movingPart(motion, ripples)
+    const rng = random(s.seed + 73 * t.i)
     if (t.type === 'peak') {
       mountain(10, -6, 0.89, tint(pal[6], -17))
       mountain(-8, 1, 0.78 + rng() * 0.46, pal[6])
@@ -12367,7 +13054,8 @@ function feature(t, pal, rng, harvestable) {
     } else if (t.type === 'forest') {
       localForest(t, pal, rng)
     }
-    if (harvestable && c.canvas.ownerDocument) sprite(t.res, -32, -32, 64, () => goods(t, true), 'resource')
+    if (harvestable && c.canvas.ownerDocument)
+      sprite(t.res + Math.floor(t.zone / 10), -38, -43, 76, () => goods(t, true), 'resource')
     goods(t)
   })
 }
@@ -12376,15 +13064,22 @@ function tilePortrait(context, s, w, t) {
   c = context
   const [x, y] = pos(t),
     pal = localPalette(t.zone)
-  const tall = t.city && (t.city.level > 2 || s.players[t.city.owner].age >= 5)
-  group(c.canvas.width / 2, c.canvas.height * (tall ? 0.73 : 0.63), tall ? 0.94 : 1.16, () => {
+  const landmark = industries[t.work] || t.work === 'temple'
+  let [baseline, scale] = landmark ? [0.68, 1] : [0.63, 1.16]
+  if (t.city) {
+    const size = citySize(t.city.level)
+    const top = ((s.players[t.city.owner].age >= 5 ? 70 : 67) + size.rise) * size.height
+    scale = Math.min(1.16, (c.canvas.height - 8) / (top + 36))
+    baseline = 1 - (36 * scale + 4) / c.canvas.height
+  }
+  group(c.canvas.width / 2, c.canvas.height * baseline, scale, () => {
     c.lineJoin = c.lineCap = 'round'
     c.translate(-x, elevation(t) - y)
     terrain(w, t, pal)
     if (t.city) {
       const p = s.players[t.city.owner]
       group(x, y - elevation(t), 1, () => skyline(t, faction(p), p.age, pal))
-    } else feature(t, pal, random(s.seed + 73 * t.i), false)
+    } else feature(s, w, t, pal, false)
   })
 }
 // Keep the plate on the front edge, even with units on all three adjacent tiles.
@@ -12505,47 +13200,79 @@ function badge(x, y, col, symbol) {
   c.fillStyle = col
   c.fillText(symbol, x, y)
 }
-function drawRoads(w, visible) {
-  const segments = []
-  const junction = (t) => t?.seen && (t.road || t.city)
-  const ground = (t) => {
-    const [x, y] = pos(t)
-    return [x, y - elevation(t)]
+function ground(t) {
+  const [x, y] = pos(t)
+  return [x, y - elevation(t)]
+}
+function drawRoads(s, w, visible, territory) {
+  const paths = [[], [], []]
+  const junction = (t) => t?.seen && (t.road || t.city || t.work === 'port')
+  const era = (t) => {
+    const age = s.players[territory[t.i]?.city.owner ?? t.builder]?.age ?? 0
+    return age >= 4 ? 2 : age >= 2 ? 1 : 0
   }
   for (const t of visible) {
     if (!t.seen || !t.road) continue
-    const [x, y] = ground(t)
+    const start = ground(t), style = era(t)
     let linked = false
     for (const v of around(w, t)) {
       if (!junction(v)) continue
       linked = true
       if (v.road && v.i < t.i) continue
-      // Keep filled blocks legible instead of drawing an X in every block.
       if (v.q !== t.q && v.r !== t.r && junction(at(w, v.q, t.r)) && junction(at(w, t.q, v.r))) continue
-      segments.push([[x, y], ground(v)])
+      const end = ground(v)
+      if (v.road && style !== era(v)) {
+        const mid = [(start[0] + end[0]) / 2, (start[1] + end[1]) / 2]
+        paths[style].push([start, mid])
+        paths[era(v)].push([mid, end])
+      } else paths[style].push([start, end])
     }
-    if (!linked)
-      segments.push([
-        [x - 14, y + 9],
-        [x + 14, y - 9],
-      ])
+    if (!linked) {
+      const [x, y] = start
+      paths[style].push([[x - 14, y + 9], [x + 14, y - 9]])
+    }
   }
-  if (!segments.length) return
+  const styles = [
+    [['#895335', 9], ['#f6ca84', 6.7], ['#c98b54', 1.5, [1, 5]]],
+    [['#665462', 11], ['#e5d7bc', 8.6], ['#a39693', 6.5], ['#e8e2d5', 5.6, [1, 6]]],
+    [['#25354d', 12], ['#d9e3e2', 10], ['#506076', 8], ['#ffe28e', 1.5, [6, 6]]],
+  ]
   c.save()
-  for (const [ink, width] of [
-    ['#754b39', 9],
-    ['#f5cf91', 6.5],
-    ['#bd8a5c', 1.4],
-  ]) {
-    if (width === 1.4) c.setLineDash([2, 5])
+  for (const [i, segments] of paths.entries()) {
+    if (!segments.length) continue
     c.beginPath()
-    for (const [[x, y], [a, b]] of segments) {
-      c.moveTo(x, y)
-      c.lineTo(a, b)
+    for (const [a, b] of segments) {
+      c.moveTo(...a)
+      c.lineTo(...b)
     }
-    c.strokeStyle = ink
-    c.lineWidth = width
-    c.stroke()
+    for (const [ink, width, dash = []] of styles[i]) {
+      c.setLineDash(dash)
+      c.strokeStyle = ink
+      c.lineWidth = width
+      c.stroke()
+    }
+  }
+  c.restore()
+}
+function drawTrade(routes) {
+  const ends = new Set()
+  const stop = (t) => {
+    const [x, y] = ground(t)
+    return [x, y + (t.city ? 7 : t.work === 'port' ? 5 : 0)]
+  }
+  c.save()
+  for (const { path, sea } of routes) {
+    const points = path.map(stop)
+    line(points, sea ? '#114775b8' : '#673719bc', 7)
+    if (sea) c.setLineDash([6, 7])
+    line(points, sea ? '#ccffff' : '#ffde56', 3.8)
+    c.setLineDash([])
+    for (const t of [path[0], path.at(-1)]) if (t.city || t.work === 'port') ends.add(t)
+  }
+  for (const t of ends) {
+    const [x, y] = stop(t)
+    disk(x, y, 6, 5, t.city ? '#ffce40' : '#58ebff', '#172d4e', 2)
+    disk(x, y, 2.5, 2, '#ffffff')
   }
   c.restore()
 }
@@ -12582,12 +13309,48 @@ function flames(x, y, time) {
     }
   })
 }
+function paintAmbient(ctx, view, time) {
+  c = ctx
+  c.save()
+  c.lineJoin = c.lineCap = 'round'
+  for (const part of view.ambient) {
+    c.save()
+    part(time / 1000)
+    c.restore()
+  }
+  c.restore()
+}
 function paintFires(ctx, view, time) {
   c = ctx
   c.save()
   c.translate(view.x, view.y)
   c.scale(view.k, view.k)
   for (const { x, y, seed } of view.fires) flames(x, y, time / 1000 + seed)
+  c.restore()
+}
+// Fade the entire skyline as one object so the selected tile shows through.
+let cityLayer
+function drawSkyline(t, p, pal, behind, growth) {
+  const draw = () => skyline(t, faction(p), p.age, pal, growth)
+  if (!behind || !c.canvas.ownerDocument) return draw()
+  if (!cityLayer) {
+    cityLayer = c.canvas.ownerDocument.createElement('canvas')
+    cityLayer.width = 300
+    cityLayer.height = 690
+  }
+  const board = c
+  try {
+    c = cityLayer.getContext('2d')
+    c.setTransform(3, 0, 0, 3, 150, 600)
+    c.clearRect(-50, -200, 100, 230)
+    c.lineJoin = c.lineCap = 'round'
+    draw()
+  } finally {
+    c = board
+  }
+  c.save()
+  c.globalAlpha = 0.25
+  c.drawImage(cityLayer, -50, -200, 100, 230)
   c.restore()
 }
 function paintBoard(ctx, s, w, view) {
@@ -12610,14 +13373,14 @@ function paintBoard(ctx, s, w, view) {
     let [u, v] = pos(t)
     return (
       x + (u + 65) * k >= 0 &&
-      x + (u - 65) * k < c.canvas.width &&
+      x + (u - 65) * k < (view.width ?? c.canvas.width) &&
       y + (v + 80) * k >= 0 &&
-      y + (v - 120) * k < c.canvas.height
+      y + (v - (t.city && t.seen ? 230 : 120)) * k < (view.height ?? c.canvas.height)
     )
   })
   const sorted = visible.slice().sort((a, b) => a.q + a.r - (b.q + b.r))
   for (let t of sorted) terrain(w, t, localPalette(t.zone), k)
-  drawRoads(w, visible)
+  drawRoads(s, w, visible, territory)
   // Mist sits behind every explored landmark, border and interaction marker.
   for (const t of sorted) if (!t.seen) fog(w, t, random(s.seed + 73 * t.i))
   for (let t of w.tiles) {
@@ -12677,6 +13440,7 @@ function paintBoard(ctx, s, w, view) {
     )
   }
   view.fires = []
+  view.ambient = view.animate && !view.reduced && !view.plan && k >= 0.48 ? [] : null
   for (let row = -2 * w.radius; row <= 2 * w.radius; row++) {
     for (let t of visible)
       if (t.r + t.q === row) {
@@ -12695,7 +13459,9 @@ function paintBoard(ctx, s, w, view) {
               c.translate(0, -lift)
               c.scale(1 - lift * 0.003, 1 + lift * 0.006)
             }
-            skyline(t, faction(p), p.age, pal)
+            const behind = at(w, t.q - 1, t.r - 1)
+            const focus = behind?.seen && (behind === seat || view.growth?.has(behind.i))
+            drawSkyline(t, p, pal, focus, view.growth?.get(t.i))
             if (t.city.bonuses.includes('wall')) {
               for (let i = -4; i <= 4; i++) {
                 const h = i % 2 === 0 ? 17 : 12
@@ -12707,11 +13473,13 @@ function paintBoard(ctx, s, w, view) {
             flames(u - 24, v - elevation(t) - 12, 0)
         } else if (t.seen) {
           const harvestable = t.res && developmentHint(s, w, human(s), t, territory[t.i] || null)
-          feature(t, pal, random(s.seed + 73 * t.i), harvestable)
+          feature(s, w, t, pal, harvestable, view)
         }
         c.globalAlpha = 1
       }
   }
+  if (seat?.city && (view.tileOnly || !visibleUnitAt(w, human(s), seat)))
+    drawTrade(tradeRoutes(w, human(s), seat))
   // Keep small pieces legible behind the trees and rooftops one row ahead.
   for (const t of sorted) {
     if (!t.seen) continue
@@ -13154,6 +13922,7 @@ function sky(ctx, w, h, space) {
 const suns = ['#ffbd60', '#84e5ff', '#ff7968', '#eb8bff', '#ffeaaa']
 function paintGalaxy(ctx, s, v) {
   c = ctx
+  v.jumpLabels = v.jumpPicker ? new Set() : null
   let pts = s.stars.map((a) => [v.x + a.x * v.k, v.y + a.y * v.k])
   for (let star of s.stars) {
     for (let i of star.links)
@@ -13195,6 +13964,9 @@ function paintGalaxy(ctx, s, v) {
   for (let star of s.stars) {
     let [x, y] = pts[star.id],
       selected = v.star === star.id
+    const route = v.jumpPicker?.routes[star.id]
+    c.save()
+    if (route?.block && !selected) c.globalAlpha = 0.42
     let owner = starOwner(s, star),
       known = star.known
     let col = known ? suns[star.id % 5] : ['#6c83bc', '#ac9cdb', '#689bca', '#987abd'][star.id % 4],
@@ -13207,6 +13979,7 @@ function paintGalaxy(ctx, s, v) {
       known && owner >= 0 ? faction(s.players[owner]).color : known && owner === -2 ? '#ffb28c' : '#7486af'
     glow(x, y, size * 3.8, col + '73')
     if (selected) disk(x, y, size + 14, size + 14, null, '#ffe6a4', 2.1)
+    if (route && !route.block) disk(x, y, size + 13, size + 13, '#60fbd525', '#72fce1', 2)
     if (known) glow(x, y, size * 2.65, col + 'a2')
     const hole = star.kind === 'blackhole'
     if (hole) {
@@ -13244,7 +14017,7 @@ function paintGalaxy(ctx, s, v) {
     label(
       x,
       y + size + 20,
-      known ? star.name : '?',
+      known ? star.name : route ? (hole ? 'Black hole' : '? ' + (star.id + 1)) : '?',
       color,
       s.size === 'galaxy' ? 11 : 13,
       '#0c1c3b',
@@ -13255,6 +14028,11 @@ function paintGalaxy(ctx, s, v) {
       group(x - size - 19, y + 5, 0.31, () => shipShape('#43eaca', '#2585bd', 1))
     }
     if (hostile) badge(x + size + 9, y - size - 6, '#ff7b68', hostile)
+    if (route && !route.block && !pts.some(([u, v]) => Math.abs(u - x) < 63 && Math.abs(v - y - 52) < 40)) {
+      label(x, y + size + 42, route.turns + 't · ' + route.cost + ' fuel', '#72fce1', 10, '#102a35')
+      v.jumpLabels.add(star.id)
+    }
+    c.restore()
   }
 }
 // Faceted ships share a beveled prow and colored engine trails.
@@ -13506,7 +14284,7 @@ function titleScene(ctx, w, h) {
       pine(x, y, k, '#1f9a73')
     broad(104, -4, 1.12, '#f78142')
     broad(83, -13, 0.92, '#eb5e32')
-    town({ city: { level: 3, bonuses: [] } }, tribes[0], 1, palettes[0])
+    skyline({ city: { level: 3, bonuses: [] } }, tribes[0], 1, palettes[0])
     for (const [x, y, k] of [
       [-74, 20, 0.7],
       [-58, 26, 0.84],
@@ -13529,7 +14307,7 @@ function titleScene(ctx, w, h) {
   })
 }
 
-return {step,surfaceTilt,pos,borderGeometry,citySize,portrait,elevation,fogRim,tilePortrait,cityLabelOffset,paintFires,paintBoard,unitScale,targetOffset,garrison,paintMover,sky,paintGalaxy,orbitScene,titleScene}
+return {step,surfaceTilt,pos,borderGeometry,citySize,paintVault,portrait,elevation,fogRim,tilePortrait,cityLabelOffset,paintAmbient,paintFires,paintBoard,unitScale,targetOffset,garrison,paintMover,sky,paintGalaxy,orbitScene,titleScene}
 })();
 const iconsModule=(()=>{
 const symbols = {
@@ -13973,7 +14751,7 @@ function theme(age) {
     }
   }
 }
-function play(kind) {
+function play(kind, level = 1) {
   if (!ctx || !settings.effects) return
   let notes = (list, d = 0.08, v = 0.16) => list.forEach((h, i) => wood(h, i * d, v * 1.3, master, 0.42))
   switch (kind) {
@@ -14008,6 +14786,16 @@ function play(kind) {
       rush(3100, 0.16, 0.14, 0.12)
       notes([440, 660, 880])
       break
+    case 'grow': {
+      const pitch = [262, 294, 330, 392, 440, 523, 587, 659][Math.min(8, level) - 1]
+      wood(172, 0, 0.25)
+      rush(340, 0.38, 0.18, 0, 3400, 0.16, 'bandpass')
+      tone(pitch / 2, 0, 0.45, 0.21, 'triangle', pitch, master, 0.055, 0.19, 0.16)
+      tone(pitch, 0.07, 0.43, 0.15, 'sine', pitch * 1.5, master, 0.06, 0.15, 0.14)
+      tone(pitch * 2, 0.23, 0.51, 0.14)
+      tone(pitch * 3, 0.26, 0.32, 0.055)
+      break
+    }
     case 'coin':
       notes([784, 1174, 1568], 0.062, 0.12)
       break
@@ -14154,6 +14942,7 @@ const {
   defenseRange,
   canFire,
   fleetAt,
+  jumpReady,
   shipPower,
   cities,
   has,
@@ -14934,6 +15723,12 @@ function paintSystem(c, s, v, starId, shipId, planetId, enemyId, siteId = null, 
     const [x, y] = systemPoint(v, pointForFleet(f))
     const r = hullSize(v)
     obstacles.push({ x, y, r: r + 4 })
+    const selected = v.jumpPicker?.ids.has(f.id)
+    if (v.jumpPicker) {
+      c.save()
+      if (!jumpReady(s, p, f)) c.globalAlpha = 0.28
+      else disc(c, x, y, r + 3, selected ? '#ffcf5833' : null, selected ? gold : ready, selected ? 2.5 : 1)
+    }
     shipToken(
       c,
       x,
@@ -14941,11 +15736,12 @@ function paintSystem(c, s, v, starId, shipId, planetId, enemyId, siteId = null, 
       r,
       f,
       s.players[f.owner],
-      f === active,
+      selected || f === active,
       !!(active && f.owner && canDuel(s, p, active, f)),
       enemyId === f.id,
       heading(f),
     )
+    if (v.jumpPicker) c.restore()
   }
   placeNames(c, v, names, obstacles)
   c.restore()
@@ -14979,6 +15775,7 @@ function pickSystem(s, v, starId, shipId, x, y) {
   const size = Math.max(0.55, Math.min(1.65, v.k))
   for (const f of fleets)
     consider(map.nodes[f.node], Math.max(15, hullSize(v) * 1.1), (f.owner ? 'contact:' : 'fleet:') + f.id)
+  if (v.jumpPicker) return closest?.order ?? ''
   for (const body of map.planets) consider(body, Math.max(16, 20 * size), 'planet:' + body.id + ':map')
   for (const site of orbitSites(s, starId))
     consider(site, Math.max(15, (site.id ? 18 : sunRadius) * size), 'site:' + site.id)
@@ -15168,6 +15965,8 @@ function systemControls(s, id, ship, planetId, contact, button, price, siteId = 
     stat('attack', shipPower(p, f)) +
     stat('rocket', f.cargo ? '1 troop' : 'Empty')
   if (!f.spent) {
+    if (s.stars.length > 1 && jumpReady(s, p, f))
+      actions += button('jumpTo', icon('galaxy', 17) + 'Jump', 'yellow', false, 'Jump to new system')
     if (adjacent && f.cargo) {
       const land = canLand(s, p, f, adjacent)
       actions += button(
@@ -15374,6 +16173,8 @@ const {
   autoWorld,
   launch,
   land,
+  jumpReady,
+  hasJumpRoute,
   jumpGroup,
   fuelIncome,
   jumpCost,
@@ -15419,6 +16220,8 @@ const {
   titleScene,
   paintBoard,
   paintFires,
+  paintAmbient,
+  paintVault,
   paintGalaxy,
   sky,
   portrait,
@@ -15436,7 +16239,14 @@ const {
 } = systemModule
 const { icon, techArt } = iconsModule
 const { configure, contactMusic, enableSound, play, fadeTheme, theme } = soundModule
-const { reportStyle, importantReports, replayTiming, watchOrders } = feedbackModule
+const {
+  reportStyle,
+  importantReports,
+  replayTiming,
+  watchOrders,
+  industryLevels,
+  industryGains,
+} = feedbackModule
 
 const by = (id) => document.getElementById(id)
 const viewport = by('viewport'),
@@ -15463,6 +16273,8 @@ let onTitle = true,
   chosen = null,
   tileOnly = false,
   ship = null,
+  jumpPicker = null,
+  exhaustedFrom = null,
   landing = null,
   bombing = null,
   focusWorld = 0,
@@ -15814,20 +16626,32 @@ function defaults(overview = false) {
     y = height * 0.51 + (17 - v) * k
   }
   if (space) {
-    let xs = state.stars.map((a) => a.x),
-      ys = state.stars.map((a) => a.y)
+    const routes = jumpPicker?.routes
+    const extent = routes ? state.stars.filter((a) => a.id === star || routes[a.id].direct) : state.stars
+    const xs = extent.map((a) => a.x),
+      ys = extent.map((a) => a.y)
     const dim = (v) => Math.max(...v) - Math.min(...v)
     const mid = (v) => (Math.max(...v) + Math.min(...v)) / 2
-    let wide = width - (narrow || !showSide ? 0 : 335),
+    const sidePicker = routes && width > 600 && height <= 500
+    const wide = width - (sidePicker ? 250 : narrow || !showSide ? 0 : 335),
       high = height - (narrow && showSide ? height * 0.33 : 0)
-    k = Math.min((wide - 125) / dim(xs), (high - 273) / dim(ys))
-    k = Math.max(k, narrow || short ? 40 : 36)
-    k = Math.min(k, 115)
+    const scale = Math.min(
+      (wide - (routes ? 96 : 125)) / dim(xs),
+      (high - (sidePicker ? 190 : routes ? 310 : 273)) / dim(ys),
+    )
+    k = Math.min(115, Math.max(scale, routes ? 36 : narrow || short ? 40 : 36))
     x = wide / 2 - mid(xs) * k
-    y = high / 2 - mid(ys) * k
-    if (narrow || short) {
+    y = high / 2 - mid(ys) * k - (routes && !sidePicker ? 60 : 0)
+    if ((narrow || short) && !routes) {
       x = wide / 2 - state.stars[star].x * k
       y = high / 2 - state.stars[star].y * k
+    } else if (routes && scale < k) {
+      // Keep the source in reach when a long route needs panning.
+      const origin = state.stars[star]
+      const u = x + origin.x * k,
+        v = y + origin.y * k
+      x += Math.min(wide - 55, Math.max(55, u)) - u
+      y += Math.min(high - (sidePicker ? 80 : 172), Math.max(100, v)) - v
     }
   }
   view = { x, y, k, base: k, dest: new Set(), victims: new Set(), selected: chosen, star }
@@ -15870,11 +16694,13 @@ function draw() {
   view.plan = plan
   view.reduced = prefs.reduced
   view.star = star
+  view.jumpPicker = jumpPicker
   view.selected = chosen
   view.tileOnly = tileOnly
   const frame = sequence?.frame
   const snapshot = frame ? (sequence.hit ? frame.after : frame.before) : state
   view.bounce = cityPulse
+  view.growth = growth
   view.moving = new Set()
   if (autoAnim) for (const { u } of autoAnim.moves) view.moving.add(u.id)
   if (moveAnim) view.moving.add(moveAnim.u.id)
@@ -15885,15 +16711,24 @@ function draw() {
   }
   if (space === 'orbit') {
     if (frame) paintSystem(ctx, snapshot, view, star, null, null, null, null, frame.motion)
+    else if (jumpPicker) paintSystem(ctx, state, view, star, null, null, null)
     else paintSystem(ctx, state, view, star, activeShip(), planetId, contactId, siteId)
   } else if (space) paintGalaxy(ctx, snapshot, view)
   else {
+    view.width = width
+    view.height = height
+    view.animate = !frame && !view.reduced
     paintBoard(ctx, snapshot, snapshot.worlds[worldId], view)
-    if (showFires()) requestEffects()
+    lastAmbient = -Infinity
+    if (page && hasAmbient()) {
+      fx.clearRect(0, 0, width, height)
+      paintAmbient(fx, view, performance.now())
+    }
+    if (showFires() || hasAmbient()) requestEffects()
   }
 }
 function activeShip() {
-  return planetId == null && siteId == null && contactId == null ? ship : null
+  return !jumpPicker && planetId == null && siteId == null && contactId == null ? ship : null
 }
 function orders() {
   let t = selected(),
@@ -15943,7 +16778,7 @@ function zoom(n, x = width / 2, y = height / 2) {
   n = Math.min(1.25, Math.max(0.8, n))
   const w = world(),
     scale = view.k * n
-  if (state.size !== 'hearth' && !landing && !bombing) {
+  if (state.size !== 'hearth' && !landing && !bombing && !jumpPicker) {
     const boardFit = Math.min(width / (w.diameter * 100 + 30), height / (w.diameter * 64 + 70))
     if (!space && n < 1 && scale < boardFit * 0.56) {
       changeLayer()
@@ -15979,7 +16814,7 @@ function zoom(n, x = width / 2, y = height / 2) {
   }
   let next =
     space === 'orbit'
-      ? Math.min(view.base * 3.8, scale)
+      ? Math.max(view.base * 0.5, Math.min(view.base * 3.8, scale))
       : Math.max(space ? 26 : 0.03, Math.min(space ? Math.max(320, view.base * 3.4) : 3.6, scale))
   view.x = x + ((view.x - x) * next) / view.k
   view.y = y + ((view.y - y) * next) / view.k
@@ -16013,6 +16848,26 @@ function burst(pt, text = '', color = '#ffda7e', count = 22) {
   }
   flares.push({ x, y, offset, text, color, start })
   requestEffects()
+}
+const growth = new Map()
+const growthDuration = 560
+function showGrowth(w, before, seq) {
+  const gains = before ? industryGains(w, before).filter(({ tile }) => onScreen(w.tiles[tile])) : []
+  if (!seq) {
+    for (const { world, tile, level } of state.rewards) {
+      if (world !== w.id || !onScreen(w.tiles[tile]) || gains.some((g) => g.tile === tile)) continue
+      gains.push({ tile, from: level - 1, level: w.tiles[tile].city.level })
+    }
+  }
+  if (!gains.length) return false
+  const start = performance.now()
+  if (!prefs.reduced) {
+    for (const gain of gains) growth.set(gain.tile, { ...gain, start, progress: 0 })
+    requestEffects()
+  }
+  // One rising chord for the entire order, even when a market grows too.
+  if (!seq || speedAllowsSound(seq)) play('grow', Math.max(...gains.map((g) => g.level)))
+  return true
 }
 function signalCity(tile) {
   cityPulse = null
@@ -16048,7 +16903,8 @@ function replay(frames, done) {
   sequence = { frames, index: -1, speed, done, deadline: start + limit }
   nextFrame(start)
 }
-function finishReplay() {
+function finishReplay(skipped = false) {
+  if (skipped) growth.clear()
   const done = sequence.done
   sequence = null
   busy = false
@@ -16070,7 +16926,7 @@ function nextFrame(time) {
   }
   if (frame.ship && speedAllowsSound(seq)) play('flight')
   if (frame.kind === 'promote' && speedAllowsSound(seq)) play('promote')
-  if (!prev || prev.owner !== frame.owner) drawHUD()
+  if (!prev || prev.owner !== frame.owner || prev.kind === 'vault') drawHUD()
   draw()
   requestEffects()
 }
@@ -16122,6 +16978,10 @@ function animateReplay(time) {
     }
   }
   if (progress >= 1) return nextFrame(seq.start + frame.duration * seq.speed)
+  if (frame.kind === 'vault') {
+    paintVault(fx, view, frame.to, progress)
+    return
+  }
   if (frame.kind === 'revolve') {
     frame.motion = { after: frame.after, t: slide * slide * (3 - 2 * slide) }
     draw()
@@ -16135,6 +16995,8 @@ function animateReplay(time) {
   if (!seq.hit && progress >= frame.impact) {
     seq.hit = true
     dirty = true
+    if (!space && (frame.kind === 'build' || frame.kind === 'capture'))
+      showGrowth(frame.after.worlds[worldId], industryLevels(frame.before.worlds[worldId]), seq)
     if (attack && frame.loss && space !== true && onScreen(frame.to))
       recordHit(space ? frame.to.id : frame.to.i)
     if (attack && speedAllowsSound(seq))
@@ -16187,24 +17049,15 @@ function animateReplay(time) {
   }
 }
 
-// Animate occupation on the effects layer, without repainting the board.
+// Static terrain and buildings stay on the map canvas between actions.
 const showFires = () => !space && !prefs.reduced && view?.fires?.length
+const hasAmbient = () => !space && !prefs.reduced && view?.ambient?.length
+const activeEffects = () =>
+  autoAnim || links.length || moveAnim || jumpAnim || particles.length ||
+  flares.length || sequence || cityPulse || growth.size || showFires()
+let lastAmbient = 0
 function requestEffects() {
-  if (
-    effectPending ||
-    !(
-      autoAnim ||
-      links.length ||
-      moveAnim ||
-      jumpAnim ||
-      particles.length ||
-      flares.length ||
-      sequence ||
-      cityPulse ||
-      showFires()
-    )
-  )
-    return
+  if (effectPending || onTitle || !(activeEffects() || (!page && hasAmbient()))) return
   effectPending = true
   requestAnimationFrame(animate)
 }
@@ -16235,10 +17088,10 @@ function paintCourse(ship, path, progress) {
 }
 function animate(time) {
   effectPending = false
+  if (!activeEffects() && hasAmbient() && time - lastAmbient < 40) return requestEffects()
   fx.clearRect(0, 0, width, height)
   if (onTitle || !view) return
   if (sequence) animateReplay(time)
-  if (showFires()) paintFires(fx, view, time)
   if (autoAnim) {
     const progress = Math.max(0, (time - autoAnim.start) / 380)
     if (progress < 1) for (const order of autoAnim.moves) paintRoute(order, progress)
@@ -16248,12 +17101,23 @@ function animate(time) {
     }
   }
   if (links.length) animateLinks(time)
-  if (cityPulse) {
-    const f = Math.max(0, (time - cityPulse.start) / 310)
-    if (f >= 1) cityPulse = null
-    else cityPulse.lift = Math.sin(f * Math.PI) * (1 - f) * 10
+  if (cityPulse || growth.size) {
+    if (cityPulse) {
+      const f = Math.max(0, (time - cityPulse.start) / 310)
+      if (f >= 1) cityPulse = null
+      else cityPulse.lift = Math.sin(f * Math.PI) * (1 - f) * 10
+    }
+    for (const [i, g] of growth) {
+      g.progress = Math.max(0, (time - g.start) / growthDuration)
+      if (prefs.reduced || g.progress >= 1) growth.delete(i)
+    }
     draw()
   }
+  if (hasAmbient()) {
+    lastAmbient = time
+    paintAmbient(fx, view, time)
+  }
+  if (showFires()) paintFires(fx, view, time)
   if (moveAnim) {
     let a = moveAnim,
       f = Math.max(0, (time - a.start) / a.duration)
@@ -16345,18 +17209,26 @@ function activeUnits() {
   )
 }
 function drawHUD() {
+  if (jumpPicker) {
+    const top = hud.querySelector('.jumpShips')?.scrollTop || 0
+    hud.innerHTML = jumpControls()
+    if (top && !jumpPicker.routes) hud.querySelector('.jumpShips').scrollTop = top
+    return
+  }
   if (sequence) {
     const { owner, kind } = sequence.frame
     const active = state.players[owner],
       f = faction(active)
     const status =
-      kind === 'revolve'
-        ? 'Planets in motion'
-        : kind === 'scout'
-          ? 'Scouting'
-          : owner
-            ? 'Rival turn'
-            : 'Defenses'
+      kind === 'vault'
+        ? 'Opening vault'
+        : kind === 'revolve'
+          ? 'Planets in motion'
+          : kind === 'scout'
+            ? 'Scouting'
+            : owner
+              ? 'Rival turn'
+              : 'Defenses'
     hud.innerHTML = `<div class="top split">
       <div class="pill line brand"><span class="crest" style="--cl:${f.color};--dk:${f.dark}">${avatar(active.tribe, kind === 'scout' ? 'scout' : 'guard', owner)}</span>
       <span><b>${f.name}</b><span class="over" style="color:${f.color}">${status}</span></span></div>
@@ -16378,17 +17250,17 @@ function drawHUD() {
     : space
       ? ''
       : infoCard()
-  const readyFleets = state.fleets.filter((f) => f.owner === p.id && !f.spent)
+  const canMoveFleet = state.fleets.some((f) => jumpReady(state, p, f))
   const allMoved =
     !busy &&
-    !readyFleets.some((f) => !f.moved) &&
+    !canMoveFleet &&
     !state.worlds.some((planet) =>
       planet.units.some(
         (u) => awaitingMove(p, u) || (u.followUp === 'chain' && targets(planet, p, u).length),
       ),
     )
   const endButton = `<div class="end line">
-      ${space === true && readyFleets.length ? btn('fleetNext', icon('fleet', 25) + 'Fleets', 'hudbtn', false, 'Select next fleet') : ''}
+      ${space === true && canMoveFleet ? btn('fleetNext', icon('fleet', 25) + 'Fleets', 'hudbtn', false, 'Select next fleet') : ''}
       ${btn('end', icon('arrow', 30), 'round finish' + (allMoved ? ' yellow' : ''), busy, 'End turn · Hold for next unit')}
     </div>`
   const navBar = `<div class="dock">
@@ -16436,6 +17308,7 @@ function drawHUD() {
       ${layer}
       ${cmd('menu', 'menu', 'Game menu')}
     </div></div>
+    ${orbit && state.stars.length > 1 && readyAt(star).length ? '<div class="orbitalBar line">' + btn('chooseShips', icon('fleet', 18) + 'Select ships', 'cyan') + '</div>' : ''}
     ${!space && !landing && !bombing && !busy ? surfaceBar(w) : ''}
     ${card || navBar}${!card || cycling ? endButton : ''}
     ${space === true && showSide ? systemPanel() : ''}`
@@ -16741,17 +17614,126 @@ function infoCard() {
     ${actions ? '<div class="row">' + actions + '</div>' : ''}
   </section>`
 }
-// The primary fleet is also selected in system view. Extra selections
-// only apply to jumps from the same system and expire on a new turn.
+// Chart orders keep the source fleet selected while the player inspects a destination.
 let escorts = new Set()
+const readyAt = (id) => fleetAt(state, id).filter((q) => jumpReady(state, player(), q))
 function convoy(f) {
-  if (!f || f.transit) return []
-  return [
-    f,
-    ...fleetAt(state, f.star).filter((q) => !q.owner && q !== f && !q.spent && !q.moved && escorts.has(q.id)),
-  ]
+  if (!jumpReady(state, player(), f)) return []
+  return [f, ...readyAt(f.star).filter((q) => q !== f && escorts.has(q.id))]
 }
 const turnsText = (n) => n + (n === 1 ? ' turn' : ' turns')
+const starName = (a) => a.known ? a.name : a.kind === 'blackhole' ? 'Black hole' : 'Uncharted ' + (a.id + 1)
+const camera = () => ({ width, height, position: { x: view.x, y: view.y, k: view.k, base: view.base } })
+
+function jumpControls() {
+  const { ids, routes } = jumpPicker
+  const ready = readyAt(star)
+  const title = routes
+    ? 'Send ' + ids.size + (ids.size === 1 ? ' ship' : ' ships')
+    : ids.size + ' of ' + ready.length + ' selected'
+  const cancel = cmd('cancelJump', 'close', 'Cancel jump', 'flat sq')
+  const header = `<div class="top split jumpHeader"><div class="pill line">
+    <b aria-live="polite">${title}</b><span class="line cyan" aria-label="Fuel">${icon('fuel', 18)}${player().fuel}</span>${cancel}
+  </div></div>`
+  if (routes) {
+    const list = routes.filter((r) => r.direct).map(({ id, block, turns, cost }) => {
+      const detail = block || turnsText(turns) + ' · ' + cost + ' fuel'
+      return btn('destination:' + id, starName(state.stars[id]) + '<small>' + detail + '</small>', '', !!block)
+    }).join('')
+    return header + `<section class="orders jumpOrders jumpTargets" aria-label="Jump destination">
+      <div class="split"><h3>Choose destination</h3>${btn('editShips', 'Edit ships', 'cyan')}</div>
+      <div class="jumpList">${list}</div>
+    </section>`
+  }
+  const all = ids.size === ready.length
+  const list = ready.map((q) => {
+    const selected = ids.has(q.id)
+    return `<button data-a="fleet:${q.id}" aria-pressed="${selected}" class="${selected ? 'active' : ''}">
+      <span>${icon(selected ? 'check' : 'fleet', 16)}${shipClasses[q.kind].name} #${q.id}</span>
+      <small>${q.hp} HP · ${q.cargo ? '1 troop' : 'Empty'}</small>
+    </button>`
+  }).join('')
+  return header + `<section class="orders jumpOrders" aria-label="Select ships">
+    <div class="jumpList jumpShips">${list}</div>
+    <div class="row">${btn('selectFleets', all ? 'Clear' : 'Select all')}
+    ${btn('jumpTo', icon('galaxy', 18) + 'Jump to new system', 'yellow', !ids.size)}</div>
+  </section>`
+}
+
+function chooseDestination() {
+  const group = readyAt(star).filter((q) => jumpPicker.ids.has(q.id))
+  if (!group.length) return
+  jumpPicker.camera = camera()
+  const p = player()
+  jumpPicker.routes = state.stars.map(({ id }) => ({
+    id,
+    direct: hasJumpRoute(state, p, group, id),
+    block: jumpBlock(state, p, group, id),
+    turns: jumpTurns(state, p, star, id, group),
+    cost: jumpCost(state, p, group, id),
+  }))
+  space = true
+  showSide = false
+  play('space')
+  fit()
+}
+
+function pickJumpOrder(action, id) {
+  const { ids, routes, camera } = jumpPicker
+  if (action === 'cancelJump' || action === 'editShips') {
+    if (action === 'cancelJump') jumpPicker = null
+    else jumpPicker.routes = null
+    space = 'orbit'
+    toast('')
+    if (routes) fit(false, camera)
+    else redraw()
+    return
+  }
+  const ready = readyAt(star)
+  if (routes) {
+    if (action !== 'destination' || !routes[id]) return
+    if (id === star) return toast('Choose a different system.')
+    if (routes[id].block) return toast(routes[id].block)
+    const group = ready.filter((q) => ids.has(q.id))
+    if (group.length !== ids.size) return toast('Choose ready ships.')
+    // Leave the same route and group available on undo as a regular chart order.
+    jumpPicker = null
+    ship = group[0].id
+    escorts = new Set(group.slice(1).map((q) => q.id))
+    planetId = siteId = contactId = null
+    star = id
+    showSide = true
+    return sendFleets(group)
+  }
+  if (action === 'jumpTo') return chooseDestination()
+  if (action === 'selectFleets') {
+    if (ids.size === ready.length) ids.clear()
+    else for (const q of ready) ids.add(q.id)
+  } else if (action === 'fleet' && ready.some((q) => q.id === id)) {
+    if (!ids.delete(id)) ids.add(id)
+  } else return
+  redraw()
+}
+
+function sendFleets(group) {
+  if (!group.length) return
+  const [first] = group
+  const origin = first.star
+  doOrder(
+    () => jumpGroup(state, player(), group, star),
+    'jump',
+    () => {
+      escorts.clear()
+      const ready = readyAt(origin)
+      const next = ready.find((q) => !jumpBlock(state, player(), [q], star)) ?? ready[0]
+      ship = next?.id ?? null
+      exhaustedFrom = next ? null : origin
+      beam(starPoint(origin), starPoint(star))
+      toast(first.transit ? group.length + ' in transit · ' + turnsText(first.transit.remaining) + ' left' : '')
+    },
+  )
+}
+
 function systemPanel() {
   let a = state.stars[star],
     p = player(),
@@ -16760,7 +17742,7 @@ function systemPanel() {
     friendly = here.filter((v) => !v.owner),
     enemies = here.filter((v) => v.owner),
     group = convoy(f),
-    ready = friendly.filter((q) => !q.spent && !q.moved)
+    ready = friendly.filter((q) => jumpReady(state, p, q))
   let home = a.worlds.some((i) => cities(state.worlds[i], 0).length)
   let status = starOwner(state, a)
   let label = !a.known
@@ -16773,7 +17755,10 @@ function systemPanel() {
           ? 'Contested'
           : faction(state.players[status]).name + ' territory'
   let travel = ''
-  if (f && f.star !== star) {
+  if (exhaustedFrom != null) {
+    travel = '<small>From ' + state.stars[exhaustedFrom].name + '</small>' +
+      btn('jump', 'No ready fleets', '', true)
+  } else if (group.length && f.star !== star) {
     const block = jumpBlock(state, p, group, star)
     const count = group.length === 1 ? '1 fleet' : group.length + ' fleets'
     travel =
@@ -16802,21 +17787,16 @@ function systemPanel() {
         : group.length + ' selected · Tap a destination star.') +
       '</p>'
   const routes =
-    f?.star === star && !f.spent && !f.moved && a.links.length
+    group.length && f.star === star && a.links.length
       ? '<div class="over">Linked systems</div>' +
         a.links
           .map((id) => {
             const dest = state.stars[id]
-            const name = dest.known
-              ? dest.name
-              : dest.kind === 'blackhole'
-                ? 'Black hole'
-                : 'Uncharted ' + (id + 1)
             return btn(
               'destination:' + id,
               icon(dest.kind === 'blackhole' ? 'portal' : 'star', 16) +
                 '<span class="grow">' +
-                name +
+                starName(dest) +
                 '</span><small>' +
                 turnsText(jumpTurns(state, p, star, id, group)) +
                 ' · ' +
@@ -16856,7 +17836,7 @@ function systemPanel() {
               ' HP · ' +
               (v.spent ? 'Resting' : v.moved ? 'Moved' : shipPower(p, v) + ' ATK'),
             selected ? 'active' : '',
-            v.spent || v.moved,
+            !ready.includes(v),
           )
         })
         .join('')
@@ -16886,10 +17866,10 @@ function systemPanel() {
       ? btn('goto:phase', icon('portal', 17) + 'Quantum research', 'cyan')
       : '<p>Unusual signals detected. Send a fleet through the event horizon to investigate.</p>'
   }
-  const name = a.known ? a.name : a.kind === 'blackhole' ? 'Black hole' : 'Uncharted ' + (a.id + 1)
+  const name = starName(a)
   return `<div class="side col"><div class="split"><div><div class="over">${label}</div><h2>${name}</h2></div>${cmd('hideSide', 'close', 'Close', 'flat sq')}</div>
-    ${state.size === 'hearth' ? '<p>This campaign ends when you control your homeworld.</p>' : !has(p, 'orbit') ? btn('tech:orbit', 'Research Spaceflight', 'cyan') : home ? btn('launch:' + a.id, icon('fleet', 18) + 'Launch fleet', 'mint') : ''}
     ${travel}
+    ${state.size === 'hearth' ? '<p>This campaign ends when you control your homeworld.</p>' : !has(p, 'orbit') ? btn('tech:orbit', 'Research Spaceflight', 'cyan') : home ? btn('launch:' + a.id, icon('fleet', 18) + 'Launch fleet', 'mint') : ''}
     ${state.size !== 'hearth' && a.known ? btn('system', icon('planet', 19) + ' Enter system', 'yellow') : ''}
     ${a.known && enemies.length ? '<div class="over warn">' + enemies.length + ' hostile fleet' + (enemies.length === 1 ? '' : 's') + '</div>' : ''}
     ${roster}
@@ -16936,6 +17916,7 @@ function close() {
   hud.inert = false
   page = ''
   popup.replaceChildren()
+  if (hasAmbient()) requestEffects()
 }
 
 function home() {
@@ -17020,12 +18001,13 @@ function fieldGuide() {
     <h3>Cross the ocean</h3><p>Light blue water next to land is Coast. Research Sailing, harvest any fish, then build a Harbor on your coast. Research Navigation to enter darker Ocean tiles. All frozen water is walkable. Step onto your active Harbor to board an unarmed raft. Upgrade it to a ranged Scout ship, melee Rammer or armored Battleship after researching the corresponding hull. Scouts outrange Rammers, Rammers break Battleships, and Battleships outrange Scouts. A refit lets you move immediately. Battleships deal 3 splash damage to enemies around the target. Landing restores the original passenger.</p>
     <h3>Diplomacy</h3><p>Open Empire → Rivals to make peace with a known tribe or end a treaty. You can change each treaty once per turn. Embassies earn two crowns per turn, doubled during peace.</p>
     <h3>Espionage</h3><p>Move a Spy beside a rival city and tap the city to raid it. The spy is lost. Take up to 18 crowns and raise up to two dissidents who act next turn. Only ending a move on a spy’s tile reveals it. Cyber Warfare lets you sabotage a city, steal, raise dissidents, intercept maps or jam defenders. Target each city once per turn. Each extra mission adds 4 crowns to the price until next turn. Encryption blocks remote missions. You can still send a spy.</p>
-    <h3>Build an economy</h3><p>Usable resources glow even while you save up crowns. Harvest fruit, fish or wildlife. Research Mining to build mines on mountains with Crystal deposits. Farm wheat and log forests. With Forestry, chop a bare forest for 1 crown. Connect a city to your original capital for 1 population at each end. Friendly harbors link across up to ${harborRange} water moves. Ocean crossings require Navigation. A harbor must touch a city or its road network. Each city can have one of each processor and one market. Place windmills by farms, sawmills by lumber mills, and forges by mines. Markets earn a crown per adjacent processing level. Temples gain 100 points every three turns up to level five. Growth raises income. Pick a bonus each time a city grows. Choose income or scouting at level 2, five crowns or city walls at level 3, and a second ring or three population at level 4. From level 5 on, take a Garden for income and 250 points or summon a Giant. Starred lineages have a unique guardian instead. Crowns pay for research, construction, troops and fleets. Tap the crown counter to review income.</p>
+    <h3>Build an economy</h3><p>Usable resources glow even while you save up crowns. Harvest fruit, fish or wildlife. Research Mining to build mines on mountains with Crystal deposits. Farm wheat and log forests. With Forestry, chop a bare forest for 1 crown. Connect a city to your original capital for 1 population at each end. Select your capital to trace all routes. Dashes mark sea crossings. Friendly harbors link across up to ${harborRange} water moves. Ocean crossings require Navigation. A harbor must touch a city or its road network. Each city can have one of each processor and one market. Place windmills by farms, sawmills by lumber mills, and forges by mines. Markets earn a crown per adjacent processing level. Temples gain 100 points every three turns up to level five. Growth raises income. Pick a bonus each time a city grows. Choose income or scouting at level 2, five crowns or city walls at level 3, and a second ring or three population at level 4. From level 5 on, take a Garden for income and 250 points or summon a Giant. Starred lineages have a unique guardian instead. Crowns pay for research, construction, troops and fleets. Tap the crown counter to review income.</p>
     <h3>Lineage powers</h3><p>Tap one of your units or cities and choose the sparkling action. Each civilization combines a special power with a permanent tradition. Starred lineages have a separate research branch. Select resources and terrain for their special actions.</p>
-    <h3>Reach the stars</h3><p>In multi-world campaigns, research Spaceflight and launch at a city. Zoom out or press O for System. Zoom out again or press G for Galaxy. On the star chart tap fleets to group them or choose Select all. Choose a linked destination, check the travel time and send the group. Warp drives allow direct jumps. Long trips take multiple turns. Each fleet uses 1 fuel per travel turn, paid at departure. Local flight is free. Each planet with an active city produces 1 fuel per turn.</p>
+    <h3>Reach the stars</h3><p>Research Spaceflight and launch at a city. Zoom out or press O for System. Choose Select ships, tap ready ships or Select all, then choose Jump to new system. Tap a highlighted star to send the group. For one ship, tap Jump on its card.</p>
+    <p>Zoom out again or press G for Galaxy. Pick a source and destination. Tap Send 1 fleet repeatedly to send more ships along that route. Warp drives allow direct jumps. Each fleet uses 1 fuel per travel turn, paid at departure. Local flight is free. Each planet with an active city produces 1 fuel per turn.</p>
     <p>Tap a planet to launch a fleet. Use the crosshair on a fleet card to zoom in or fit the system. Select a fleet and tap anywhere in the shaded area to fly. Flight range ends when you reach an enemy ship’s patrol area or enter range of a defense. Select a planet and choose Approach or Enter orbit. Planets move at the end of each turn and carry fleets in their orbit. Tap an enemy ship to attack from up to two sectors away. Adjacent enemies return fire and block landings. Gold dots show loaded ships.</p>
     <h3>Fleet orders</h3><p>The Swift lander costs 45 crowns and evades about two in three planetary shots. It carries one troop and cannot strike. The Star cruiser costs 100 and can strike for 16 damage. Both can fly and then take one action.</p>
-    <p>With ships in orbit, open the surface and select Strike or Land. Tap successive red targets or green landing sites. Each order uses one ship. The counters show how many ships can still carry out each order. Switch orders at any time or tap Done. Reload in friendly orbit. Star gates allow reloading anywhere.</p>
+    <p>With ships in orbit, open the surface and select Strike or Land. Tap successive red targets or green landing sites. Each order uses one ship. Landings deploy a troop. Capture a village or city to gain territory. Switch orders at any time or tap Done. Reload in friendly orbit. Star gates allow reloading anywhere.</p>
     <p>Each city’s orbital drones fire once per turn for 4 damage, on entry or at a ship still in orbit. Fire a Sky lance for 8 damage up to one sector past the ring. Force fields unlock the Aegis shield. It halves strike damage to your troops inside the city’s borders and cuts disruption from two turns to one. A disabled city loses its protection. Capturing a city transfers its defenses.</p>
     <h3>System sites</h3><p>Build a Dyson sphere for 3 fuel per turn and one extra sector of local flight, a gate bastion to hit incoming fleets for 8 damage or a mine for 3 crowns and 2 fuel per turn. A fleet in orbit can mine an uninhabited planet until settlement. Tap an enemy station and choose Approach to bring a ship close enough to capture it.</p>
     <p>Strip mine within one sector of an asteroid for 4 fuel, 10 hull repairs and 8 off the next local launch. Reach a megastructure and spend the next turn salvaging it for 24 crowns. Black holes have no landing sites. Send a fleet through one to investigate.</p>
@@ -17257,6 +18239,10 @@ function setupAction(a, arg, more) {
     case 'toggle':
       prefs[arg] = !prefs[arg]
       configure(prefs)
+      if (arg === 'reduced' && !onTitle) {
+        fx.clearRect(0, 0, width, height)
+        draw()
+      }
       document.body.classList.toggle('reduce', prefs.reduced)
       save()
       if (onTitle) preferences()
@@ -17370,12 +18356,19 @@ function rewardPanel() {
       .join('')}</div></div>`,
   )
 }
-function showExpedition(w, t, route, seen, done) {
+function showExpedition(w, t, route, seen, done, vaultUnits) {
   if (worldId !== w.id || space) visit(w.id)
   const frames = prefs.reduced ? [] : scoutFrames(state, w, t, route, seen)
+  if (vaultUnits && !prefs.reduced) {
+    // Keep the prize unit or a scout's new territory hidden until the gem opens.
+    const before = frames[0]?.before ?? { ...state, worlds: state.worlds.slice() }
+    if (!frames.length) before.worlds[w.id] = { ...w, units: vaultUnits }
+    frames.unshift({ kind: 'vault', owner: 0, before, to: t, duration: 740, impact: 1 })
+  }
   if (frames.length && !onScreen(t)) center(t)
   replay(frames, () => {
-    if (!onScreen(w.tiles[route.at(-1)])) center(w.tiles[route.at(-1)])
+    const end = w.tiles[route.at(-1)]
+    if (end && !onScreen(end)) center(end)
     redraw()
     done()
   })
@@ -18094,7 +19087,7 @@ function outcome() {
     btn('home', 'Main menu') + btn('new', 'New game', 'yellow'),
   )
 }
-function doOrder(fn, sound = 'tap', onSuccess = () => {}) {
+function doOrder(fn, sound = 'tap', onSuccess = () => {}, levels) {
   let before = serialize(state)
   const previousAge = player().age
   if (!fn()) {
@@ -18104,7 +19097,8 @@ function doOrder(fn, sound = 'tap', onSuccess = () => {}) {
   autoAnim = null
   undoStack.push({
     before,
-    camera: { width, height, position: { x: view.x, y: view.y, k: view.k, base: view.base } },
+    camera: camera(),
+    escorts: [...escorts],
     landing,
     bombing,
     worldId,
@@ -18120,18 +19114,26 @@ function doOrder(fn, sound = 'tap', onSuccess = () => {}) {
   })
   if (undoStack.length > 12) undoStack.shift()
   if (page !== 'tech') close()
+  const grew = !space && (levels || state.rewards.length) && showGrowth(world(), levels)
   if (player().age > previousAge && prefs.music) theme(player().age)
-  else play(sound)
+  else if (!grew) play(sound)
   window.webkit?.messageHandlers?.tap?.postMessage(1)
   onSuccess()
   checkEnd(state)
   redraw()
   save()
   if (state.outcome) outcome()
-  else if (state.rewards.length) rewardPanel()
+  else if (state.rewards.length && grew && !prefs.reduced) {
+    busy = true
+    setTimeout(() => {
+      busy = false
+      rewardPanel()
+    }, growthDuration)
+  } else if (state.rewards.length) rewardPanel()
   return true
 }
 function clearEffects() {
+  growth.clear()
   autoAnim = null
   links = []
   moveAnim = null
@@ -18142,6 +19144,8 @@ function clearEffects() {
   fx.clearRect(0, 0, width, height)
 }
 function visit(id, tile, selectUnit = false) {
+  escorts.clear()
+  exhaustedFrom = null
   close()
   clearEffects()
   space = false
@@ -18163,11 +19167,12 @@ function localShip(id, preferred) {
 }
 function focusStar(id) {
   star = id
+  exhaustedFrom = null
   showSide = true
   play('tap')
-  if (!fleet() || fleet().spent || fleet().moved) {
+  if (!jumpReady(state, player(), fleet())) {
     escorts.clear()
-    ship = fleetAt(state, star).find((v) => !v.owner && !v.spent && !v.moved)?.id ?? null
+    ship = readyAt(star)[0]?.id ?? null
   }
   const [x, y] = starPoint(star)
   const phone = width <= 600
@@ -18179,6 +19184,7 @@ function focusStar(id) {
 }
 function chart(id) {
   escorts.clear()
+  exhaustedFrom = null
   if (state.size === 'hearth') return
   close()
   clearEffects()
@@ -18186,12 +19192,15 @@ function chart(id) {
   star = id ?? world().star
   showSide = true
   chosen = landing = bombing = contactId = siteId = planetId = null
-  ship = localShip(star, ship)
+  const ready = readyAt(star)
+  ship = (ready.find((q) => q.id === ship) ?? ready[0])?.id ?? null
   fit()
 }
 function enterSystem(id, focus, preferred) {
   if (state.size === 'hearth') return chart(id)
   if (!state.stars[id]?.known) return toast('Send a fleet to survey this star first.')
+  escorts.clear()
+  exhaustedFrom = null
   close()
   clearEffects()
   space = 'orbit'
@@ -18448,6 +19457,7 @@ function selectTile(index) {
 function finishTurn() {
   if (state.outcome || state.rewards.length || busy) return
   busy = true
+  exhaustedFrom = null
   close()
   clearEffects()
   undoStack = []
@@ -18503,14 +19513,15 @@ function finishTurn() {
 function act(action) {
   cycling = false
   if (action === 'dismissContacts') return dismissContacts()
-  if (sequence && (action === 'skip' || (action === 'undo' && sequence.frame.kind === 'scout'))) {
-    finishReplay()
+  if (sequence && (action === 'skip' || (action === 'undo' && ['vault', 'scout'].includes(sequence.frame.kind)))) {
+    finishReplay(true)
     if (action === 'skip' || page) return
   }
   if (busy) return
   if (pointers.size) cancelGesture()
   let [a, arg, more] = action.split(':'),
     i = Number(arg)
+  if (jumpPicker && !['plus', 'minus', 'fit'].includes(a)) return pickJumpOrder(a, i)
   if (page === 'reward') {
     if (a === 'reward') takeReward(arg)
     return
@@ -18551,7 +19562,6 @@ function act(action) {
       )
       break
     case 'undo': {
-      escorts.clear()
       let last = undoStack.pop()
       if (!last) break
       close()
@@ -18566,6 +19576,9 @@ function act(action) {
       space = last.space
       star = last.star
       ship = last.ship
+      escorts = new Set(last.escorts)
+      exhaustedFrom = null
+      if (space === true) showSide = true
       focusWorld = last.focusWorld
       planetId = last.planetId
       contactId = last.contactId
@@ -18698,11 +19711,13 @@ function act(action) {
           burst(point(t), arg === 'gather' ? '+ Population' : workName(t))
           if (holder.city.level > old) toast(holder.city.name + ' reached level ' + holder.city.level + '!')
         },
+        industryLevels(w),
       )
       break
     }
     case 'explore': {
       const seen = w.tiles.map((a) => a.seen)
+      const units = w.units.slice()
       let prize
       doOrder(
         () => (prize = explore(state, w, p, u)),
@@ -18714,12 +19729,10 @@ function act(action) {
               : prize.kind === 'sword'
                 ? 'Free ' + prize.name
                 : prize.name
-          const reveal = () => toast('Vault · ' + label)
-          if (prize.route.length) showExpedition(w, t, prize.route, seen, reveal)
-          else {
-            burst(point(w.tiles[prize.tile]), prize.name, '#ffda7e')
-            reveal()
-          }
+          showExpedition(w, t, prize.route, seen, () => {
+            if (!prize.route.length) burst(point(w.tiles[prize.tile]), prize.name, '#ffda7e')
+            toast('Vault · ' + label)
+          }, units)
         },
       )
       break
@@ -18733,6 +19746,7 @@ function act(action) {
           if (!state.events.some((e) => e.id > reported && ['conquest', 'elimination'].includes(e.kind)))
             toast(t.city.name + ' joins your empire.')
         },
+        industryLevels(w),
       )
       break
     case 'town':
@@ -18840,6 +19854,7 @@ function act(action) {
           if (moves.length && !prefs.reduced) autoAnim = { moves, start: performance.now() }
           toast(review.summary())
         },
+        !space && industryLevels(w),
       )
       break
     }
@@ -18964,10 +19979,27 @@ function act(action) {
           () => toast('Mining outpost · +3 crowns and +2 fuel per turn'),
         )
       break
+    case 'chooseShips':
+    case 'jumpTo': {
+      if (space !== 'orbit' || state.stars.length < 2) break
+      const ready = readyAt(star)
+      if (!ready.length) break
+      const selected = ready.find((q) => q.id === activeShip())
+      if (a === 'jumpTo' && !selected) break
+      clearEffects()
+      dismissBrief()
+      dismissContacts()
+      toast('')
+      jumpPicker = { ids: new Set(selected ? [selected.id] : []) }
+      if (a === 'jumpTo') chooseDestination()
+      else redraw()
+      break
+    }
     case 'selectFleets': {
-      const ready = fleetAt(state, star).filter((q) => !q.owner && !q.spent && !q.moved)
+      const ready = readyAt(star)
       if (space !== true || !ready.length) break
-      const all = ready.every((q) => convoy(f).includes(q))
+      exhaustedFrom = null
+      const all = f?.star === star && convoy(f).length === ready.length
       ship = ready[0].id
       escorts = new Set(all ? [] : ready.slice(1).map((v) => v.id))
       redraw()
@@ -18991,7 +20023,9 @@ function act(action) {
     case 'fleet': {
       const q = fleetAt(state, star).find((q) => !q.owner && q.id === i)
       if (!q) break
-      if (space === true && f?.star === star && !f.moved && !f.spent && !q.moved && !q.spent) {
+      if (space === true && !jumpReady(state, p, q)) break
+      exhaustedFrom = null
+      if (space === true && f?.star === star && jumpReady(state, p, f)) {
         if (ship === i && escorts.size) {
           ship = escorts.values().next().value
           escorts.delete(ship)
@@ -19117,7 +20151,8 @@ function act(action) {
     }
     case 'fleetNext': {
       escorts.clear()
-      let list = state.fleets.filter((b) => !b.owner && !b.spent)
+      exhaustedFrom = null
+      const list = state.fleets.filter((b) => space === true ? jumpReady(state, p, b) : !b.owner && !b.spent)
       let next = list.find((a) => a.id > ship) ?? list[0]
       if (!next) {
         toast('No fleets ready.')
@@ -19134,28 +20169,9 @@ function act(action) {
       draw()
       break
     }
-    case 'jump': {
-      if (!f || space !== true) break
-      const group = convoy(f)
-      const origin = f.star
-      doOrder(
-        () => jumpGroup(state, p, group, star),
-        'jump',
-        () => {
-          escorts.clear()
-          if (f.transit) {
-            ship = null
-            beam(starPoint(origin), starPoint(star))
-            toast(group.length + ' in transit · ' + turnsText(f.transit.remaining) + ' left')
-          } else {
-            const survivor = group.find((q) => q.hp)
-            enterSystem(star, undefined, survivor?.id)
-            for (const q of group) if (!q.hp) burst(systemLocation(q), 'Lost', '#ff8175')
-          }
-        },
-      )
+    case 'jump':
+      if (space === true) sendFleets(convoy(f))
       break
-    }
     case 'duel': {
       if (!f || space !== 'orbit') break
       const rival = state.fleets.find((q) => q.id === i)
@@ -19205,14 +20221,23 @@ function mapTap(x, y) {
     return
   }
   if (space) {
-    let hit = state.stars.find((q) => {
-      let [u, v] = starPoint(q.id)
-      return Math.hypot(u - x, v - y) < 29 || (Math.abs(u - x) < 31 && Math.abs(v - y + 34) < 13)
-    })
+    let hit,
+      nearest = Infinity
+    for (const q of state.stars) {
+      const [u, v] = starPoint(q.id)
+      const d = Math.hypot(u - x, v - y)
+      const label = Math.abs(u - x) < 34 && Math.abs(v - y + 32) < 13
+      const cost = view.jumpLabels?.has(q.id) && Math.abs(u - x) < 34 && Math.abs(v - y + 52) < 11
+      if ((d < 29 || label || cost) && d < nearest) {
+        hit = q
+        nearest = d
+      }
+    }
     if (hit) {
+      if (jumpPicker) return act('destination:' + hit.id)
       if (hit.id === star && showSide && hit.known && state.size !== 'hearth') return enterSystem(star)
       focusStar(hit.id)
-    } else {
+    } else if (!jumpPicker) {
       showSide = false
       drawHUD()
     }
@@ -19283,7 +20308,7 @@ function surfacePick(x, y) {
 }
 const pointers = new Map()
 const holdTime = 400
-let endPress, endHeld = false
+let endPress, suppressClick = false
 let drag = false,
   span = 0,
   holdTimer
@@ -19466,12 +20491,14 @@ function cancelEndPress() {
 }
 document.addEventListener('pointerdown', e => {
   cancelEndPress()
-  endHeld = false
+  // WebKit can retarget the click to a button drawn by the map's pointerup.
+  suppressClick = e.target === scene
+  if (suppressClick) return
   const button = e.target.closest('button')
   if (e.button !== 0 || e.isPrimary === false || button?.dataset.a !== 'end' || button.disabled) return
   const timer = setTimeout(() => {
     if (!button.isConnected || busy || page || onTitle) return
-    endHeld = true
+    suppressClick = true
     play('tap')
     nextMover()
   }, holdTime)
@@ -19488,8 +20515,8 @@ document.addEventListener('contextmenu', e => {
   if (e.target.closest('.finish')) e.preventDefault()
 })
 document.addEventListener('click', (e) => {
-  if (endHeld && e.detail !== 0) {
-    endHeld = false
+  if (suppressClick && e.detail !== 0) {
+    suppressClick = false
     return
   }
   enableSound()
@@ -19511,10 +20538,11 @@ document.addEventListener('keydown', (e) => {
   enableSound()
   if (sequence && (e.key === 'Escape' || e.key === ' ')) {
     e.preventDefault()
-    return finishReplay()
+    return finishReplay(true)
   }
   if (e.key === 'Escape') {
-    if (page) act({ new: 'picker', picker: 'modes' }[page] || 'close')
+    if (jumpPicker) act(jumpPicker.routes ? 'editShips' : 'cancelJump')
+    else if (page) act({ new: 'picker', picker: 'modes' }[page] || 'close')
     else if (!onTitle)
       act(
         landing || bombing

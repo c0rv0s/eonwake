@@ -1,3 +1,25 @@
+import { inputs, workLevel } from './economy.mjs'
+
+function industryLevel(w, t) {
+  if (!t.seen) return
+  if (!inputs[t.work] && t.work !== 'market') return 0
+  if (w.tiles[t.parent]?.seen) return workLevel(w, t)
+}
+// Compare the same visible tiles across an order, including second-ring markets.
+export function industryLevels(w) {
+  return w.tiles.map((t) => industryLevel(w, t))
+}
+export function industryGains(w, before) {
+  const gains = []
+  for (const t of w.tiles) {
+    const from = before[t.i]
+    if (from == null || !t.work) continue
+    const level = industryLevel(w, t)
+    if (level > from) gains.push({ tile: t.i, from, level })
+  }
+  return gains
+}
+
 // Only the most important report gets a banner. Every destination stays
 // available in the Chronicle, including when animations were skipped.
 const styles = {

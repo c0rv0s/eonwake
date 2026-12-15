@@ -36,7 +36,7 @@ Choose your star count during Galaxy setup. A one-system Galaxy still has a seco
 
 ## Try the new systems
 
-- **For an orbital battle**, choose Galaxy with six systems and Spaceflight. Open System, select your planet and choose Launch. Tap empty space to close the card. End the turn to ready your fleet. Select the ship, then tap anywhere in its shaded range to fly. Tap an enemy ship to attack. To send a group, open Galaxy, tap additional ready fleets or **Select all**, and choose a linked star. Check fuel and travel time before sending.
+- **For an orbital battle**, choose Galaxy with six systems and Spaceflight. Open System, select your planet and choose Launch. Tap empty space to close the card. End the turn to ready your fleet. Select the ship, then tap anywhere in its shaded range to fly. Tap an enemy ship to attack. To send a group, choose **Select ships**, pick your ships, then tap **Jump to new system** and a destination.
 - **For sorcery**, choose the Sylvans in the Dawn age. Inside your borders, harvest Wildlife for population or enchant it into a stag for 3 crowns. Either choice consumes the Wildlife. With Animal calls, enchanting costs 2 crowns if one of your troops is within two tiles. Spies and frozen units do not count.
 - **For a naval campaign**, choose the Tidecallers on an Archipelago. Harvest any fish on a coastal tile in your territory, build a Harbor and move a ground unit onto it. Select Upgrade raft to see the three hulls. A locked hull links to the technology it needs.
 
@@ -82,7 +82,13 @@ An active city earns its level in crowns each turn. Capitals, Workshops and Gard
 | Market | Meadow beside processing buildings | 1 crown per adjacent processing level each turn |
 | Temple | Meadow, mountain, forest or ocean | Costs 20 crowns, grants 1 population and 100 points, then gains 100 points every 3 active turns up to 500 |
 
-All eight neighbors count. Each city can have one of each processing building and one market. Select a city to outline its working area in gold. Cities claim free tiles only. Capture transfers the entire territory intact. Flames mark a city under occupation.
+All eight neighbors count. Each city can have one of each processing building and one market. These buildings grow taller with each level. A rising chime signals an upgrade. Markets can exceed level eight.
+
+Cities grow taller with each level. From the Modern age, each lineage has its own high-rises. Select a tile behind a city to see through the skyline.
+
+Select a city to outline its working area in gold and trace its trade route. Select your original capital to see all routes. Solid gold lines follow roads and dashed blue lines cross water. Roads change from dirt to cobblestone in the Medieval age and pavement in the Industrial age.
+
+Cities claim free tiles only. Capture transfers the entire territory intact. Flames mark a city under occupation.
 
 Connect a city to your original capital by roads or friendly harbors on connected water. A harbor must touch a city or its road network. City borders alone do not connect it. Each harbor link spans at most five water moves. Ocean crossings require Navigation. Both cities gain 1 population per route, once per connected city. Disconnecting removes the bonus until the route is restored. A level-two sawmill and level-three forge give an adjacent market 5 crowns per turn. Removing a building adjusts nearby yields, and restores wheat or ore underneath. Lost population must be replaced before the city can grow again. Earned level rewards remain.
 
@@ -143,21 +149,25 @@ Use a local city or a ready fleet to construct a station. Select a fleet, tap a 
 
 ### Fleets
 
+In System, choose **Select ships**. The focused ship starts selected if it can jump. Tap ships on the map or in the list to toggle them, or choose **Select all**. Choose **Jump to new system** and tap a highlighted star to send the group immediately. For one ship, use **Jump** on its card.
+
+On the galaxy map, select a source and destination, then tap **Send 1 fleet** repeatedly. The chart stays in place and queues the next ready ship from the same source.
+
 Select a ship to see its flight range. Use the crosshair to zoom in. Tap any open spot in range to move there, or select a planet and choose **Approach** or **Enter orbit**. Reaching an enemy ship’s patrol area or a defense ends flight. You still have one action. Attack from two sectors away to avoid close-range return fire. An adjacent enemy blocks landings.
 
 Planets orbit the star at different speeds. A ship in one of the six sectors around a planet travels with it at the end of each turn. The following values are for new ships before technologies and discounts.
 
 | Ship | Crowns | Hull | Attack | Sectors | Strike | Specialty |
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
-| Swift lander | 45 | 20 | 6 | 6 | — | Faster jumps and a two-thirds chance of evading drones and lances |
-| Star cruiser | 100 | 48 | 16 | 4 | 16 | Can strike or deploy a troop |
-| Hexeract | 200 | 96 | 32 | 5 | 32 | Six-dimensional ship unlocked by Folded armor. Absorbs 4 extra duel damage and jumps to any system in one turn |
+| Swift lander | 45 | 20 | 6 | 11 | — | Faster jumps and a two-thirds chance of evading drones and lances |
+| Star cruiser | 100 | 48 | 16 | 7 | 16 | Can strike or deploy a troop |
+| Hexeract | 200 | 96 | 32 | 9 | 32 | Six-dimensional ship unlocked by Folded armor. Absorbs 4 extra duel damage and jumps to any system in one turn |
 
 ### Surface operations
 
 With ready ships in orbit, select **Strike** or **Land** on the surface. Tap successive targets to issue orders without changing views. The counters show the ships eligible for each action. Each ship can carry out one order. Switch modes whenever you like or tap **Done**.
 
-- **Land** on a green marker. The first landing on unclaimed land establishes a base. On fully claimed worlds, land troops and capture a city. Each ship carries one troop and stays in orbit. Reload for 8 crowns at a friendly planet. Star gates allow reloading anywhere.
+- **Land** on a green marker to deploy one troop. The ship stays in orbit. Capture a village or city to gain territory. Reload for 8 crowns at a friendly planet. Star gates allow reloading anywhere.
 - **Strike** a red target to damage a ground unit or interrupt a city for two turns. Nova beam increases damage by 50%.
 - **Defend** with orbital drones, Sky lances and Aegis shields. Each city’s drones automatically fire for 4 damage once per turn, on entry or at an enemy still in orbit. Fire a lance for 8 damage against one ship up to one sector beyond the ring. Force fields unlock the shield, which halves strike damage to friendly troops inside the city’s borders and cuts city disruption to one turn. A disrupted city loses its defenses until it recovers. Capturing it transfers the defenses.
 

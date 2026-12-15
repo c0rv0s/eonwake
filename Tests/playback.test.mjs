@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import * as E from '../Game/engine.mjs'
 import { treeFor, techById } from '../Game/content.mjs'
 import { scoutFrames, watchSurface, watchSpace } from '../Game/playback.mjs'
-import { cityLabelOffset, paintBoard, paintMover } from '../Game/art.mjs'
+import { cityLabelOffset, citySize, paintAmbient, paintBoard, paintMover, tilePortrait } from '../Game/art.mjs'
 
 function field(seed = 342) {
   const s = E.newGame({ size: 'hearth', locals: 3, diameter: 16, seed, tribe: 0 })
@@ -235,6 +235,102 @@ function boardRecorder() {
   const v = { x: 450, y: 300, k: 1, dest: new Set(), victims: new Set() }
   return { ctx, operations, v }
 }
+
+test('a harbor reveals neither an unseen bank nor a hidden passenger', () => {
+  const { s, w, at, city, one } = field()
+  const port = Object.assign(at(1, 0), { type: 'water', work: 'port', parent: city.i })
+  const bank = Object.assign(at(2, 0), { seen: false, type: 'water' })
+  const render = () => {
+    const { ctx, operations, v } = boardRecorder()
+    paintBoard(ctx, s, w, v)
+    return JSON.stringify(operations)
+  }
+  const empty = render()
+  bank.type = 'plain'
+  assert(render() === empty)
+  const spy = E.recruit(s, w, one, port, 'spy')
+  spy.boat = 'raft'
+  assert(render() === empty)
+  spy.exposed = 1
+  assert(render() !== empty)
+})
+
+test('each temple terrain and level has a distinct portrait that survives reloading', () => {
+  const { s, w, at, city } = field()
+  const t = Object.assign(at(1, 0), { work: 'temple', parent: city.i })
+  const portrait = (state) => {
+    const { ctx, operations } = boardRecorder()
+    const map = state.worlds[w.id]
+    tilePortrait(ctx, state, map, map.tiles[t.i])
+    return JSON.stringify(operations)
+  }
+  const portraits = new Set()
+  for (const type of ['plain', 'forest', 'water', 'peak']) {
+    t.type = type
+    for (let level = 1; level <= 5; level++) {
+      t.templeLevel = level
+      const art = portrait(s)
+      assert(!portraits.has(art))
+      assert(portrait(E.restore(E.serialize(s))) === art)
+      portraits.add(art)
+    }
+  }
+})
+
+test('each modern lineage has a distinct silhouette and city growth favors height', () => {
+  const { s, w, p, city } = field()
+  p.age = 5
+  delete p.livery
+  const silhouettes = new Set()
+  for (let family = 0; family < 10; family++) {
+    p.tribe = family * 10
+    for (const level of [1, 4, 8]) {
+      city.city.level = level
+      const { ctx, operations } = boardRecorder()
+      tilePortrait(ctx, s, w, city)
+      silhouettes.add(JSON.stringify(operations))
+    }
+  }
+  assert.equal(silhouettes.size, 30)
+  for (let i = 1; i < 16; i++) {
+    const a = citySize(i), b = citySize(i + 1)
+    assert(b.width > a.width && b.width <= 1.07)
+    assert(b.height / a.height > b.width / a.width)
+    assert(b.rise > a.rise)
+  }
+})
+
+test('ambient pieces follow visibility, occupancy, level, zoom and reduced motion', () => {
+  const { s, w, at, city, p } = field()
+  const port = Object.assign(at(1, 0), { type: 'water', work: 'port', parent: city.i })
+  const mill = Object.assign(at(0, 1), { work: 'windmill', parent: city.i })
+  const source = Object.assign(at(1, 1), { work: 'farm', parent: city.i })
+  const vault = Object.assign(at(-2, 1), { site: 'ruin' })
+  const { ctx, operations, v } = boardRecorder()
+  const render = (options = {}) => {
+    const view = { ...v, animate: true, ...options }
+    paintBoard(ctx, s, w, view)
+    return view
+  }
+  const view = render()
+  assert.equal(view.ambient.length, 3)
+  const atTime = (time) => {
+    operations.length = 0
+    paintAmbient(ctx, view, time)
+    return JSON.stringify(operations)
+  }
+  assert.notEqual(atTime(100), atTime(700))
+  assert.equal(render({ reduced: true }).ambient, null)
+  assert.equal(render({ plan: true }).ambient, null)
+  assert.equal(render({ k: 0.25 }).ambient, null)
+  assert.equal(render({ dest: new Set([mill.i]) }).ambient.length, 2)
+  E.recruit(s, w, p, port, 'guard', true).boat = 'raft'
+  assert.equal(render().ambient.length, 2)
+  source.work = null
+  assert.equal(render().ambient.length, 1)
+  vault.seen = false
+  assert.equal(render().ambient.length, 0)
+})
 
 test('an explored border appears before its city, without revealing the city', () => {
   const { s, w, city, at, one } = field()

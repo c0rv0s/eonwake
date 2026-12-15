@@ -80,9 +80,9 @@ test('interceptions constrain landing and flight, and close-range combat draws r
   assert.ok(!E.fly(s, p, f, r.node))
   r.node = away(1)
   assert(!E.canLand(s, p, f, home))
-  // A flight along a straight four-sector line cannot cross an enemy zone.
+  // The direct route is seven sectors. A detour would take another turn.
   const at = (q, r) => map.nodes.find((n) => n.q === q && n.r === r)
-  f.node = at(-6, 5).id
+  f.node = at(-9, 5).id
   r.node = at(-4, 6).id
   const moves = E.orbitMoves(s, p, f)
   assert(moves.includes(at(-4, 5)))
@@ -131,8 +131,10 @@ test('one fleet lands one cohort, resupply costs an action, and city capture cha
   const landing = E.dropSites(moon, p)[0]
   assert.ok(!E.land(s, p, f, moon, landing))
   f.node = orbit(s, 1)[0]
+  const terrain = moon.tiles.map(({ type, res, claim }) => [type, res, claim])
   assert.ok(E.land(s, p, f, moon, landing))
-  assert.equal(landing.city.owner, p.id)
+  assert.equal(E.controlled(moon), -1)
+  assert.deepEqual(moon.tiles.map(({ type, res, claim }) => [type, res, claim]), terrain)
   assert.equal(moon.units.length, 1)
   assert.equal(moon.units[0].type, 'robot')
   assert.equal(f.cargo, 0)
@@ -141,6 +143,11 @@ test('one fleet lands one cohort, resupply costs an action, and city capture cha
   f.spent = false
   assert.ok(!E.land(s, p, f, moon, E.dropSites(moon, p)[0]))
   assert.ok(!E.resupply(s, p, f, home))
+  assert.ok(!E.resupply(s, p, f, moon))
+  const village = moon.tiles.find((t) => t.site === 'village')
+  const troop = moon.units[0]
+  Object.assign(troop, { tile: village.i, captureTile: village.i, acted: false, moved: false })
+  assert.ok(E.capture(s, moon, p, troop))
   const before = p.gold
   assert.ok(E.resupply(s, p, f, moon))
   assert.equal(p.gold, before - 8)
@@ -150,7 +157,7 @@ test('one fleet lands one cohort, resupply costs an action, and city capture cha
   assert.ok(E.land(s, p, f, moon, E.dropSites(moon, p)[0]))
   assert.equal(moon.units.length, 2)
   f.spent = false
-  landing.city.owner = 1
+  village.city.owner = 1
   assert.ok(!E.resupply(s, p, f, moon))
   p.tech.push('gates')
   f.node = space(s)[0].id

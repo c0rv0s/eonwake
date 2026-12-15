@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import * as E from '../Game/engine.mjs'
-import { importantReports, replayTiming, watchOrders } from '../Game/feedback.mjs'
+import { importantReports, replayTiming, watchOrders, industryLevels, industryGains } from '../Game/feedback.mjs'
+import { inputs } from '../Game/economy.mjs'
 
 function game() {
   const s = E.newGame({ size: 'hearth', locals: 2, seed: 123, diameter: 16 })
@@ -21,6 +22,40 @@ function game() {
   s.events = []
   return { s, w, p, rival, at }
 }
+
+test('all processors grow once for each matching neighbor, including corners', () => {
+  for (const [work, sources] of Object.entries(inputs)) {
+    const { w, at } = game()
+    const hub = Object.assign(at(2), { work, parent: at(0).i })
+    for (const [i, t] of E.around(w, hub).entries()) {
+      const before = industryLevels(w)
+      Object.assign(t, { work: sources[i % sources.length], parent: at(0).i })
+      assert.deepEqual(industryGains(w, before), [{ tile: hub.i, from: i, level: i + 1 }], work)
+    }
+  }
+})
+
+test('a new source grows a mill and its market, but removal and revealing fog give no cue', () => {
+  const { s, w, p, at } = game()
+  const home = at(0), camp = at(-1), mill = at(0, 1), market = at(1, 1)
+  p.tech.push('forestry', 'guilds', 'trade')
+  at(-1, 1).type = camp.type = 'forest'
+  assert(E.develop(s, w, p, at(-1, 1), 'camp'))
+  const empty = industryLevels(w)
+  assert(E.develop(s, w, p, mill, 'sawmill'))
+  assert.deepEqual(industryGains(w, empty), [{ tile: mill.i, from: 0, level: 1 }])
+  assert(E.develop(s, w, p, market, 'market'))
+  const before = industryLevels(w)
+  assert(E.develop(s, w, p, camp, 'camp'))
+  assert.deepEqual(industryGains(w, before), [mill, market].map((t) => ({ tile: t.i, from: 1, level: 2 })))
+  const grown = industryLevels(w)
+  assert(E.demolish(s, w, p, camp))
+  assert.deepEqual(industryGains(w, grown), [])
+  home.seen = false
+  const hidden = industryLevels(w)
+  home.seen = true
+  assert.deepEqual(industryGains(w, hidden), [])
+})
 
 test('one trade report carries both ends, including losses and multiple changes in the same turn', () => {
   const { s, w, p, at } = game()
@@ -43,6 +78,34 @@ test('one trade report carries both ends, including losses and multiple changes 
     ])
   }
   assert(s.events[0].id > s.events[1].id)
+})
+
+test('city selection traces only surveyed trade links back to the original capital', () => {
+  const { s, w, p, rival, at } = game()
+  const home = at(0), bay = at(-5), fort = at(3)
+  E.capital(w, p, bay, 'Bay')
+  E.capital(w, p, fort, 'Fort')
+  for (const t of [at(1), at(2), at(1, 1)]) t.road = true
+  for (let x = -4; x < 0; x++) at(x).type = 'water'
+  Object.assign(at(-1), { work: 'port', parent: home.i })
+  Object.assign(at(-4), { work: 'port', parent: bay.i })
+  E.syncTrade(s, w)
+  assert.equal(home.city.trade, 2)
+  const trace = (t) => E.tradeRoutes(w, p, t).map((link) => link.path.map((v) => v.q))
+  assert.deepEqual(trace(fort), [[3, 2], [2, 1], [1, 0]])
+  assert.deepEqual(trace(bay), [[-5, -4], [-4, -3, -2, -1], [-1, 0]])
+  assert.equal(trace(home).length, 6)
+  assert.equal(E.tradeRoutes(w, p, home).filter((l) => l.sea).length, 1)
+  assert.deepEqual(E.tradeRoutes(w, rival, home), [])
+  at(-3).seen = false
+  assert.deepEqual(trace(bay), [])
+  assert.equal(trace(home).length, 3)
+  assert.equal(home.city.trade, 2)
+  at(-3).seen = true
+  at(-3).type = 'plain'
+  assert.deepEqual(trace(bay), [])
+  home.city.owner = rival.id
+  assert.deepEqual(trace(fort), [])
 })
 
 test('the turn reports capped healing, actual income, a promotion, restored production, a temple and a recharged power once', () => {
